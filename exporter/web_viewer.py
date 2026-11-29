@@ -92,10 +92,19 @@ def _element_index(engine) -> dict:
                     continue
                 if isinstance(v, (list, tuple, dict)) or dataclasses.is_dataclass(v):
                     visit(v, depth + 1)
+    from engine.linked_engine import all_engines
+    lk = getattr(engine, "linked", None)
+    for st in (lk.stations if lk is not None else []):                  # 붙은 정거장 먼저: 이름 앞에 정거장 이름 (같은 이름 부재와 구분)
+        mine, out = out, {}
+        for sub in all_engines(st.engine, boxes=True):
+            for e in sub.sub_engines:
+                visit(e, 0)
+        for h, (name, *rest) in out.items():
+            mine.setdefault(h, (f"{st.name}/{name}", *rest))
+        out = mine
     for e in engine.sub_engines:
         visit(e, 0)
-    from annexes.annex_engine import AnnexEngine
-    for sub in AnnexEngine.sub_engines_of(engine):                       # 부속 박스 (작은 정거장 엔진)
+    for sub in all_engines(engine, boxes=True)[1:]:                      # 부속 박스 (작은 정거장 엔진)
         for e in sub.sub_engines:
             visit(e, 0)
     return out
@@ -253,14 +262,16 @@ def build_web_data(engine, frames: bool = False, texture_dir=TEXTURE_DIR) -> tup
     all_faces = engine.build_3d_faces()
     mat_of = element_materials(engine)
     sign_img = {}                                        # 사인 재질 이름 → PIL 이미지 (면에 한 장)
-    signs = getattr(engine, "signs", None)
-    for e in (signs.elements if signs is not None else []):
-        m = RenderMaterial(f"사인 {e.name}", (1.0, 1.0, 1.0), frame=signs.uv_frame(e))
-        sign_img[m.name] = signs.image(e)
-        for ent in e.face_entities:
-            mat_of[ent.dxf.handle] = m
-    for name, img, frame, faces in [s for k in ("entrances", "ext_evs", "elevators") if getattr(engine, k, None) is not None
-                                    for s in getattr(engine, k).sign_images()]:    # 출입구 캐노피 출구 사인 · 외부 EV 역명 띠
+    from engine.linked_engine import all_engines
+    engines = all_engines(engine)                                    # 붙은 상세 정거장의 사인도
+    for signs in [getattr(eng, "signs", None) for eng in engines]:
+        for e in (signs.elements if signs is not None else []):
+            m = RenderMaterial(f"사인 {e.name}", (1.0, 1.0, 1.0), frame=signs.uv_frame(e))
+            sign_img[m.name] = signs.image(e)
+            for ent in e.face_entities:
+                mat_of[ent.dxf.handle] = m
+    for name, img, frame, faces in [s for eng in engines for k in ("entrances", "ext_evs", "elevators") if getattr(eng, k, None) is not None
+                                    for s in getattr(eng, k).sign_images()]:    # 출입구 캐노피 출구 사인 · 외부 EV 역명 띠
         m = RenderMaterial(name, (1.0, 1.0, 1.0), frame=frame)
         sign_img[m.name] = img
         for ent in faces:
@@ -281,8 +292,8 @@ def build_web_data(engine, frames: bool = False, texture_dir=TEXTURE_DIR) -> tup
     fixtures = getattr(engine, "fixtures", None)
     props = getattr(engine, "props", None)
     corridor = getattr(engine, "corridor_fixtures", None)
-    from annexes.annex_engine import AnnexEngine
-    annex_fx = [sub.fixtures for sub in AnnexEngine.sub_engines_of(engine)]
+    from engine.linked_engine import all_engines
+    annex_fx = [f for sub in all_engines(engine)[1:] for f in (sub.fixtures, getattr(sub, "corridor_fixtures", None)) if f is not None]   # 부속 박스·붙은 정거장 기구
     inst_h = {ent.dxf.handle for q in (fixtures, corridor, props, *annex_fx) for x in (q.elements if q is not None else []) for ent in x.source_element}   # 배치로 보내는 기구·비품
     for d in all_faces:
         if d.layer in skip or d.handle in inst_h:

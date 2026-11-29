@@ -1,4 +1,5 @@
 import copy
+import dataclasses
 import os
 import tkinter as tk
 import traceback
@@ -25,10 +26,12 @@ from gui.vent_tab import VentTab
 from gui.station_tab import StationTab
 from gui.tk_adapter import TkAdapter
 from gui.preview_window import PreviewWindow
+from gui.station_set import KIND_LABELS, LABEL_KIND, MAIN_NAME, LinkedStationDraft, StationSlot, build_config
 
 
 APP_TITLE = "지하철 개착정거장 자동 설계 (BIM Engine)"
 FLOOR_KEYS = ("floor_height_", "wall_t_")       # 층수에 따라 다시 만들어지는 입력칸
+BOX_TABS = (0, 13)                               # 외곽만 정거장에서 쓰는 탭 (1.선형, 14.출력)
 DRAFT_TABS = ("column_tab", "room_tab", "opening_tab", "stair_tab", "escalator_tab", "elevator_tab", "passage_tab", "entrance_tab",
               "vent_tab", "tactile_tab", "prop_tab", "annex_tab")
 
@@ -50,11 +53,14 @@ class StationBIMApp:
         self.preview = None                          # 미리보기 창 (PreviewWindow)
         self.entries["pick"] = self.request_pick       # 입력 탭의 [선택] 버튼 → 미리보기 평면에서 위치 선택
         self.entries["annex_frame"] = self.annex_frame  # 부속 박스 실 선택: 정거장 (s, t) → 박스 (s, t)
+        self.slots = [StationSlot(MAIN_NAME, "full", None)]     # 다중 정거장: 0 = 신규 정거장, 나머지 = 붙은 정거장 (편집 중이 아니면 상태 보관)
+        self.cur = 0
 
         self._build_ui()
         self._build_menu()
         self.root.update_idletasks()
         self._default_state = self.collect_state()   # 새 프로젝트 = 처음 화면
+        self._blank_state = self._collect_live()     # 새로 붙이는 정거장의 처음 입력
         self._saved_key = self._default_state.key()
         self.refresh_title()
         self.root.protocol("WM_DELETE_WINDOW", self.on_exit)
@@ -65,8 +71,10 @@ class StationBIMApp:
     def _build_ui(self):
         # 전체 메인 탭 노트북 생성 (탭 17개가 창 폭 724 안에 다 보이도록 제목은 짧게, 좌우 여백은 작게)
         ttk.Style(self.root).configure("TNotebook.Tab", padding=(1, 2), font=("Malgun Gothic", 8))
+        self._build_station_bar()
         notebook = ttk.Notebook(self.root)
-        notebook.pack(fill="both", expand=True, padx=10, pady=10)
+        notebook.pack(fill="both", expand=True, padx=10, pady=(4, 10))
+        self.notebook = notebook
 
         # 탭 1: 선형 및 본체 제원
         tab_station = ttk.Frame(notebook)
@@ -184,6 +192,107 @@ class StationBIMApp:
         tk.Button(btn_frame, text="종료", font=("Malgun Gothic", 9, "bold"), bg="#00897B", fg="white", width=22,
                   command=self.on_exit).pack(side="right", padx=8, pady=8)
 
+    # ------------------------------------------------------------------ 다중 정거장 (편집 정거장 전환)
+    def _build_station_bar(self):
+        """창 위: 편집할 정거장 선택 · 이름 · 종류(상세 | 외곽만) · 추가 · 삭제"""
+        f = ("Malgun Gothic", 9)
+        bar = tk.Frame(self.root, bg="#E8EAF6", relief="groove", bd=1)
+        bar.pack(fill="x", padx=10, pady=(8, 0))
+        tk.Label(bar, text="정거장", font=("Malgun Gothic", 9, "bold"), bg="#E8EAF6").pack(side="left", padx=(6, 2), pady=4)
+        self.station_combo = ttk.Combobox(bar, state="readonly", width=22, font=f)
+        self.station_combo.pack(side="left", padx=2)
+        self.station_combo.bind("<<ComboboxSelected>>", lambda e: self.switch_station(self.station_combo.current()))
+        tk.Label(bar, text="이름", font=f, bg="#E8EAF6").pack(side="left", padx=(8, 2))
+        self.station_name_var = tk.StringVar(value=MAIN_NAME)
+        tk.Entry(bar, textvariable=self.station_name_var, width=14, font=f).pack(side="left")
+        self.station_name_var.trace_add("write", lambda *a: self._on_station_renamed())
+        tk.Label(bar, text="종류", font=f, bg="#E8EAF6").pack(side="left", padx=(8, 2))
+        self.station_kind_combo = ttk.Combobox(bar, state="readonly", width=7, font=f, values=list(KIND_LABELS.values()))
+        self.station_kind_combo.pack(side="left")
+        self.station_kind_combo.bind("<<ComboboxSelected>>", lambda e: self.set_station_kind(LABEL_KIND[self.station_kind_combo.get()]))
+        self.station_del_btn = tk.Button(bar, text="삭제", font=f, command=self.on_delete_station)
+        self.station_del_btn.pack(side="right", padx=4, pady=3)
+        tk.Button(bar, text="+ 기존 정거장", font=f, command=self.add_station).pack(side="right", padx=2, pady=3)
+        self._refresh_station_bar()
+
+    def _refresh_station_bar(self):
+        self.station_combo["values"] = [f"{i + 1}. {s.name} ({'신규' if i == 0 else KIND_LABELS[s.kind]})" for i, s in enumerate(self.slots)]
+        self.station_combo.current(self.cur)
+        sl = self.slots[self.cur]
+        if self.station_name_var.get() != sl.name:
+            self._renaming = True
+            self.station_name_var.set(sl.name)
+            self._renaming = False
+        self.station_kind_combo.set(KIND_LABELS[sl.kind])
+        self.station_kind_combo.configure(state="disabled" if self.cur == 0 else "readonly")
+        self.station_del_btn.configure(state="disabled" if self.cur == 0 else "normal")
+        if hasattr(self, "notebook"):
+            box = sl.kind == "box"
+            for i in range(len(self.notebook.tabs())):
+                self.notebook.tab(i, state="disabled" if box and i not in BOX_TABS else "normal")
+            if box and self.notebook.index("current") not in BOX_TABS:
+                self.notebook.select(0)
+
+    def _on_station_renamed(self):
+        if getattr(self, "_renaming", False):
+            return
+        self.slots[self.cur].name = self.station_name_var.get().strip()
+        vals = list(self.station_combo["values"])
+        if vals:
+            self._refresh_station_bar()
+
+    def switch_station(self, j: int) -> list:
+        """편집 정거장을 j 로 (지금 화면 입력은 그 정거장 상태로 보관, 출력 탭 옵션은 그대로). 경고 목록 반환"""
+        if j == self.cur or not 0 <= j < len(self.slots):
+            self._refresh_station_bar()
+            return []
+        live = self._collect_live()
+        self.slots[self.cur].state = live
+        st = dataclasses.replace(self.slots[j].state, print_draft=live.print_draft)
+        self.cur = j
+        warnings = self._apply_live(st)
+        self._refresh_station_bar()
+        if warnings:
+            messagebox.showwarning("정거장 전환", "\n".join(warnings), parent=self.root)
+        return warnings
+
+    def add_station(self, kind: str = "full", name: str = None) -> int:
+        """기존 노선 정거장 추가 (처음 화면 입력) 후 그 정거장으로 전환. 새 번호 반환"""
+        used = {s.name for s in self.slots}
+        k = len(self.slots)
+        while name is None or name in used:
+            name = f"기존 정거장 {k}"
+            k += 1
+        self.slots.append(StationSlot(name, kind, copy.deepcopy(self._blank_state)))
+        self.switch_station(len(self.slots) - 1)
+        return self.cur
+
+    def set_station_kind(self, kind: str):
+        if self.cur == 0:
+            return
+        self.slots[self.cur].kind = kind
+        self._refresh_station_bar()
+
+    def on_delete_station(self, ask: bool = True) -> bool:
+        if self.cur == 0:
+            return False
+        name = self.slots[self.cur].name
+        if ask and not messagebox.askyesno("정거장 삭제", f"정거장 '{name}' 와(과) 그 입력을 모두 지울까요?", parent=self.root):
+            return False
+        del self.slots[self.cur]
+        self.cur = 0
+        st = dataclasses.replace(self.slots[0].state, print_draft=self.print_tab.draft)
+        self._apply_live(st)
+        self._refresh_station_bar()
+        return True
+
+    def build_config(self, preview: bool = False):
+        """모든 정거장 → 설정. 성과물 = 신규 정거장 기준, 미리보기 = 지금 편집 중인 상세 정거장 기준 (위치 선택 좌표가 그 정거장 기준)"""
+        if len(self.slots) == 1:
+            return TkAdapter.collect_entries(self.entries, name=self.slots[0].name)
+        root = self.cur if preview and self.slots[self.cur].kind == "full" else 0
+        return build_config(self.slots, root, self.cur, self.entries)
+
     def _on_tab_changed(self, event=None):
         """1번 탭에서 바꾼 값(내공 길이, 층수, 시작 측점, 층 높이)을 기둥·오프닝·계단·에스컬레이터·통로 탭에 반영"""
         if hasattr(self, 'column_tab'):
@@ -251,7 +360,7 @@ class StationBIMApp:
 
     def on_generate(self):
         try:
-            cfg = TkAdapter.collect_entries(self.entries)
+            cfg = self.build_config()
             opt = TkAdapter.collect_output(self.entries, cfg)       # 폴더를 고르기 전에 출력 옵션도 검사
             out_dir = filedialog.askdirectory(title="성과물 저장 폴더 선택")
             if not out_dir:
@@ -276,7 +385,7 @@ class StationBIMApp:
     def _ensure_preview(self):
         if self.preview is None or not self.preview.alive:
             tabs = {"passage": self.passage_tab, "vent": self.vent_tab, "tactile": self.tactile_tab}
-            self.preview = PreviewWindow(self.root, lambda: TkAdapter.collect_entries(self.entries),
+            self.preview = PreviewWindow(self.root, lambda: self.build_config(preview=True),
                                          print_draft=self.entries.get("print_draft"), entries=self.entries,
                                          on_path_edit=lambda kind: tabs[kind].render())
         return self.preview
@@ -340,7 +449,14 @@ class StationBIMApp:
 
     # ------------------------------------------------------------------ 화면 ↔ 상태
     def collect_state(self) -> ProjectState:
-        """현재 화면 입력 전체 (입력칸 텍스트 + 탭별 초안 + 포함된 선형)"""
+        """프로젝트 전체 입력: 신규 정거장 상태 + 붙은 정거장 상태들 (편집 중인 정거장은 지금 화면)"""
+        live = self._collect_live()
+        states = [live if i == self.cur else s.state for i, s in enumerate(self.slots)]
+        return dataclasses.replace(states[0], print_draft=live.print_draft, station_name=self.slots[0].name,
+                                   stations=[LinkedStationDraft(s.name, s.kind, states[i]) for i, s in enumerate(self.slots) if i > 0])
+
+    def _collect_live(self) -> ProjectState:
+        """지금 화면 입력 (편집 중인 정거장 하나: 입력칸 텍스트 + 탭별 초안 + 포함된 선형)"""
         st = ProjectState()
         st.fields = {k: e.get() for k, e in self.entries.items() if isinstance(e, tk.Entry)}
         st.platform_type = int(self.entries["platform_type"].get())
@@ -374,7 +490,17 @@ class StationBIMApp:
         e.configure(state=state)
 
     def apply_state(self, st: ProjectState) -> list:
-        """상태를 화면에 복원. 경고 목록 반환 (포함된 선형을 읽지 못하면 BP/EP 직선으로 열고 경고)"""
+        """프로젝트 상태 복원 (신규 정거장을 화면에, 붙은 정거장은 목록에). 경고 목록 반환"""
+        self.slots = [StationSlot(st.station_name or MAIN_NAME, "full", None)]
+        self.slots += [StationSlot(s.name, s.kind, copy.deepcopy(s.state) if s.state is not None else copy.deepcopy(self._blank_state))
+                       for s in st.stations]
+        self.cur = 0
+        warnings = self._apply_live(dataclasses.replace(st, stations=[]))
+        self._refresh_station_bar()
+        return warnings
+
+    def _apply_live(self, st: ProjectState) -> list:
+        """정거장 하나의 상태를 화면에 복원. 경고 목록 반환 (포함된 선형을 읽지 못하면 BP/EP 직선으로 열고 경고)"""
         warnings = list(st.warnings)
         self.station_tab.reset_alignment()
         for k, v in st.fields.items():

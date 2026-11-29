@@ -69,8 +69,9 @@ class TkAdapter:
     """TK변수 콜렉터"""
 
     @staticmethod
-    def collect_entries(entries) -> StationProjectConfig:
-        """모든 탭의 데이터를 수집하여 Master Config 객체로 포장하고 제원을 검증"""
+    def collect_entries(entries, validate: bool = True, name: str = "", linked=None) -> StationProjectConfig:
+        """모든 탭의 데이터를 수집하여 Master Config 객체로 포장하고 제원을 검증.
+        name = 정거장 이름, linked = 붙은 정거장 목록 (다중 정거장 — 기준 정거장 검증이 함께 검사), validate = False 면 검증 안 함"""
         floors = _int(entries, "floors")
         if floors < 1:
             raise ValueError(f"층수: 1 이상이어야 합니다 ({floors})")
@@ -127,8 +128,10 @@ class TkAdapter:
                                    prop_models=(entries.get("prop_models") or ModelDrafts()).to_models(),
                                    prop_model_limit=(entries.get("prop_models") or ModelDrafts()).to_limit(),
                                    widenings=(entries.get("widen_drafts") or WidenDrafts()).to_specs(station_p.start_station,
-                                                                                                     station_p.floors))
-        cfg.validate()
+                                                                                                     station_p.floors),
+                                   name=name, linked=list(linked or []))
+        if validate:
+            cfg.validate()
         return cfg
 
     @staticmethod

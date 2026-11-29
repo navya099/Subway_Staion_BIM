@@ -129,8 +129,8 @@ def element_materials(engine) -> dict:
         for p in d.parts:
             if p.code != "GLASS":
                 put(p, finish_material(p.material))
-    from annexes.annex_engine import AnnexEngine
-    for sub in AnnexEngine.sub_engines_of(engine):                       # 부속 박스 (작은 정거장: 마감·기구·문)
+    from engine.linked_engine import child_engines
+    for sub in child_engines(engine):                                    # 부속 박스 (작은 정거장: 마감·기구·문)·붙은 상세 정거장
         mat_of.update(element_materials(sub))
     ax = getattr(engine, "annexes", None)
     for a in (ax.annexes if ax is not None else []):                    # 개구부 둘레 마감·경계 띠
@@ -206,8 +206,8 @@ def stair_face_frames(engine) -> dict:
     cf = getattr(engine, "corridor_fixtures", None)
     if cf is not None:
         out.update(cf.ceiling_frames(engine))                            # 통로·출입구 천장판 줄눈을 기구 격자에 맞춤
-    from annexes.annex_engine import AnnexEngine
-    for sub in AnnexEngine.sub_engines_of(engine):                       # 부속 박스 (천장판·걸레받이·기구 면)
+    from engine.linked_engine import child_engines
+    for sub in child_engines(engine):                                    # 부속 박스 (천장판·걸레받이·기구 면)·붙은 상세 정거장
         out.update(stair_face_frames(sub))
     return out
 
@@ -404,17 +404,20 @@ def export_dae(engine, path, texture_dir=TEXTURE_DIR, frames: bool = False) -> D
     mat_of = element_materials(engine)
     path = Path(path)
     os.makedirs(path.parent.resolve(), exist_ok=True)
-    signs = getattr(engine, "signs", None)
-    if signs is not None and signs.elements:                         # 사인 이미지: 그려서 textures/ 에 저장, 면에 한 장 맞춤
+    from engine.linked_engine import all_engines
+    engines = all_engines(engine)                                    # 붙은 상세 정거장의 사인도
+    sign_els = [(sg, e) for eng in engines for sg in [getattr(eng, "signs", None)] if sg is not None for e in sg.elements]
+    if sign_els:                                                     # 사인 이미지: 그려서 textures/ 에 저장, 면에 한 장 맞춤
         tex_dir = path.parent / TEXTURE_FOLDER
         tex_dir.mkdir(exist_ok=True)
-        for k, e in enumerate(signs.elements, start=1):
+        for k, (signs, e) in enumerate(sign_els, start=1):
             img_path = tex_dir / f"sign_{k:03d}.png"
             signs.image(e).save(img_path)
             m = RenderMaterial(f"사인 {e.name}", (1.0, 1.0, 1.0), image=str(img_path), frame=signs.uv_frame(e))
             for ent in e.face_entities:
                 mat_of[ent.dxf.handle] = m
-    extra = [s for k in ("entrances", "ext_evs", "elevators", "props") if getattr(engine, k, None) is not None for s in getattr(engine, k).sign_images()]
+    extra = [s for eng in engines for k in ("entrances", "ext_evs", "elevators", "props") if getattr(eng, k, None) is not None
+             for s in getattr(eng, k).sign_images()]
     if extra:                                                        # 출입구 캐노피 출구 사인 · 외부 엘리베이터 역명 띠
         tex_dir = path.parent / TEXTURE_FOLDER
         tex_dir.mkdir(exist_ok=True)

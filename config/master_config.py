@@ -67,6 +67,8 @@ class StationProjectConfig:
     annexes: list = dataclasses.field(default_factory=list)       # list[AnnexSpec]: 부속 박스 (외부 화장실 등, 본체 측벽·통로 끝에 붙음)
     extra_wall_openings: list = dataclasses.field(default_factory=list)   # 부속 박스 자기 벽 개구부 (박스 = 작은 정거장 설정일 때)
     vents: list = dataclasses.field(default_factory=list)         # list[VentSpec]: 환기구 (연속박스 덕트 + 수직구 + 그릴, 측벽 칸별 오프닝)
+    name: str = ""                                                # 정거장 이름 (다중 정거장에서 구분, 비우면 '신규 정거장')
+    linked: list = dataclasses.field(default_factory=list)        # list[LinkedStation]: 붙은 정거장 (환승 — 기존 노선 정거장, config.linked_station)
 
     def __post_init__(self):
         # 층별 기둥 설정이 비어 있으면 전 층 기본 1열 배치로 채움
@@ -145,6 +147,8 @@ class StationProjectConfig:
             except ValueError as e:
                 raise ValueError(f"부속 박스 {a.name}: {e}") from None
         check_annex_overlaps(self)
+        from config.linked_station import check_linked
+        check_linked(self)                                                     # 다중 정거장: 붙은 정거장 검사·정거장끼리 겹침
 
     def annex_layouts(self) -> list:
         """부속 박스마다 (이름, 입력, 위치, 작은 정거장 설정)"""

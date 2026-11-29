@@ -9,9 +9,9 @@ from rooms.door_parts import AUTO
 
 def build(engine) -> tuple:
     """(doors 자료, {3DFACE 핸들: 태그}). 3D 면을 만든 뒤에 부를 것"""
-    from annexes.annex_engine import AnnexEngine
+    from engine.linked_engine import all_engines
     out, tags = [], {}
-    for eng in [engine] + AnnexEngine.sub_engines_of(engine):            # 부속 박스 문도 (그 박스 좌표 → 세계)
+    for eng in all_engines(engine):                                      # 부속 박스·붙은 정거장 문도 (그 좌표 → 세계)
         _build(eng, out, tags)
     return out, tags
 

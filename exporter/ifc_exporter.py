@@ -2,6 +2,7 @@ import dataclasses
 from types import SimpleNamespace
 import math
 import os
+import contextlib
 import uuid
 import ifcopenshell
 import ifcopenshell.guid
@@ -113,22 +114,27 @@ class IFCExporter:
         site_placement = self._placement()
         site = self.file.create_entity("IfcSite", GlobalId=ifcopenshell.guid.new(), Name="Station Site",
                                        ObjectPlacement=site_placement)
+        self.site, self.site_placement = site, site_placement
         self.file.create_entity("IfcRelAggregates", GlobalId=ifcopenshell.guid.new(), RelatingObject=self.project,
                                 RelatedObjects=[site])
 
-        # 2. Building
+        # 2. Building + 3. Storeys
+        self.storeys = self._add_building(self.config, self.config.name or "지하철 정거장")
+
+    def _add_building(self, config, name: str) -> dict:
+        """IfcBuilding 하나와 그 층별 IfcBuildingStorey (층 이름 → storey)"""
+        site, site_placement = self.site, self.site_placement
+        storeys = {}
         building_placement = self._placement(relative_to=site_placement)
-        building = self.file.create_entity("IfcBuilding", GlobalId=ifcopenshell.guid.new(), Name="지하철 정거장",
+        building = self.file.create_entity("IfcBuilding", GlobalId=ifcopenshell.guid.new(), Name=name,
                                            ObjectPlacement=building_placement)
         self.file.create_entity("IfcRelAggregates", GlobalId=ifcopenshell.guid.new(), RelatingObject=site,
                                 RelatedObjects=[building])
-
-        # 3. Storeys (층별 공간)
-        p = self.config.station
-        floor_top_z = self.config.lv(0.0) - p.offset
+        p = config.station
+        floor_top_z = config.lv(0.0) - p.offset
 
         for floor_idx in range(1, p.floors + 1):
-            level_name = f"B{p.floors - floor_idx + 1}F" if p.floors > 1 else f"{floor_idx}F"
+            level_name = p.level_name(floor_idx)
             elevation = floor_top_z + p.floor_level(floor_idx)
 
             storey = self.file.create_entity(
@@ -140,7 +146,19 @@ class IFCExporter:
             )
             self.file.create_entity("IfcRelAggregates", GlobalId=ifcopenshell.guid.new(), RelatingObject=building,
                                     RelatedObjects=[storey])
-            self.storeys[level_name] = storey
+            storeys[level_name] = storey
+        return storeys
+
+    @contextlib.contextmanager
+    def building(self, config, name: str):
+        """붙은 정거장: 새 IfcBuilding 을 만들고 그 동안 형상 좌표·층 = 그 정거장 (끝나면 되돌림)"""
+        main, storeys = self.config, self.storeys
+        self.storeys = self._add_building(config, name)
+        self.config = config
+        try:
+            yield
+        finally:
+            self.config, self.storeys = main, storeys
 
     def export_columns(self, column_engine: ColumnEngine):
         """ColumnEngine의 ColumnPackage/ColumnData를 순회하며 IfcColumn으로 매핑"""

@@ -129,6 +129,9 @@ def element_materials(engine) -> dict:
         for p in d.parts:
             if p.code != "GLASS":
                 put(p, finish_material(p.material))
+    from annexes.annex_engine import AnnexEngine
+    for sub in AnnexEngine.sub_engines_of(engine):                       # 부속 박스 (작은 정거장: 마감·기구·문)
+        mat_of.update(element_materials(sub))
     xe = getattr(engine, "ext_evs", None)
     for x in (xe.ext_evs if xe is not None else []):                 # 외부 엘리베이터 기단·경사로·턱 (화강석)
         for e in x.elements:
@@ -199,6 +202,9 @@ def stair_face_frames(engine) -> dict:
     cf = getattr(engine, "corridor_fixtures", None)
     if cf is not None:
         out.update(cf.ceiling_frames(engine))                            # 통로·출입구 천장판 줄눈을 기구 격자에 맞춤
+    from annexes.annex_engine import AnnexEngine
+    for sub in AnnexEngine.sub_engines_of(engine):                       # 부속 박스 (천장판·걸레받이·기구 면)
+        out.update(stair_face_frames(sub))
     return out
 
 

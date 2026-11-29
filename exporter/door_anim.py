@@ -9,9 +9,17 @@ from rooms.door_parts import AUTO
 
 def build(engine) -> tuple:
     """(doors 자료, {3DFACE 핸들: 태그}). 3D 면을 만든 뒤에 부를 것"""
-    cfg, rooms = engine.cfg, getattr(engine, "rooms", None)
+    from annexes.annex_engine import AnnexEngine
     out, tags = [], {}
-    for i, d in enumerate(rooms.doors if rooms is not None else []):
+    for eng in [engine] + AnnexEngine.sub_engines_of(engine):            # 부속 박스 문도 (그 박스 좌표 → 세계)
+        _build(eng, out, tags)
+    return out, tags
+
+
+def _build(engine, out, tags):
+    cfg, rooms = engine.cfg, getattr(engine, "rooms", None)
+    for d in (rooms.doors if rooms is not None else []):
+        i = len(out)
         leaves = {}
         for m in d.motions:
             tag = f"D|{i}|{m.leaf}"
@@ -29,7 +37,6 @@ def build(engine) -> tuple:
         x, y = cfg.to_world(d.pos_x, d.pos_y)
         out.append({"name": d.name, "kind": d.kind, "auto": d.kind == AUTO, "x": x, "y": y, "z": d.pos_z, "width": d.width,
                     "parts": [p.name for p in d.parts], "leaves": leaves})
-    return out, tags
 
 
 def shift(doors, origin) -> None:

@@ -64,6 +64,8 @@ class StationProjectConfig:
     smoke_settings: SmokeBarrierSettings = dataclasses.field(default_factory=SmokeBarrierSettings)   # 계단·ESC 입구 천장 제연경계벽
     tactile_settings: TactileSettings = dataclasses.field(default_factory=TactileSettings)   # 점자블록 (자동 경고 + 유도 경로)
     widenings: list = dataclasses.field(default_factory=list)     # list[WidenSpec]: 구조물 확폭 (층·쪽별 측벽 내공면 구간 확폭)
+    annexes: list = dataclasses.field(default_factory=list)       # list[AnnexSpec]: 부속 박스 (외부 화장실 등, 본체 측벽·통로 끝에 붙음)
+    extra_wall_openings: list = dataclasses.field(default_factory=list)   # 부속 박스 자기 벽 개구부 (박스 = 작은 정거장 설정일 때)
     vents: list = dataclasses.field(default_factory=list)         # list[VentSpec]: 환기구 (연속박스 덕트 + 수직구 + 그릴, 측벽 칸별 오프닝)
 
     def __post_init__(self):
@@ -136,6 +138,18 @@ class StationProjectConfig:
         layout_entrances(self, passages)
         check_vent_layouts(self, layout_vents(self), passages)
         check_ext_ev_overlaps(self, layout_ext_evs(self))
+        from annexes.annex_layout import check_annex_overlaps, layout_annexes
+        for a in layout_annexes(self):                                         # 박스 = 작은 정거장 (실·문·마감 검사)
+            try:
+                a.sub.validate()
+            except ValueError as e:
+                raise ValueError(f"부속 박스 {a.name}: {e}") from None
+        check_annex_overlaps(self)
+
+    def annex_layouts(self) -> list:
+        """부속 박스마다 (이름, 입력, 위치, 작은 정거장 설정)"""
+        from annexes.annex_layout import layout_annexes
+        return layout_annexes(self)
 
     def stair_layouts(self) -> list:
         """계단별 배치 계산 결과 (StairLayout). 계단 엔진·슬래브 엔진이 같은 결과를 쓴다"""
@@ -189,7 +203,9 @@ class StationProjectConfig:
         (z_rel = 바닥 슬래브 상면 기준, 종류 = 'PASSAGE' | 'VENT_DUCT' | 'ELEVATOR')"""
         out = [(*lay.wall_opening, "PASSAGE") for lay in self.passage_layouts() if lay.wall_opening]   # 분기 통로는 없음
         from elevators.ext_ev import wall_openings
-        return out + [o for lay in self.vent_layouts() for o in lay.wall_openings] + wall_openings(self)
+        from annexes.annex_layout import wall_openings as annex_openings
+        return (out + [o for lay in self.vent_layouts() for o in lay.wall_openings] + wall_openings(self) + annex_openings(self)
+                + list(self.extra_wall_openings))
 
     def platform_holes(self) -> list:
         """승강장 슬래브에 뚫는 구멍 [(이름, s0, s1, t0, t1)]: 승강장 위 에스컬레이터의 하부 피트, 승강장 위 엘리베이터 승강로"""

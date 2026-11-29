@@ -63,6 +63,7 @@ class RoomDraft:
     sep_t: str = "0"                     # 구획분리 두께 (0 = 가상 경계선)
     doors: list = field(default_factory=list)     # DoorDraft
     finish: str = "(용도 기준)"                    # 마감 종류 덮어쓰기 ('(용도 기준)' = 용도 이름으로 마감표에서 찾음)
+    zone: str = ""                                # 구역: "" = 본체, 부속 박스 이름 = 그 박스 (STA·문 위치 = 박스 s, t = 박스 t)
 
     def to_spec(self, where: str, start_station: float) -> RoomSpec:
         if not str(self.use).strip():
@@ -112,7 +113,17 @@ class RoomDrafts:
         return changed
 
     def to_specs(self, start_station: float) -> list[RoomSpec]:
-        return [it.to_spec(self.where(i, it), start_station) for i, it in enumerate(self.items)]
+        """본체 실 (구역이 본체인 것)"""
+        return self.split_specs(start_station)[0]
+
+    def split_specs(self, start_station: float) -> tuple:
+        """(본체 실 목록, {부속 박스 이름: 실 목록 — 박스 좌표, 층은 본체 층 번호})"""
+        main, zones = [], {}
+        for i, it in enumerate(self.items):
+            z = (it.zone or "").strip()
+            sp = it.to_spec(self.where(i, it), 0.0 if z else start_station)
+            (zones.setdefault(z, []) if z else main).append(sp)
+        return main, zones
 
     @staticmethod
     def where(i: int, it: RoomDraft) -> str:

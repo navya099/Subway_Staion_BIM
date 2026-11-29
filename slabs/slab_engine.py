@@ -36,7 +36,7 @@ class SlabEngine:
     def level_name(self, floor_n: int) -> str:
         """floor_n: 1 = 최하층"""
         p = self.sp
-        return f"B{p.floors - floor_n + 1}F" if p.floors > 1 else f"{floor_n}F"
+        return p.level_name(floor_n)
 
     def slab_corners(self, slab: SlabData) -> tuple[float, float, float, float, float, float]:
         """(s0, s1, t0, t1, z_bot(s0), z_bot(s1))"""

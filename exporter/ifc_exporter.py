@@ -949,6 +949,21 @@ class IFCExporter:
             for el in els:
                 self._assign_material(el, material)
 
+    def export_annexes(self, annex_engine):
+        """부속 박스: 박스마다 작은 정거장 엔진의 벽·슬래브·실·마감·천장 기구를 같은 길로 (그 동안 형상 좌표는 박스 설정, 층 = 본체 층 이름)"""
+        main = self.config
+        for a in annex_engine.annexes:
+            e = a.engine
+            self.config = a.sub
+            try:
+                self.export_slabs(e.slabs)
+                self.export_walls(e.walls)
+                self.export_rooms(e.rooms)
+                self.export_finishes(e.finishes)
+                self.export_fixtures(e.fixtures)
+            finally:
+                self.config = main
+
     def export_props(self, engine):
         """배치 객체(비품): 종류마다 IfcFurniture · IfcElectricAppliance · IfcFireSuppressionTerminal · IfcBuildingElementProxy (조각마다 면 집합),
         층 storey, Pset SSBIM_Prop (종류·입력 값)"""

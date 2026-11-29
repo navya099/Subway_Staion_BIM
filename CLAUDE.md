@@ -13,7 +13,7 @@ xvfb-run -a python -m pytest -q     # 전체 테스트 (GUI 포함, 디스플레
 python -m pyflakes <소스 디렉터리>   # 소스는 경고 0 유지 (tests/ 에는 기존 미사용 import 경고가 일부 있음)
 ```
 
-- 현재 기준 **테스트 1507개 통과** (GUI 141개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
+- 현재 기준 **테스트 1532개 통과** (GUI 142개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
 - 코드 전체에서 길이 단위는 **m**, 각도 내부 단위는 rad.
 - 패키지 폴더에는 `__init__.py` 를 두지 않는다 (네임스페이스 패키지로 통일).
 
@@ -54,6 +54,7 @@ walls/ slabs/ platforms/ columns/   각 부재: *_data.py, *_shape.py, *_package
 rooms/                      실(구획): door_parts(문틀·문짝·손잡이 형상과 움직임), spec(실·공통 설정·용도 목록), layout(층별 입력 실 + 기본 실, 경계 칸막이벽), check(검증·간섭), data/engine
 finishes/                   건축 마감: clear(계단·ESC 와 벽 마감 표면: t 기준점·간섭 검사 — 이슈 #32), spec(용도별 마감표 FinishType·FinishSettings·계단 마감 StairFinish), layout(실별 바닥·벽·기둥/승강로 둘레·천장·천장틀 조각), gaps(계단·ESC 접지 구간·오프닝 둘레 마감), pocket(확폭 사다리꼴 실), check(마감표 검증), engine
 fixtures/                   천장 기구(매입 조명·디퓨저): layout(천장판 격자 자동 배치), engine, corridor_layout·corridor_fixtures(출구통로·출입구 천장)
+annexes/                    부속 박스(본체 밖 구조물 — 외부 화장실 등): spec(입력), layout(위치 기준·박스 좌표·작은 정거장 설정·개구부·겹침), engine(작은 정거장 엔진 → 3D·IFC·2D)
 props/                      배치 객체(비품): kinds(종류 등록부 — 입력 치수·형상·IFC·그림), images(발매기·옥내소화전·안내사인 그림), spec(입력·검사), check(겹침·벽 붙임), model_file(GLB·glTF·OBJ 읽기), model_spec(외부 모델 등록·방향·기준점), engine
 signs/                      사인: spec(StationInfo·SignSettings), nameplate(역명판·안내사인 이미지 — 스타일 등록부 + 그리기 함수, Pillow), layout(측벽 역명판·타는 곳·출구 배치 + 검증), engine
 railings/                   오프닝 유리난간: spec(RailingSettings), layout(계단·ESC 오프닝 둘레 경계석·POST·레일·유리 조각 + 검증), engine
@@ -80,9 +81,9 @@ exporter/web_walk.js        웹 뷰어 걷기 충돌 (순수 JS, node 로 시험
 exporter/web_viewer.py      3D 웹 뷰어(three.js HTML 한 파일) + web_viewer_template.html(뷰어 HTML·JS), assets/web/three.min.js(r147, MIT), live_viewer.py(실시간 갱신 로컬 서버)
 assets/image/tile/          텍스처 이미지(metal_panel·granite·ceiling_panel·stair_stone·tactile_*·Polished Concrete New 등, **저장소에 포함** — 출처·라이선스는 README) + README
 assets/image/light/, mep/   조명(light_on/off)·설비 디퓨저(diffuser) 텍스처 (천장 기구 면 한 장)
-gui/                        station_tab / platform_tab / column_tab / room_tab / finish_tab / opening_tab / stair_tab / escalator_tab / elevator_tab / passage_tab / entrance_tab / vent_tab / tactile_tab / print_tab / sign_tab / prop_tab (탭 1~16, 제목은 짧게 '1.선형' …, 창 폭 724),
-                            column_draft·room_draft·finish_draft·opening_draft·stair_draft·escalator_draft·elevator_draft·ext_ev_draft·passage_draft·entrance_draft·vent_draft·tactile_draft·train_draft·psd_draft·sign_draft·prop_draft·print_draft(화면 비의존 입력 초안), tk_adapter(입력 → Config), project_file(프로젝트 저장/불러오기, 화면 비의존), preview_window(미리보기 창 + 선택 모드), pick_fill(고른 점 → 초안 값, 화면 비의존), pick_buttons(탭의 [선택] 버튼 공통)
-tests/                      test_patch, test_curved, test_sampled, test_landxml, test_openings, test_rooms, test_finishes, test_stairs, test_escalators, test_elevators, test_ext_ev, test_ev_fixtures, test_esc_anim, test_outer_views, test_passages, test_entrances, test_vents, test_project_file, test_output_options, test_preview, test_dae, test_tactile, test_train, test_psd, test_signs, test_passage_branch, test_widening, test_widening_phase2, test_web_viewer, test_web_light, test_web_walk, test_doors, test_fixtures, test_corridor_fixtures, test_props, test_prop_models, test_skirting, test_stair_finishes, test_railings, test_stair_enclosure, test_smoke_barriers, test_stair_clearance, test_path_edit, test_passage_finish, test_layout_cache, test_path_profile, test_gui
+gui/                        station_tab / platform_tab / column_tab / room_tab / finish_tab / opening_tab / stair_tab / escalator_tab / elevator_tab / passage_tab / entrance_tab / vent_tab / tactile_tab / print_tab / sign_tab / prop_tab / annex_tab (탭 1~17, 제목은 짧게 '1.선형' …, 창 폭 724),
+                            column_draft·room_draft·finish_draft·opening_draft·stair_draft·escalator_draft·elevator_draft·ext_ev_draft·passage_draft·entrance_draft·vent_draft·tactile_draft·train_draft·psd_draft·sign_draft·prop_draft·annex_draft·print_draft(화면 비의존 입력 초안), tk_adapter(입력 → Config), project_file(프로젝트 저장/불러오기, 화면 비의존), preview_window(미리보기 창 + 선택 모드), pick_fill(고른 점 → 초안 값, 화면 비의존), pick_buttons(탭의 [선택] 버튼 공통)
+tests/                      test_patch, test_curved, test_sampled, test_landxml, test_openings, test_rooms, test_finishes, test_stairs, test_escalators, test_elevators, test_ext_ev, test_ev_fixtures, test_esc_anim, test_outer_views, test_passages, test_entrances, test_vents, test_project_file, test_output_options, test_preview, test_dae, test_tactile, test_train, test_psd, test_signs, test_passage_branch, test_widening, test_widening_phase2, test_web_viewer, test_web_light, test_web_walk, test_doors, test_fixtures, test_corridor_fixtures, test_props, test_prop_models, test_annexes, test_skirting, test_stair_finishes, test_railings, test_stair_enclosure, test_smoke_barriers, test_stair_clearance, test_path_edit, test_passage_finish, test_layout_cache, test_path_profile, test_gui
 samples/                    예제 선형(JSON/xyz/LandXML, 실제 Civil 3D 파일 포함)
 ```
 
@@ -171,6 +172,13 @@ samples/                    예제 선형(JSON/xyz/LandXML, 실제 Civil 3D 파�
     - 파일을 못 읽으면 **경고**(`PropEngine.warnings`) + 코드 형상, `MODEL_*` 는 마지막으로 읽은 크기의 상자. 프로젝트를 열 때 경로에 없으면 프로젝트 파일 옆의 같은 이름(`fix_model_paths`), 그래도 없으면 열기 경고.
     - GUI 비품 탭 '외부 3D 모델' 목록(이름·파일·단위·위쪽·돌림·배율 + 크기·면 수 안내, 면 한도), 비품 줄 '형상' 콤보. 모델 이름을 바꾸면 비품도 따라가고, 빼면 코드 형상. `ModelDraft`, 프로젝트 파일 `prop_models`·`prop_model_limit`.
   - 다음 후보: 외부 모델 겹침을 실제 모양으로, 여러 개 줄 배치, 게이트 날개문 애니메이션, 통로·출입구 안 비품, 문 앞 여유·유효 폭 검사.
+- **부속 박스 = 본체 밖 구조물(`annexes/`, 외부 화장실·기계실 등, 사용자 지정: 측벽에 붙은 박스 + 짧은 통로 끝 박스 둘 다 / 실·문·마감까지 / 용도 자유 / 박스 자기 벽 / 짧은 통로 = 기존 출구통로 / 실은 4.실 탭 '구역')**: `cfg.annexes = [AnnexSpec]`(이름 비우면 `ANX{k}`).
+  - **작은 정거장 방식**: 박스마다 `annex_layout.sub_config` = `StationProjectConfig`(직선 `HeadingAlignment` — 표고 = 박스 최하층 바닥 상면, 승강장 `plat_thick` 0·기둥 없음, `StationParameters.level_names` = 붙는 본체 층부터의 층 이름, 기본 실 용도 `default_use`, 마감표·실 설정은 본체 것) → `StationCADEngine(sub)` 의 벽·슬래브·실(칸막이벽·문)·마감·천장 기구를 그대로 씀. 박스 좌표 s = 0 ~ length(붙는 면을 따라), t = −width/2(붙는 면 쪽) ~ +width/2, 실 층 = 본체 층 번호(`sub_config` 가 박스 층으로 바꿈, 밖이면 오류).
+  - 위치 `host`: `wall`(본체 측벽 바깥: `floor`·개구부 중심 `s`·`side` ±1, 박스 −t 벽 바깥면 = 그 층 측벽 바깥면, 박스 s 방향 = 선형 접선(−t 쪽이면 반대), 개구부 `open_w × open_h` 를 본체 측벽(`cfg.wall_openings()` 종류 'ANNEX' — 측벽 조각·IFC 오프닝·실 벽 마감·역명판이 따라옴)과 박스 벽(`sub.extra_wall_openings`)에 함께) | `passage`(출구통로 끝 — 끝 폐합·출입구 없음·마지막 구간 수평, 박스는 통로에 직각(박스 +t = 통로 방향), 개구부 = 통로 내공, 바닥 = 통로 끝 구조 바닥). `shift` = 개구부 중심에서 박스 중심까지(박스 s +).
+  - 검사: 층 범위·박스 층이 맨 위층 넘음, 개구부가 본체 길이·박스 내공 밖, 측벽이 곧지 않음, 개구부 높이 > 층 내공, 박스 높이 구간에 걸치는 다른 층 외벽이 더 두꺼움(턱 — 다음 단계), **입체 겹침**(`check_annex_overlaps`, 외부 EV 의 `ext_ev_overlap` 재사용: 본체·통로·출입구·환기구·외부 EV·다른 박스, 곡선 본체는 휨만큼 허용), 작은 정거장 검사(`sub.validate`, 오류 앞에 '부속 박스 이름:').
+  - BIM `AnnexEngine`(`engine.annexes`, 없으면 None): 벽·슬래브·칸막이벽·문 이름 앞에 박스 이름(`WC_WALL_B2F_L`), 3D = `cad_engine.add_engine_mesh`(엔진의 add_*_mesh 묶음, `MESH_HOOKS`)를 박스 엔진마다, IFC `export_annexes`(내보내는 동안 `exporter.config` = 박스 설정 → 본체 층 storey), DAE·웹 뷰어(`AnnexEngine.sub_engines_of` — 마감 재질·천장판/걸레받이/기구 틀·문 여닫기·부재 표·기구 배치(측점·높이는 세계 좌표)), 평면 = 박스 엔진 평면 항목을 세계 좌표로(`plan_world_items`, 본체 밖 구조물과 함께 `to_plan_coords`) + 'WC ANNEX', 횡단 = 부재 조각을 본체 횡단면으로 자름, 종단 = `outer_views` 투영(벽·슬래브, 붙는 쪽).
+  - GUI **17.부속** 탭(`AnnexTab`·`AnnexDraft`: 이름·위치(본체 측벽 옆 | 출구통로 끝)·기본 실·층·개구부 중심 STA·쪽·[위치 선택]·통로·층 높이(쉼표)·내공·두께·치우침·개구부), 4.실 탭 실마다 **'구역'**(본체 | 박스 이름 — 좌표 칸이 '박스 s·t', `RoomDraft.zone`, `RoomDrafts.split_specs`), 영역·문 [선택]은 미리보기 정거장 좌표를 박스 좌표로(`StationBIMApp.annex_frame`). 프로젝트 파일 `annex_drafts`.
+  - 다음 후보: 개구부 둘레(두 벽 두께) 마감, 통로 끝 마감 이음, 아래층 턱 위에 앉는 박스, 박스 안 계단(여러 층), 웹 뷰어 층 잘라 보기를 박스 층 높이로.
 - **점자블록(1단계, `tactiles/`)**: `cfg.tactile_settings = TactileSettings`(모델 기본 끔 — 기존 출력 유지, GUI 13.점자 탭은 켬, 옛 프로젝트도 켬). 일반값 예시 기본값(실무 기준 받으면 교체).
   - 자동 점형(경고): 승강장 연단(최하층, 선로 쪽 끝단 |t| = D/2 + 끝단 거리에서 `edge_offset` 0.6 떨어져 폭 `edge_width` 0.6, s 0~L), 계단 첫 챌판 앞(`s_at(−clear−depth .. −clear)`)·위층 도착 뒤(`s_at(length + clear ..)`, 위층), 에스컬레이터 트러스 끝 앞·뒤(`u_range` 기준, 폭 = 트러스 외폭), 엘리베이터 정지층마다 문 앞(승강로 바깥면에서 `ev_clear`, 폭 = 문 폭 + 2 × 블록 크기, 관통형은 양쪽). 이격 0.3·깊이 0.6.
   - 유도 경로 `TactilePathSpec`(층, (s, t) 꼭짓점 = 블록 중심선, 폭 비우면 블록 크기 0.3): **선분은 s 또는 t 방향만**(사선 오류 — 미리보기 경로 선택은 직교 모드), 꼭짓점마다 점형 정사각형, 사이는 선형 띠. 최하층은 승강장 위만(선로 위 오류), 내공 범위 검사, 이름 중복 오류(비우면 TP{k}).

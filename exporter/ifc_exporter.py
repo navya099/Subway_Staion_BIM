@@ -338,7 +338,16 @@ class IFCExporter:
     def _export_slab_openings(self, slab, ifc_slab):
         """슬래브를 뚫는 오프닝을 IfcOpeningElement 로 만들어 IfcRelVoidsElement 로 슬래브에 연결"""
         for op in slab.openings:
-            placement, representation = self._member_geometry(op, "OpeningProfile")
+            if op.poly:                                            # 다각형 개구부 (정거장 연결): 면 집합 각기둥
+                cfg, zb = self.config, PM.z_off(self.config, op)
+                pts = [(*cfg.to_world(s, t), cfg.lv(s) - cfg.station.offset + zb) for s, t in op.poly]
+                bot = [p for p in pts]
+                top = [(x, y, z + op.shape.thickness) for x, y, z in pts]
+                faces = [tuple(reversed(bot)), tuple(top)] + [(bot[i], bot[(i + 1) % len(bot)], top[(i + 1) % len(top)], top[i])
+                                                              for i in range(len(bot))]
+                placement, representation = self._placement(), self._product_shape([self._face_set(faces)], "Tessellation")
+            else:
+                placement, representation = self._member_geometry(op, "OpeningProfile")
             ifc_op = self.file.create_entity(
                 "IfcOpeningElement",
                 GlobalId=ifcopenshell.guid.compress(uuid.UUID(op.guid).hex),

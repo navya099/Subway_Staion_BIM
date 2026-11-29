@@ -56,10 +56,25 @@ def all_engines(engine, boxes: bool = False) -> list:
     return out
 
 
-def _chunks(cfg, m) -> list:
-    """선형 각기둥 부재 → 표본 측점 사이 볼록 조각의 면 목록"""
-    rs = PM.rings(cfg, m)
+def _chunks_of(cfg, m, step: float = 0.0) -> list:
+    """선형 각기둥 부재 → 표본 측점 사이 볼록 조각의 면 목록 (step > 0 이면 조각 길이 ≤ step 으로 더 나눔)"""
+    ss = PM.samples(cfg, m)
+    if step > 0:
+        fine = []
+        for a, b in zip(ss, ss[1:]):
+            k = max(1, int(math.ceil((b - a) / step - 1e-9)))
+            fine += [a + (b - a) * i / k for i in range(k)]
+        ss = fine + [ss[-1]]
+    rs = []
+    for s in ss:
+        t0, t1 = PM.t_range_at(m, s)
+        zb, zt = PM.z_range_at(cfg, m, s)
+        (xa, ya), (xb, yb) = cfg.to_world(s, t0), cfg.to_world(s, t1)
+        rs.append([(xa, ya, zb), (xb, yb, zb), (xb, yb, zt), (xa, ya, zt)])
     return [PM.sweep_quads([a, b]) for a, b in zip(rs, rs[1:])]
+
+
+PROFILE_STEP = 2.0                  # 종단: 붙은 정거장 부재를 이 길이 이하 조각으로 (조각마다 그 자리 기준 접선면으로 자름)
 
 
 class LinkedEngine:
@@ -86,10 +101,13 @@ class LinkedEngine:
                 add_engine_mesh(e, msp)
 
     # ---------- 구조 조각 ----------
-    def solids(self, st) -> list:
-        """[(부재 이름, 횡단 레이어, 해치, 면 목록)] — 벽·슬래브·승강장·기둥·칸막이벽, 측점 사이 볼록 조각"""
-        if id(st) in self._solid_memo:
-            return self._solid_memo[id(st)]
+    def solids(self, st, step: float = 0.0) -> list:
+        """[(부재 이름, 횡단 레이어, 해치, 면 목록)] — 벽·슬래브·승강장·기둥·칸막이벽, 측점 사이 볼록 조각
+        (step > 0: 조각 길이 ≤ step — 종단처럼 기준 선형을 따라 휘는 절단면으로 자를 때)"""
+        key = (id(st), step)
+        if key in self._solid_memo:
+            return self._solid_memo[key]
+        _chunks = lambda c, m: _chunks_of(c, m, step)
         cfg, e, out = st.cfg, st.engine, []
         for pk in e.walls.wall_packages:
             out += [(w.name, "SEC_CONCRETE", True, f) for w in pk.walls for m in w.members for f in _chunks(cfg, m)]
@@ -107,7 +125,7 @@ class LinkedEngine:
         rooms = getattr(e, "rooms", None)
         for pw in (rooms.partitions if rooms is not None else []):
             out += [(pw.name, "SEC_PARTITION", True, f) for p in pw.pieces for f in _chunks(cfg, p)]
-        self._solid_memo[id(st)] = out
+        self._solid_memo[key] = out
         return out
 
     # ---------- 2D ----------
@@ -132,7 +150,7 @@ class LinkedEngine:
         cfg, st0 = self.cfg, self.cfg.station
         items = []
         for st in self.stations:
-            sol = self.solids(st)
+            sol = self.solids(st, PROFILE_STEP)
             if not sol:
                 continue
             cen = np.array([np.mean(np.array([p[:2] for f in faces for p in f], dtype=float), axis=0) for *_, faces in sol])
@@ -143,9 +161,9 @@ class LinkedEngine:
                     continue
                 px, py = cfg.to_world(s, t_cut)
                 th = cfg.theta_at(s)
-                poly = cut_faces_by_plane(faces, px, py, -math.sin(th), math.cos(th))   # 법선 = 왼쪽 → w = 접선 방향 거리
+                poly = cut_faces_by_plane(faces, px, py, -math.sin(th), math.cos(th))   # 법선 = 왼쪽 → w = −(접선 방향 거리)
                 if poly and len(poly) >= 3:
-                    pts = [(s + w, z) for w, z in poly]
+                    pts = [(s - w, z) for w, z in reversed(poly)]
                     items.append(ViewItem(name, "PROF_CONCRETE" if layer == "SEC_CONCRETE" else "PROF_PARTITION",
                                           u0=min(p[0] for p in pts), u1=max(p[0] for p in pts), pts=pts,
                                           hatch_layer="PROF_HATCH" if hatch else None))

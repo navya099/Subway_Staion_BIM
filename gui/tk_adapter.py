@@ -14,6 +14,7 @@ from gui.print_draft import PrintDraft
 from gui.room_draft import RoomDrafts
 from gui.tactile_draft import TactileDrafts
 from gui.annex_draft import AnnexDrafts
+from gui.link_draft import LinkDrafts
 from gui.prop_draft import ModelDrafts, PropDrafts
 from gui.psd_draft import PsdDraft
 from gui.sign_draft import SignDraft
@@ -129,7 +130,8 @@ class TkAdapter:
                                    prop_model_limit=(entries.get("prop_models") or ModelDrafts()).to_limit(),
                                    widenings=(entries.get("widen_drafts") or WidenDrafts()).to_specs(station_p.start_station,
                                                                                                      station_p.floors),
-                                   name=name, linked=list(linked or []))
+                                   name=name, linked=list(linked or []),
+                                   link_openings=(entries.get("link_drafts") or LinkDrafts()).to_specs(station_p.start_station))
         if validate:
             cfg.validate()
         return cfg

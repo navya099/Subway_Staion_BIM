@@ -69,6 +69,9 @@ class StationProjectConfig:
     vents: list = dataclasses.field(default_factory=list)         # list[VentSpec]: 환기구 (연속박스 덕트 + 수직구 + 그릴, 측벽 칸별 오프닝)
     name: str = ""                                                # 정거장 이름 (다중 정거장에서 구분, 비우면 '신규 정거장')
     linked: list = dataclasses.field(default_factory=list)        # list[LinkedStation]: 붙은 정거장 (환승 — 기존 노선 정거장, config.linked_station)
+    link_openings: list = dataclasses.field(default_factory=list) # list[LinkOpeningSpec]: 맞붙은 정거장 측벽 연결 개구부 (config.station_link)
+    induced_wall: list = dataclasses.field(default_factory=list)  # 다른 정거장 연결 개구부가 이 정거장 측벽에 내는 개구부 (apply_links 가 채움)
+    induced_slab: list = dataclasses.field(default_factory=list)  # 다른 정거장 슬래브 오프닝이 이 정거장 슬래브에 내는 다각형 개구부 [(이름, 슬래브 번호, [(s, t)])]
 
     def __post_init__(self):
         # 층별 기둥 설정이 비어 있으면 전 층 기본 1열 배치로 채움
@@ -81,6 +84,12 @@ class StationProjectConfig:
         이후 엔진들이 다시 계산하지 않음. 오류로 끝나면 캐시는 꺼진 채"""
         from config.layout_cache import ATTR
         setattr(self, ATTR, None)
+        if self.linked:                                                        # 다중 정거장: 맞붙은 정거장 연결 개구부 (상대 자동)
+            from config.station_link import apply_links
+            apply_links(self)
+        elif self.link_openings:
+            from config.station_link import check_link_openings
+            check_link_openings(self)
         try:
             self._validate()
         except Exception:
@@ -208,8 +217,9 @@ class StationProjectConfig:
         out = [(*lay.wall_opening, "PASSAGE") for lay in self.passage_layouts() if lay.wall_opening]   # 분기 통로는 없음
         from elevators.ext_ev import wall_openings
         from annexes.annex_layout import wall_openings as annex_openings
+        from config.station_link import own_wall_openings
         return (out + [o for lay in self.vent_layouts() for o in lay.wall_openings] + wall_openings(self) + annex_openings(self)
-                + list(self.extra_wall_openings))
+                + list(self.extra_wall_openings) + own_wall_openings(self) + list(self.induced_wall))
 
     def platform_holes(self) -> list:
         """승강장 슬래브에 뚫는 구멍 [(이름, s0, s1, t0, t1)]: 승강장 위 에스컬레이터의 하부 피트, 승강장 위 엘리베이터 승강로"""

@@ -23,6 +23,7 @@ class SlabData(CommonBIMData):
     shape: Optional[SlabShape] = None
     slab_no: int = 0
     pieces: list = field(default_factory=list)
+    cut_traps: bool = False          # 사다리꼴 조각으로 나뉨 (다른 정거장이 낸 기운 연결 개구부) — 2D 는 조각마다
     openings: list = field(default_factory=list)
 
     @property

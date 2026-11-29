@@ -13,7 +13,7 @@ xvfb-run -a python -m pytest -q     # 전체 테스트 (GUI 포함, 디스플레
 python -m pyflakes <소스 디렉터리>   # 소스는 경고 0 유지 (tests/ 에는 기존 미사용 import 경고가 일부 있음)
 ```
 
-- 현재 기준 **테스트 1545개 통과** (GUI 144개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
+- 현재 기준 **테스트 1550개 통과** (GUI 145개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
 - 코드 전체에서 길이 단위는 **m**, 각도 내부 단위는 rad.
 - 패키지 폴더에는 `__init__.py` 를 두지 않는다 (네임스페이스 패키지로 통일).
 
@@ -46,6 +46,7 @@ config/                     모델·선형
   output_config.py          OutputOptions (출력 탭: 성과물 선택, 평면 층·절단 높이, 종단 축, 단면 측점·연속 단면 + validate)
   master_config.py          StationProjectConfig (station/platform/column/align/openings + validate + 선형 접점, name·linked = 다중 정거장)
   linked_station.py         다중 정거장: LinkedStation(이름, 종류 full|box, 설정) + 검사(이름·제원·정거장끼리 입체 겹침)
+  station_link.py           맞붙은 정거장 연결 개구부: LinkOpeningSpec(측벽) + apply_links(상대 측벽·슬래브 자동 개구부 induced_wall/induced_slab)
   widening.py               구조물 확폭 WidenSpec + 층·쪽별 내공면/바깥면 폴리선(연귀) + 사다리꼴 분해(band) + 검증
   alignment*.py             Alignment 인터페이스, BP/EP 직선, HeadingAlignment
   curved_alignment.py       평면곡선(직선/원/완화곡선) + 종곡선, CubicSpiral(japaneseCubic)
@@ -82,8 +83,8 @@ exporter/web_walk.js        웹 뷰어 걷기 충돌 (순수 JS, node 로 시험
 exporter/web_viewer.py      3D 웹 뷰어(three.js HTML 한 파일) + web_viewer_template.html(뷰어 HTML·JS), assets/web/three.min.js(r147, MIT), live_viewer.py(실시간 갱신 로컬 서버)
 assets/image/tile/          텍스처 이미지(metal_panel·granite·ceiling_panel·stair_stone·tactile_*·Polished Concrete New 등, **저장소에 포함** — 출처·라이선스는 README) + README
 assets/image/light/, mep/   조명(light_on/off)·설비 디퓨저(diffuser) 텍스처 (천장 기구 면 한 장)
-gui/                        station_tab / platform_tab / column_tab / room_tab / finish_tab / opening_tab / stair_tab / escalator_tab / elevator_tab / passage_tab / entrance_tab / vent_tab / tactile_tab / print_tab / sign_tab / prop_tab / annex_tab (탭 1~17, 제목은 짧게 '1.선형' …, 창 폭 724),
-                            column_draft·room_draft·finish_draft·opening_draft·stair_draft·escalator_draft·elevator_draft·ext_ev_draft·passage_draft·entrance_draft·vent_draft·tactile_draft·train_draft·psd_draft·sign_draft·prop_draft·annex_draft·print_draft(화면 비의존 입력 초안), tk_adapter(입력 → Config), project_file(프로젝트 저장/불러오기, 화면 비의존), station_set(다중 정거장: 저장된 상태 → entries·설정, 화면 비의존), preview_window(미리보기 창 + 선택 모드), pick_fill(고른 점 → 초안 값, 화면 비의존), pick_buttons(탭의 [선택] 버튼 공통)
+gui/                        station_tab / platform_tab / column_tab / room_tab / finish_tab / opening_tab / stair_tab / escalator_tab / elevator_tab / passage_tab / entrance_tab / vent_tab / tactile_tab / print_tab / sign_tab / prop_tab / annex_tab / link_tab (탭 1~18, 제목은 짧게 '1.선형' …, 창 폭 820),
+                            column_draft·room_draft·finish_draft·opening_draft·stair_draft·escalator_draft·elevator_draft·ext_ev_draft·passage_draft·entrance_draft·vent_draft·tactile_draft·train_draft·psd_draft·sign_draft·prop_draft·annex_draft·link_draft·print_draft(화면 비의존 입력 초안), tk_adapter(입력 → Config), project_file(프로젝트 저장/불러오기, 화면 비의존), station_set(다중 정거장: 저장된 상태 → entries·설정, 화면 비의존), preview_window(미리보기 창 + 선택 모드), pick_fill(고른 점 → 초안 값, 화면 비의존), pick_buttons(탭의 [선택] 버튼 공통)
 tests/                      test_patch, test_curved, test_sampled, test_landxml, test_openings, test_rooms, test_finishes, test_stairs, test_escalators, test_elevators, test_ext_ev, test_ev_fixtures, test_esc_anim, test_outer_views, test_passages, test_entrances, test_vents, test_project_file, test_output_options, test_preview, test_dae, test_tactile, test_train, test_psd, test_signs, test_passage_branch, test_widening, test_widening_phase2, test_web_viewer, test_web_light, test_web_walk, test_doors, test_fixtures, test_corridor_fixtures, test_props, test_prop_models, test_annexes, test_multi_station, test_skirting, test_stair_finishes, test_railings, test_stair_enclosure, test_smoke_barriers, test_stair_clearance, test_path_edit, test_passage_finish, test_layout_cache, test_path_profile, test_gui
 samples/                    예제 선형(JSON/xyz/LandXML, 실제 Civil 3D 파일 포함)
 ```
@@ -187,7 +188,15 @@ samples/                    예제 선형(JSON/xyz/LandXML, 실제 Civil 3D 파�
   - 엔진 `engine/linked_engine.py` `LinkedEngine`(`engine.linked`, 없으면 None, sub_engines 에 들어감): 상세 = `StationCADEngine(그 설정)`, 외곽만 = `BoxStationEngine`(벽·슬래브만, 승강장·기둥·실·마감 없음). 3D = `add_linked_mesh`(그 엔진들의 add_*_mesh, `MESH_HOOKS`), IFC = **정거장마다 IfcBuilding**(`IFCExporter.building(설정, 이름)` 문맥 — 그 동안 형상 좌표·층 storey 가 그 정거장, 층 이름이 겹쳐도 됨, 기준 건물 이름 = cfg.name 또는 '지하철 정거장', storey 이름은 `level_name`), `StationCADEngine.export_ifc_parts`. 2D(기준 정거장 도면 좌표): 구조 조각(벽·슬래브·승강장·칸막이벽 = 표본 측점 사이 볼록 조각 `_chunks`, 기둥 = 각기둥) — 횡단 = 기준 측점 횡단면으로 자름, **종단 = 조각 측점(기준 선형 투영 `outer_views._station_s`)의 접선면을 t_cut 옮긴 연직면으로 자름**(교차 정거장은 단면으로 보임, 기준 정거장 ±60m 안), **평면 = 기준 층 n 의 절단 표고(기준 가운데 측점 FL + 층 바닥 + 절단 높이)가 지나는 붙은 정거장 층**(`floor_at`, 그 정거장 가운데 측점 기준)의 평면 항목 + (상세) 본체 밖 구조물·부속 박스를 세계 좌표 → `to_plan_coords`(원 = 원기둥도) + 글자 '이름 (종류) 층'. 지상 평면은 없음.
   - DAE·웹 뷰어: `child_engines`/`all_engines`(부속 박스 작은 정거장 + 붙은 정거장, 재귀)가 예전 `AnnexEngine.sub_engines_of` 자리 — 부재 재질·디딤판 틀·문 여닫기·사인 이미지·천장 기구 인스턴스(기구 host = 정거장 이름 → 측점·높이는 기준 정거장 세계 좌표에서). 웹 부재 표 이름 = '정거장/부재'(같은 이름 부재 구분). 붙은 정거장의 엘리베이터·에스컬레이터 애니메이션·비품 인스턴싱은 아직(정적 면).
   - GUI: 창 위 **정거장 줄**(`StationBIMApp._build_station_bar`: 정거장 콤보 '1. 이름 (신규|상세|외곽만)'·이름·종류·[+ 기존 정거장]·[삭제]). `slots = [StationSlot(name, kind, state)]`(0 = 신규 정거장), 편집 중이 아닌 정거장은 `ProjectState` 로 보관 — 전환(`switch_station`) = 지금 화면 상태 보관 + 그 정거장 상태 적용(`_apply_live`, 출력 탭 옵션은 그대로). 외곽만 정거장은 1.선형·14.출력 탭만(`BOX_TABS`, 나머지 비활성). 설정 = `gui/station_set.build_config`(편집 중 정거장은 화면 entries, 나머지는 `state_entries(상태)` — tk 변수 흉내 + 초안 복사본, 외곽만은 입력칸·선형만·마감 끔). **성과물 = 신규 정거장 기준, 미리보기 = 편집 중인 상세 정거장 기준**(위치 선택·경로 편집 좌표가 그 정거장 — 외곽만 편집 중이면 신규 기준). `TkAdapter.collect_entries(entries, validate, name, linked)`. 프로젝트 파일: 최상위 = 신규 정거장 상태 + `station_name` + `stations = [{name, kind, state}]`(옛 파일 = 정거장 하나), `ProjectState.to_dict(digest)`.
-  - 다음: 2단계 맞붙은 정거장 벽·슬래브 개구부(한쪽 입력 → 상대 자동), 3단계 환승통로(양 끝 측벽 자동 오프닝), 4단계 연결부 마감·교차부 환승 계단·ESC, 붙은 정거장 EV·ESC 애니메이션, 웹 뷰어 '보이는 층'을 정거장별로.
+  - **2단계 맞붙은 정거장 연결 개구부(`config/station_link.py`, 사용자 지정: 한쪽에 입력·상대 자동 / 측벽은 새 탭 '18.연결' / 슬래브는 닿으면 항상 / 기운 개구부는 정확한 모양)**:
+    - 측벽: `cfg.link_openings = [LinkOpeningSpec(floor, side ±1, s0, s1, z0(층 FL 위), height, name(비우면 LK{k}))]` → 그 정거장 `wall_openings()` 종류 'LINK'(`OpeningKind.STATION_LINK` '정거장 연결' — 측벽 조각·IFC 오프닝·실 벽 마감 구멍이 기존 통로 오프닝 길로). 상대 = 개구부 양 끝의 측벽 바깥면 점이 다른 정거장 측벽 바깥면에 2cm 안으로 닿는 정거장(`_wall_target`, 같은 부호 쪽·상대 내공 길이 안) → 상대 `induced_wall`(이름 '정거장_LK1', 상대 s = 두 끝점의 상대 s, 높이 = 두 끝점 절대 표고 공통 구간을 상대 층 바닥 기준으로, 상대 층 벽 높이 구간마다 나눔). 닿는 정거장이 없으면 오류. 단부 벽에 맞닿는 경우는 아직.
+    - 슬래브: 6.오프닝 탭 직접 입력 오프닝 중 천장(번호 = 층수) 위에 다른 정거장 바닥 슬래브 하면이, 바닥(0) 아래에 다른 정거장 천장 상면이 오프닝 가운데 점에서 2cm 안으로 닿으면 → 상대 `induced_slab = [(이름, 슬래브 번호, 다각형 (s, t))]`(네 모서리를 상대 좌표로 — 교차 각도만큼 기운 사각형). `SlabEngine._cut_polys`: 슬래브 조각(없으면 전체)을 사다리꼴로 바꿔 `trap_region.polygon`(볼록 다각형 → 꼭짓점 s 마다 사다리꼴) 을 빼고 `_trap_piece` 로 다시 만듦, `SlabData.cut_traps`(2D 횡단·종단 = 조각마다), `OpeningData.poly`(IFC IfcOpeningElement = 면 집합 각기둥).
+    - `apply_links(기준 설정)` = 기준 정거장 validate 처음(붙은 정거장이 있을 때) — 정거장마다 induced 를 비우고 다시 채움(두 번 불러도 같음), 각 정거장 `check_link_openings`(층·쪽·STA 범위·0.1m 이상·하단 ≥ 0·윗면 ≤ 층 내공). 붙은 정거장이 없으면 형식 검사만.
+    - GUI **18.연결** 탭(`LinkTab`·`LinkDraft`: 이름·층·쪽·[위치 선택](미리보기 LINE 두 점 → 시작·끝 STA·쪽 = t 평균 부호)·시작/끝 STA·FL 위 하단·높이, 안내문), 프로젝트 파일 `link_drafts`. **창 폭 724 → 820**(탭 18개 머리, 이 컴퓨터에서는 17개도 724 를 넘었음).
+    - 검증(테스트): 두 벽 체적 감소 = 8 × 3 × 벽 두께(각각), 상대 슬래브 체적 감소 = 기운 사각형 ∩ 슬래브 넓이 × 두께, 다각형 모서리 세계 좌표 = 기준 오프닝 모서리, 0.5m 떨어지면 개구부 없음.
+  - 함께 고친 결함: 종단면의 붙은 정거장 조각 절단에서 접선 방향 좌표 부호가 반대라 조각마다 가운데를 기준으로 뒤집혀 3~4m 어긋남(직교 교차 시험은 대칭이라 못 잡음 — 50° 교차 시험 추가). 종단은 부재를 2m 이하 조각(`PROFILE_STEP`)으로 나눠 조각 자리의 기준 접선면으로 자름.
+  - 실무 샘플(검단사거리 + 인천2호선 검단사거리역, LandXML 두 개, 약 50° 교차·11.8m 위 — 떨어져 있어 연결은 환승통로·연결 계단 단계): 엔진 4초, 종단면에 교차 정거장 단면, 횡단면에 비스듬한 단면.
+  - 다음: 3단계 환승통로(양 끝 측벽 자동 오프닝), 4단계 연결부 마감·교차부 환승 계단·ESC, 붙은 정거장 EV·ESC 애니메이션, 웹 뷰어 '보이는 층'을 정거장별로.
 - **점자블록(1단계, `tactiles/`)**: `cfg.tactile_settings = TactileSettings`(모델 기본 끔 — 기존 출력 유지, GUI 13.점자 탭은 켬, 옛 프로젝트도 켬). 일반값 예시 기본값(실무 기준 받으면 교체).
   - 자동 점형(경고): 승강장 연단(최하층, 선로 쪽 끝단 |t| = D/2 + 끝단 거리에서 `edge_offset` 0.6 떨어져 폭 `edge_width` 0.6, s 0~L), 계단 첫 챌판 앞(`s_at(−clear−depth .. −clear)`)·위층 도착 뒤(`s_at(length + clear ..)`, 위층), 에스컬레이터 트러스 끝 앞·뒤(`u_range` 기준, 폭 = 트러스 외폭), 엘리베이터 정지층마다 문 앞(승강로 바깥면에서 `ev_clear`, 폭 = 문 폭 + 2 × 블록 크기, 관통형은 양쪽). 이격 0.3·깊이 0.6.
   - 유도 경로 `TactilePathSpec`(층, (s, t) 꼭짓점 = 블록 중심선, 폭 비우면 블록 크기 0.3): **선분은 s 또는 t 방향만**(사선 오류 — 미리보기 경로 선택은 직교 모드), 꼭짓점마다 점형 정사각형, 사이는 선형 띠. 최하층은 승강장 위만(선로 위 오류), 내공 범위 검사, 이름 중복 오류(비우면 TP{k}).

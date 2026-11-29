@@ -32,6 +32,7 @@ from gui.print_draft import PrintDraft
 from gui.room_draft import DoorDraft, RoomDraft, RoomDrafts, RoomSettingsDraft
 from gui.stair_draft import StairDraft, StairDrafts
 from gui.annex_draft import AnnexDraft, AnnexDrafts
+from gui.link_draft import LinkDraft, LinkDrafts
 from gui.prop_draft import ModelDraft, ModelDrafts, PropDraft, PropDrafts, default_values, fix_model_paths
 from gui.psd_draft import PsdDraft
 from gui.sign_draft import ExitDraft, SignDraft
@@ -58,7 +59,7 @@ LIST_DRAFTS = {"opening_drafts": (OpeningDrafts, OpeningDraft), "stair_drafts": 
                "room_drafts": (RoomDrafts, RoomDraft),
                "tactile_drafts": (TactileDrafts, TactilePathDraft), "widen_drafts": (WidenDrafts, WidenDraft),
                "prop_drafts": (PropDrafts, PropDraft), "prop_models": (ModelDrafts, ModelDraft),
-               "annex_drafts": (AnnexDrafts, AnnexDraft)}
+               "annex_drafts": (AnnexDrafts, AnnexDraft), "link_drafts": (LinkDrafts, LinkDraft)}
 
 
 # ====================================================================== 초안 dataclass ↔ JSON
@@ -246,6 +247,7 @@ class ProjectState:
     tactile_settings: TactileSettingsDraft = field(default_factory=TactileSettingsDraft)   # 점자블록 공통·자동 경고
     prop_drafts: list = field(default_factory=list)                              # 비품 (PropDraft)
     annex_drafts: list = field(default_factory=list)                             # 부속 박스 (AnnexDraft)
+    link_drafts: list = field(default_factory=list)                              # 정거장 연결 측벽 개구부 (LinkDraft)
     prop_models: list = field(default_factory=list)                              # 비품 외부 모델 (ModelDraft, 파일 경로만)
     prop_model_limit: str = field(default_factory=lambda: ModelDrafts().limit)   # DXF·IFC 면 한도
     alignment: Optional[EmbeddedAlignment] = None

@@ -17,3 +17,4 @@ class OpeningData(CommonBIMData):
     shape: Optional[SlabShape] = None
     s_range: tuple = (0.0, 0.0)
     t_range: tuple = (0.0, 0.0)
+    poly: Optional[list] = None      # 다각형 개구부 [(s, t)] (정거장 연결: 상대 정거장 오프닝이 기운 사각형) — s/t_range 는 외접 범위

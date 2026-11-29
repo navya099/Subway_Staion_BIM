@@ -146,6 +146,15 @@ def test_section_profile_plan_of_linked():
     width = max(max(q[0] for q in it.poly) for it in ws) - min(min(q[0] for q in it.poly) for it in ws)
     assert width == pytest.approx(sub.station.width + 2 * sub.station.max_wall_t, abs=1e-6)
     e2.build_profile_doc([0.0])
+    # 비스듬한 교차(50°): 붙은 정거장 +t 벽 단면 = 기준 선형 중심이 그 벽(t 6~7)을 지나는 구간
+    e3 = StationCADEngine(_stacked())
+    B = e3.cfg.linked[0].cfg
+    prof = e3.linked.profile_items(0.0)
+    wall = [it for it in prof if it.name == "WALL_1F_R"]
+    lo, hi = min(it.u0 for it in wall), max(it.u1 for it in wall)
+    ss = [s / 100.0 for s in range(8000, 12000)]
+    inside = [s for s in ss if 6.0 <= B.to_station(*e3.cfg.to_world(s, 0.0))[1] <= 7.0]
+    assert lo == pytest.approx(min(inside), abs=0.02) and hi == pytest.approx(max(inside), abs=0.02)
 
 
 def test_plan_floor_by_elevation():
@@ -265,3 +274,143 @@ def test_station_switch_kind_save_open(app, tmp_path):
     pv = app.build_config(preview=True)
     assert pv.name == "기존역" and pv.linked[0].name == "신규 정거장"
     assert app.on_delete_station(ask=False) and len(app.slots) == 1 and app.cur == 0
+
+
+# ====================================================================== 2단계: 맞붙은 정거장 연결 개구부
+def _wall_vol(cfg, w):
+    return sum(PM.mesh_volume(PM.mesh_faces(cfg, m)) for m in w.members)
+
+
+def test_wall_link_opening_cuts_both_walls():
+    from config.station_link import LinkOpeningSpec
+    cfg = parallel("box")
+    cfg.link_openings = [LinkOpeningSpec(floor=1, side=1, s0=50.0, s1=58.0, z0=0.5, height=3.0)]
+    cfg.validate()
+    sub = cfg.linked[0].cfg
+    assert len(sub.induced_wall) == 1
+    name, n, sd, s0, s1, z0, z1, code = sub.induced_wall[0]
+    assert (name, n, sd, code) == ("신규 정거장_LK1", 1, -1, "LINK")
+    assert (s0, s1) == (pytest.approx(30.0, abs=1e-6), pytest.approx(38.0, abs=1e-6)) and (z0, z1) == (pytest.approx(0.5), pytest.approx(3.5))
+    eng = StationCADEngine(cfg)
+    ref = StationCADEngine(parallel("box"))
+    for e0, e1, wname, t in ((ref, eng, "WALL_B2F_R", cfg.station.wall_t_at(1)),
+                             (ref.linked.stations[0].engine, eng.linked.stations[0].engine, "WALL_B2F_L", sub.station.wall_t_at(1))):
+        c = e1.cfg
+        w0 = next(w for pk in e0.walls.wall_packages for w in pk.walls if w.name == wname)
+        w1 = next(w for pk in e1.walls.wall_packages for w in pk.walls if w.name == wname)
+        assert w1.openings and w1.openings[0].kind.code == "LINK"
+        assert _wall_vol(c, w0) - _wall_vol(c, w1) == pytest.approx(8.0 * 3.0 * t, rel=1e-9)
+    eng.generate_ifc(os.path.join(os.environ.get("TMP", "."), "_link_wall.ifc"))
+
+
+def test_wall_link_needs_touching_station():
+    from config.station_link import LinkOpeningSpec
+    cfg = parallel("box", gap=2.0)
+    cfg.link_openings = [LinkOpeningSpec(floor=1, side=1, s0=50.0, s1=58.0)]
+    with pytest.raises(ValueError, match="맞닿은 다른 정거장 측벽이 없습니다"):
+        cfg.validate()
+    cfg = parallel("box")
+    cfg.link_openings = [LinkOpeningSpec(floor=1, side=-1, s0=50.0, s1=58.0)]   # 반대쪽 벽 = 닿는 정거장 없음
+    with pytest.raises(ValueError, match="맞닿은"):
+        cfg.validate()
+    cfg.link_openings = [LinkOpeningSpec(floor=1, side=1, s0=50.0, s1=58.0, height=99.0)]
+    with pytest.raises(ValueError, match="내공 높이"):
+        cfg.validate()
+
+
+def _stacked():
+    """평탄 기준 정거장 천장 위에 50° 로 맞닿아 지나는 정거장 + 기준 천장 오프닝"""
+    from openings.opening_kind import OpeningKind
+    from openings.opening_spec import OpeningSpec
+    a0 = AlignmentConfig()
+    main = StationProjectConfig(align=AlignmentConfig(bp_x=a0.bp_x, bp_y=a0.bp_y, bp_z=100.0, ep_x=a0.ep_x, ep_y=a0.ep_y, ep_z=100.0))
+    p = main.station
+    mx, my = main.to_world(100.0, 0.0)
+    th = main.theta_at(100.0) + math.radians(50)
+    sp = StationParameters(start_station=100.0, length=200.0, width=12.0, floor_heights=[6.0])
+    z = 100.0 + p.height + sp.floor_t
+    al = AlignmentConfig(bp_x=mx - math.cos(th) * 200, bp_y=my - math.sin(th) * 200, bp_z=z,
+                         ep_x=mx + math.cos(th) * 200, ep_y=my + math.sin(th) * 200, ep_z=z)
+    B = StationProjectConfig(station=sp, align=al)
+    main.linked = [LinkedStation("기존", "box", B)]
+    main.openings = [OpeningSpec(kind=OpeningKind.STAIR, s_start=96.0, length=8.0, t_center=5.0, width=4.0, slabs=[p.floors])]
+    return main
+
+
+def test_slab_opening_cuts_touching_station_exact_shape(tmp_path):
+    from helper import trap_region as TR
+    cfg = _stacked()
+    cfg.validate()
+    B = cfg.linked[0].cfg
+    (name, no, poly), = B.induced_slab
+    assert name == "신규 정거장_STAIR1" and no == 0
+    # 다각형 = 기준 오프닝 네 모서리 (세계 좌표 같음), 넓이 8 × 4
+    assert TR.area(TR.polygon(poly)) == pytest.approx(32.0, rel=1e-9)
+    corners = [(96.0, 3.0), (104.0, 3.0), (104.0, 7.0), (96.0, 7.0)]
+    for (s, t), q in zip(corners, poly):
+        assert B.to_world(*q) == pytest.approx(cfg.to_world(s, t), abs=1e-6)
+    eng = StationCADEngine(cfg)
+    sub = eng.linked.stations[0].engine
+    sl = next(x for pk in sub.slabs.slab_packages for x in pk.slabs if x.slab_no == 0)
+    sp = B.station
+    w = sp.width / 2 + sp.max_wall_t
+    clipped = TR.area(TR.intersect(TR.polygon(poly), [TR.rect(-sp.max_wall_t, sp.length + sp.max_wall_t, -w, w)]))
+    vol = sum(PM.mesh_volume(PM.mesh_faces(B, m)) for m in sl.members)
+    assert sl.cut_traps and sl.shape.length * sl.shape.width * sl.shape.thickness - vol == pytest.approx(clipped * sp.floor_t, rel=1e-9)
+    assert any(op.poly for op in sl.openings)
+    # 기준 정거장 천장 슬래브도 뚫림 (자기 오프닝), 위·아래 구멍이 같은 자리: 오프닝 가운데 점이 두 슬래브 조각 밖
+    x, y = cfg.to_world(100.0, 5.0)
+    sb, tb = B.to_station(x, y)
+    assert not any(TR.contains([(*PM.s_range(m), *(m.trap or (*PM.t_range(m), *PM.t_range(m))))], sb, tb) for m in sl.pieces)
+    out = eng.generate_ifc(str(tmp_path / "s.ifc"))
+    f = ifcopenshell.open(out)
+    assert any(o.Name.startswith("OPEN_신규 정거장_STAIR1") for o in f.by_type("IfcOpeningElement"))
+    eng.build_section_doc([100.0])
+    eng.build_profile_doc([5.0])
+    # 2D: 붙은 정거장 바닥 슬래브 횡단은 조각마다 (구멍 자리 비움)
+    assert sub.slabs.section_items(sb)
+
+
+def test_slab_opening_not_touching_does_nothing():
+    cfg = _stacked()
+    B = cfg.linked[0].cfg
+    B.align.bp_z += 0.5
+    B.align.ep_z += 0.5
+    cfg.validate()
+    assert B.induced_slab == []
+
+
+def _tab_at(nb, x):
+    try:
+        return nb.index(f"@{x},8")
+    except tk.TclError:
+        return -1
+
+
+def test_link_tab_gui(app, tmp_path):
+    lt = app.link_tab
+    lt.add()
+    app.root.update()
+    it = lt.drafts.items[0]
+    base = float(app.entries["start_station"].get())
+    lt._vars[(0, "sta0")].set(str(base + 40))
+    lt._vars[(0, "sta1")].set(str(base + 46))
+    lt._combos[(0, "side")].set("오른쪽 (−t)")
+    lt._combos[(0, "side")].event_generate("<<ComboboxSelected>>")
+    from gui.tk_adapter import TkAdapter
+    cfg = TkAdapter.collect_entries(app.entries, validate=False)
+    (sp,) = cfg.link_openings
+    assert (sp.side, sp.s0, sp.s1, sp.height) == (-1, pytest.approx(40.0), pytest.approx(46.0), 3.0) and it.side == "오른쪽 (−t)"
+    cfg.linked = [LinkedStation("x", "box", parallel(gap=2.0).linked[0].cfg)]
+    with pytest.raises(ValueError, match="맞닿은"):
+        cfg.validate()
+    app.root.update()
+    nb = app.notebook
+    last = max(x for x in range(0, 1200, 2) if _tab_at(nb, x) == len(nb.tabs()) - 1)
+    assert last < nb.winfo_width(), "탭 18개 머리가 창 폭 안에"
+    path = str(tmp_path / "l.ssbim")
+    assert app._save_to(path)
+    app.on_new()
+    assert not app.link_tab.drafts.items
+    app.on_open(path)
+    assert app.link_tab.drafts.items[0].side == "오른쪽 (−t)"

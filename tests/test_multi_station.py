@@ -414,3 +414,85 @@ def test_link_tab_gui(app, tmp_path):
     assert not app.link_tab.drafts.items
     app.on_open(path)
     assert app.link_tab.drafts.items[0].side == "오른쪽 (−t)"
+
+
+# ====================================================================== 공유 슬래브 (위 정거장 바닥이 아래 천장 안으로 파고듦)
+def _sunk(over=0.25, opening=False, angle=90.0):
+    """평탄 기준 정거장 천장 위를 angle 로 지나는 정거장: 바닥 슬래브 하면이 기준 천장 상면보다 over 아래"""
+    from openings.opening_kind import OpeningKind
+    from openings.opening_spec import OpeningSpec
+    a0 = AlignmentConfig()
+    main = StationProjectConfig(align=AlignmentConfig(bp_x=a0.bp_x, bp_y=a0.bp_y, bp_z=100.0, ep_x=a0.ep_x, ep_y=a0.ep_y, ep_z=100.0))
+    p = main.station
+    mx, my = main.to_world(100.0, 0.0)
+    th = main.theta_at(100.0) + math.radians(angle)
+    sp = StationParameters(start_station=100.0, length=200.0, width=12.0, floor_heights=[6.0])
+    z = 100.0 + p.height + sp.floor_t - over
+    al = AlignmentConfig(bp_x=mx - math.cos(th) * 200, bp_y=my - math.sin(th) * 200, bp_z=z,
+                         ep_x=mx + math.cos(th) * 200, ep_y=my + math.sin(th) * 200, ep_z=z)
+    B = StationProjectConfig(station=sp, align=al)
+    main.linked = [LinkedStation("기존", "box", B)]
+    if opening:
+        main.openings = [OpeningSpec(kind=OpeningKind.STAIR, s_start=96.0, length=8.0, t_center=5.0, width=4.0, slabs=[p.floors])]
+    return main
+
+
+def test_shared_slab_region_cut_and_fill():
+    from helper import trap_region as TR
+    cfg = _sunk(0.25)
+    cfg.validate()                                            # 겹쳐도 오류 아님 (공유 슬래브)
+    B = cfg.linked[0].cfg
+    (fill,) = cfg.shared_fills
+    area = (cfg.station.width + 2 * cfg.station.max_wall_t) * (B.station.width + 2 * B.station.max_wall_t)   # 90° 교차
+    assert fill.upper is B and fill.lower is cfg and TR.area(fill.traps) == pytest.approx(area, rel=1e-6)
+    assert [(n, no) for n, no, _ in B.shared_cut] == [("SHARED_신규 정거장", 0)] and cfg.shared_cut == []
+    eng = StationCADEngine(cfg)
+    (x,) = eng.linked.fills
+    assert x.volume == pytest.approx(area * (B.station.floor_t - 0.25), rel=1e-6)
+    sub = eng.linked.stations[0].engine
+    sl = next(s for pk in sub.slabs.slab_packages for s in pk.slabs if s.slab_no == 0)
+    vol = sum(PM.mesh_volume(PM.mesh_faces(B, m)) for m in sl.members)
+    assert sl.shape.length * sl.shape.width * sl.shape.thickness - vol == pytest.approx(area * B.station.floor_t, rel=1e-6)
+    assert not sl.openings                                    # 공유 영역은 개구부가 아님
+    # 채움 윗면 = 위 FL, 아랫면 = 아래 천장 상면
+    zs = sorted({round(p[2], 6) for f in x.solids[0] for p in f})
+    assert zs == [pytest.approx(100.0 + cfg.station.height), pytest.approx(100.0 + cfg.station.height + B.station.floor_t - 0.25)]
+    assert any(it.name == x.name for it in eng.linked.section_items(100.0))
+    assert any(it.name == x.name for it in eng.linked.profile_items(0.0))
+
+
+def test_shared_slab_ifc_and_opening(tmp_path):
+    import ifcopenshell.geom as G
+    import numpy as np
+    from helper import trap_region as TR
+    cfg = _sunk(0.25, opening=True)
+    eng = StationCADEngine(cfg)
+    B = cfg.linked[0].cfg
+    assert [n for n, _, _ in B.induced_slab] == ["신규 정거장_STAIR1"]        # 겹쳐도 맞닿음 → 위 바닥 슬래브로 전달
+    (x,) = eng.linked.fills
+    area = TR.area(cfg.shared_fills[0].traps)
+    full = (cfg.station.width + 2 * cfg.station.max_wall_t) * (B.station.width + 2 * B.station.max_wall_t)
+    assert area == pytest.approx(full - 32.0, rel=1e-6)                     # 채움에서 오프닝 8 × 4 자리 비움
+    assert x.volume == pytest.approx(area * (B.station.floor_t - 0.25), rel=1e-6)
+    out = eng.generate_ifc(str(tmp_path / "f.ifc"))
+    f = ifcopenshell.open(out)
+    (el,) = [e for e in f.by_type("IfcSlab") if e.ObjectType == "SHARED_FILL"]
+    assert ifcopenshell.util.element.get_aggregate(ifcopenshell.util.element.get_container(el)).Name == "기존"
+    settings = G.settings()
+    settings.set(settings.USE_WORLD_COORDS, True)
+    sh = G.create_shape(settings, el)
+    v = np.array(sh.geometry.verts).reshape(-1, 3)
+    tri = np.array(sh.geometry.faces).reshape(-1, 3)
+    assert abs(sum(np.dot(v[a], np.cross(v[b], v[c])) for a, b, c in tri) / 6.0) == pytest.approx(x.volume, rel=1e-6)
+
+
+def test_shared_slab_limits():
+    cfg = _sunk(0.0)                                          # 맞닿음 → 공유 아님
+    cfg.validate()
+    assert cfg.shared_fills == []
+    cfg = _sunk(-0.5)                                         # 떨어짐
+    cfg.validate()
+    assert cfg.shared_fills == []
+    with pytest.raises(ValueError, match="천장 슬래브 아래로 내려갑니다"):
+        _sunk(0.98).validate()                                # 천장 두께 1.0 − 0.05 넘음
+    _sunk(0.3, angle=50.0).validate()

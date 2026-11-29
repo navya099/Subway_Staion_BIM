@@ -68,14 +68,45 @@ def _attached(cfg) -> list:
     return out
 
 
+def _trimmed(cfg, floor: bool, roof: bool) -> list:
+    """층별 외곽 상자 (station_solids 와 같음) — floor: 최하층 바닥 슬래브 빼기, roof: 최상층 천장 슬래브 빼기 (공유 슬래브 짝끼리 검사)"""
+    from elevators.ext_ev_overlap import Convex
+    st = cfg.station
+    out = []
+    for n in range(1, st.floors + 1):
+        w = st.wall_t_at(n)
+        z0 = (0.0 if floor else -st.floor_t) if n == 1 else st.floor_level(n)
+        z1 = st.floor_level(n + 1) - (st.roof_t if roof and n == st.floors else 0.0)
+        lim = st.width / 2.0 + w
+        ss = cfg.sample_s(-w, st.length + w)
+        for a, b in zip(ss, ss[1:]):
+            ring = []
+            for s in (a, b):
+                fl = cfg.lv(s) - st.offset
+                for t in (-lim, lim):
+                    x, y = cfg.to_world(s, t)
+                    ring += [(x, y, fl + z0), (x, y, fl + z1)]
+            p = ring
+            faces = [(p[0], p[2], p[6], p[4]), (p[1], p[3], p[7], p[5]), (p[0], p[1], p[3], p[2]), (p[4], p[5], p[7], p[6]),
+                     (p[0], p[1], p[5], p[4]), (p[2], p[3], p[7], p[6])]
+            out.append(Convex(st.level_name(n), faces))
+    return out
+
+
 def check_station_overlaps(cfg):
-    """정거장끼리 입체 겹침 (외벽 면끼리 맞닿은 것은 허용)"""
+    """정거장끼리 입체 겹침 (외벽 면끼리 맞닿은 것은 허용, 공유 슬래브 짝은 위 바닥·아래 천장 슬래브끼리 겹침 허용)"""
     from elevators.ext_ev_overlap import TOL, _hit, station_solids
     sts = [(station_label(cfg), cfg)] + [(ls.name, ls.cfg) for ls in cfg.linked]
     bodies = [(n, c, station_solids(c), _tol(c)) for n, c in sts]
+    shared = getattr(cfg, "_shared", set())
     for i, (na, ca, ba, ta) in enumerate(bodies):
         for nb, cb, bb, tb in bodies[i + 1:]:
-            hit = _hit(ba, bb, TOL + ta + tb)
+            x, y = ba, bb
+            if (id(ca), id(cb)) in shared:                   # ca 가 위 (바닥 슬래브가 cb 천장 안으로)
+                x, y = _trimmed(ca, True, False), _trimmed(cb, False, True)
+            elif (id(cb), id(ca)) in shared:
+                x, y = _trimmed(ca, False, True), _trimmed(cb, True, False)
+            hit = _hit(x, y, TOL + ta + tb)
             if hit:
                 raise ValueError(f"정거장 {na} ({hit[0]}) 와(과) 정거장 {nb} ({hit[1]}) 의 본체가 겹칩니다 — 맞붙는 정거장은 외벽 면이 맞닿게 놓으세요")
     for na, ca, ba, ta in bodies:

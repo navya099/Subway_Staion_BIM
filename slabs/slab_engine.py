@@ -80,8 +80,9 @@ class SlabEngine:
             else:
                 self._cut_openings(slab, names, (s0, s1, t0, t1), z_lo, thick)
             polys = [(n, poly) for n, no, poly in self.cfg.induced_slab if no == slab_no]
-            if polys:                                              # 다른 정거장 슬래브 오프닝이 닿는 자리 (기운 사각형)
-                self._cut_polys(slab, polys, (s0, s1, t0, t1), z_lo, thick)
+            shared = [p for _, no, traps in self.cfg.shared_cut if no == slab_no for p in traps]
+            if polys or shared:                                    # 다른 정거장 슬래브 오프닝이 닿는 자리 (기운 사각형), 공유 슬래브 영역
+                self._cut_polys(slab, polys, (s0, s1, t0, t1), z_lo, thick, extra=shared)
             package.add_slab(slab)
         # 최하층(바닥) → 최상층(천장) 순서 유지
         self.slab_packages = sorted(by_level.values(), key=lambda k: -self._level_no(k.level))
@@ -147,7 +148,7 @@ class SlabEngine:
             pos_x, pos_y, pos_z, shape = self._member_dims(*rect, z_lo, thick)
             slab.pieces.append(SlabPiece(name=f"{slab.name}_P{k}", pos_x=pos_x, pos_y=pos_y, pos_z=pos_z, shape=shape))
 
-    def _cut_polys(self, slab: SlabData, polys: list, region: tuple, z_lo: float, thick: float):
+    def _cut_polys(self, slab: SlabData, polys: list, region: tuple, z_lo: float, thick: float, extra=()):
         """다각형 개구부를 뺀 사다리꼴 조각으로 다시 나눔 (정거장 연결: 상대 정거장 오프닝, 상대 좌표에서 기운 사각형)"""
         from helper import trap_region as TR
         base = []
@@ -158,7 +159,7 @@ class SlabEngine:
             s0, s1 = PM.s_range(m)
             tr = getattr(m, "trap", None)
             base.append((s0, s1, *tr) if tr else TR.rect(s0, s1, *PM.t_range(m)))
-        holes = [p for _, poly in polys for p in TR.polygon(poly)]
+        holes = [p for _, poly in polys for p in TR.polygon(poly)] + list(extra)       # extra = 공유 슬래브 영역 (사다리꼴, 개구부 아님)
         left = TR.subtract(base, holes)
         if abs(TR.area(left) - TR.area(base)) < 1e-9:
             return

@@ -7,10 +7,12 @@
 종단 = 같은 조각을 기준 종단 절단면(그 조각 측점의 선형 접선면을 t_cut 만큼 옮긴 연직면)으로 자름.
 """
 import math
+from dataclasses import dataclass, field
 from types import SimpleNamespace
 
 import numpy as np
 
+from bim_data.common_bim_data import CommonBIMData
 from helper import prism_member as PM
 from helper.box_piece import cut_faces_by_plane
 from helper.geometry_helper import CommonHelper
@@ -74,6 +76,45 @@ def _chunks_of(cfg, m, step: float = 0.0) -> list:
     return [PM.sweep_quads([a, b]) for a, b in zip(rs, rs[1:])]
 
 
+@dataclass
+class SharedFillData(CommonBIMData):
+    """공유 슬래브 채움 콘크리트 (아래 정거장 천장 상면 ~ 위 정거장 FL, 교차 영역 — config.station_link)
+    solids = 볼록 조각마다 면 목록 (세계 좌표: 윗면 = 위 정거장 종단, 아랫면 = 아래 정거장 종단)"""
+    upper: str = ""
+    lower: str = ""
+    solids: list = field(default_factory=list)
+
+    @property
+    def volume(self) -> float:
+        return sum(PM.mesh_volume(f) for f in self.solids)
+
+
+def shared_fill_elements(root) -> list:
+    """기준 설정의 shared_fills → SharedFillData (사다리꼴을 s 2m 이하로 나눠, 꼭짓점마다 윗면 = 위 FL, 아랫면 = 아래 천장 상면)"""
+    from config.station_link import _roof_z
+    out = []
+    for f in getattr(root, "shared_fills", []):
+        U, D = f.upper, f.lower
+        solids = []
+        for s0, s1, lo0, hi0, lo1, hi1 in f.traps:
+            k = max(1, int(math.ceil((s1 - s0) / PROFILE_STEP - 1e-9)))
+            for i in range(k):
+                a, b = s0 + (s1 - s0) * i / k, s0 + (s1 - s0) * (i + 1) / k
+                at = lambda s, x0, x1: x0 + (x1 - x0) * ((s - s0) / (s1 - s0) if s1 > s0 else 0.0)
+                plan = [(a, at(a, lo0, lo1)), (b, at(b, lo0, lo1)), (b, at(b, hi0, hi1)), (a, at(a, hi0, hi1))]   # 반시계
+                bot, top = [], []
+                for s, t in plan:
+                    x, y = U.to_world(s, t)
+                    bot.append((x, y, _roof_z(D, x, y)[0]))
+                    top.append((x, y, U.lv(s) - U.station.offset))
+                faces = [(bot[0], bot[3], bot[2]), (bot[0], bot[2], bot[1]), (top[0], top[1], top[2]), (top[0], top[2], top[3])]
+                faces += [(bot[j], bot[(j + 1) % 4], top[(j + 1) % 4], top[j]) for j in range(4)]
+                solids.append(faces)
+        out.append(SharedFillData(name=f.name, family_name="공유 슬래브 채움", type_name="채움 콘크리트", level=U.station.level_name(1),
+                                  material="Concrete_C24", upper=f.upper_name, lower=f.lower_name, solids=solids))
+    return out
+
+
 PROFILE_STEP = 2.0                  # 종단: 붙은 정거장 부재를 이 길이 이하 조각으로 (조각마다 그 자리 기준 접선면으로 자름)
 
 
@@ -92,6 +133,7 @@ class LinkedEngine:
             self.stations.append(SimpleNamespace(name=ls.name, kind=ls.kind, cfg=ls.cfg, engine=eng, label=KIND_LABELS[ls.kind]))
             self.warnings += [f"정거장 {ls.name}: {w}" for w in eng.warnings]
         self._solid_memo = {}
+        self.fills = shared_fill_elements(config)                # 공유 슬래브 채움 (교차부)
 
     # ---------- 3D ----------
     def add_linked_mesh(self, msp):
@@ -99,6 +141,8 @@ class LinkedEngine:
         for st in self.stations:
             for e in st.engine.sub_engines:
                 add_engine_mesh(e, msp)
+        for x in self.fills:
+            x.source_element = [msp.add_3dface(f, dxfattribs={"layer": "STRUCT_SLAB"}) for so in x.solids for f in so]
 
     # ---------- 구조 조각 ----------
     def solids(self, st, step: float = 0.0) -> list:
@@ -136,8 +180,9 @@ class LinkedEngine:
         th = cfg.theta_at(sta)
         nx, ny = math.cos(th), math.sin(th)
         items = []
-        for st in self.stations:
-            for name, layer, hatch, faces in self.solids(st):
+        fill = [(x.name, "SEC_CONCRETE", True, f) for x in self.fills for f in x.solids]
+        for sol in [self.solids(st) for st in self.stations] + [fill]:
+            for name, layer, hatch, faces in sol:
                 poly = cut_faces_by_plane(faces, cx, cy, nx, ny)
                 if poly and len(poly) >= 3:
                     items.append(ViewItem(name, layer, u0=min(w for w, _ in poly), u1=max(w for w, _ in poly), pts=poly,
@@ -149,8 +194,8 @@ class LinkedEngine:
         from engine.outer_views import _station_s
         cfg, st0 = self.cfg, self.cfg.station
         items = []
-        for st in self.stations:
-            sol = self.solids(st, PROFILE_STEP)
+        fill = [(x.name, "SEC_CONCRETE", True, f) for x in self.fills for f in x.solids]
+        for sol in [self.solids(st, PROFILE_STEP) for st in self.stations] + [fill]:
             if not sol:
                 continue
             cen = np.array([np.mean(np.array([p[:2] for f in faces for p in f], dtype=float), axis=0) for *_, faces in sol])

@@ -13,7 +13,7 @@ xvfb-run -a python -m pytest -q     # 전체 테스트 (GUI 포함, 디스플레
 python -m pyflakes <소스 디렉터리>   # 소스는 경고 0 유지 (tests/ 에는 기존 미사용 import 경고가 일부 있음)
 ```
 
-- 현재 기준 **테스트 1550개 통과** (GUI 145개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
+- 현재 기준 **테스트 1553개 통과** (GUI 145개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
 - 코드 전체에서 길이 단위는 **m**, 각도 내부 단위는 rad.
 - 패키지 폴더에는 `__init__.py` 를 두지 않는다 (네임스페이스 패키지로 통일).
 
@@ -46,7 +46,7 @@ config/                     모델·선형
   output_config.py          OutputOptions (출력 탭: 성과물 선택, 평면 층·절단 높이, 종단 축, 단면 측점·연속 단면 + validate)
   master_config.py          StationProjectConfig (station/platform/column/align/openings + validate + 선형 접점, name·linked = 다중 정거장)
   linked_station.py         다중 정거장: LinkedStation(이름, 종류 full|box, 설정) + 검사(이름·제원·정거장끼리 입체 겹침)
-  station_link.py           맞붙은 정거장 연결 개구부: LinkOpeningSpec(측벽) + apply_links(상대 측벽·슬래브 자동 개구부 induced_wall/induced_slab)
+  station_link.py           맞붙은 정거장 연결 개구부: LinkOpeningSpec(측벽) + apply_links(상대 측벽·슬래브 자동 개구부 induced_wall/induced_slab, 공유 슬래브 shared_cut/shared_fills)
   widening.py               구조물 확폭 WidenSpec + 층·쪽별 내공면/바깥면 폴리선(연귀) + 사다리꼴 분해(band) + 검증
   alignment*.py             Alignment 인터페이스, BP/EP 직선, HeadingAlignment
   curved_alignment.py       평면곡선(직선/원/완화곡선) + 종곡선, CubicSpiral(japaneseCubic)
@@ -194,6 +194,8 @@ samples/                    예제 선형(JSON/xyz/LandXML, 실제 Civil 3D 파�
     - `apply_links(기준 설정)` = 기준 정거장 validate 처음(붙은 정거장이 있을 때) — 정거장마다 induced 를 비우고 다시 채움(두 번 불러도 같음), 각 정거장 `check_link_openings`(층·쪽·STA 범위·0.1m 이상·하단 ≥ 0·윗면 ≤ 층 내공). 붙은 정거장이 없으면 형식 검사만.
     - GUI **18.연결** 탭(`LinkTab`·`LinkDraft`: 이름·층·쪽·[위치 선택](미리보기 LINE 두 점 → 시작·끝 STA·쪽 = t 평균 부호)·시작/끝 STA·FL 위 하단·높이, 안내문), 프로젝트 파일 `link_drafts`. **창 폭 724 → 820**(탭 18개 머리, 이 컴퓨터에서는 17개도 724 를 넘었음).
     - 검증(테스트): 두 벽 체적 감소 = 8 × 3 × 벽 두께(각각), 상대 슬래브 체적 감소 = 기운 사각형 ∩ 슬래브 넓이 × 두께, 다각형 모서리 세계 좌표 = 기준 오프닝 모서리, 0.5m 떨어지면 개구부 없음.
+  - **공유 슬래브(위아래 교차 정거장이 슬래브 두께 안에서 겹칠 때, 사용자 지정 — 구래 샘플: 김포골드라인 구래역이 신규 구래역 위를 90° 로 지나며 바닥 슬래브 하면이 신규 천장 슬래브 안으로 0.21~0.31m, 두 종단구배가 달라 평면 슬래브끼리 정확히 맞닿을 수 없음 — 예전엔 본체 겹침 오류로 아예 안 됨)**: `station_link._shared(root, U, D)` — 교차 영역 = D 천장 외곽(측점 표본 사이 볼록 사각형마다 `trap_region.polygon` → 합집합)을 U 좌표로 ∩ U 바닥 외곽. 영역 꼭짓점의 겹침(D 천장 상면 − U 바닥 하면) 최대가 2cm 넘고 최소가 D 천장 + U 바닥 두께 미만(아니면 U 가 아래로 지나는 것 — 일반 겹침 검사)이면 공유: **아래(D) 천장 슬래브가 받침, 위(U) 바닥 슬래브는 그 영역을 뺌**(`U.shared_cut` → `SlabEngine._cut_polys(extra=…)`, 개구부 아님), **D 천장 상면 ~ U FL = 채움 콘크리트**(`root.shared_fills` → `linked_engine.SharedFillData`: 사다리꼴을 s 2m 이하로 나눠 꼭짓점마다 아랫면 = D 천장 상면(`_roof_z`), 윗면 = U FL, 면 = 볼록 조각, U 바닥·D 천장 슬래브 오프닝 자리는 비움, 3D STRUCT_SLAB, 횡단·종단 절단, IFC IfcSlab USERDEFINED SHARED_FILL — 위 정거장 건물 최하층 storey). 모든 꼭짓점에서 U 바닥 하면이 D 천장 하면 + 0.05 보다 낮으면 오류(깊이 확인). 정거장끼리 겹침 검사는 공유 짝의 위 바닥·아래 천장 슬래브를 뺀 외곽 상자로(`linked_station._trimmed`). 슬래브 오프닝 전달의 맞닿음 = 겹침 −2cm ~ 슬래브 두께(사용자 지정 — 공유 슬래브여도 신규 천장 오프닝이 위 정거장 바닥까지). 정거장 이름표는 `LinkedStation.name`(설정 `name` 이 비어도).
+    - 실무 샘플(구래): 공유 영역 400.02 m²(20 × 20), 채움 376.1 m³(평균 0.94 = 1.2 − 0.26), 위 바닥 슬래브 감소 480.0 = 400 × 1.2, 횡단·종단에 위 정거장이 신규 천장 위에.
   - 함께 고친 결함: 종단면의 붙은 정거장 조각 절단에서 접선 방향 좌표 부호가 반대라 조각마다 가운데를 기준으로 뒤집혀 3~4m 어긋남(직교 교차 시험은 대칭이라 못 잡음 — 50° 교차 시험 추가). 종단은 부재를 2m 이하 조각(`PROFILE_STEP`)으로 나눠 조각 자리의 기준 접선면으로 자름.
   - 실무 샘플(검단사거리 + 인천2호선 검단사거리역, LandXML 두 개, 약 50° 교차·11.8m 위 — 떨어져 있어 연결은 환승통로·연결 계단 단계): 엔진 4초, 종단면에 교차 정거장 단면, 횡단면에 비스듬한 단면.
   - 다음: 3단계 환승통로(양 끝 측벽 자동 오프닝), 4단계 연결부 마감·교차부 환승 계단·ESC, 붙은 정거장 EV·ESC 애니메이션, 웹 뷰어 '보이는 층'을 정거장별로.

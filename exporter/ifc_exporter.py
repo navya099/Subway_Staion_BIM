@@ -976,6 +976,21 @@ class IFCExporter:
             for el in els:
                 self._assign_material(el, material)
 
+    def export_shared_fills(self, fills):
+        """공유 슬래브 채움 (교차부: 아래 정거장 천장 상면 ~ 위 정거장 FL) → IfcSlab USERDEFINED SHARED_FILL, 위 정거장 최하층 storey"""
+        els = []
+        for x in fills:
+            el = self.file.create_entity(
+                "IfcSlab", GlobalId=ifcopenshell.guid.compress(uuid.UUID(x.guid).hex), Name=x.name,
+                Description=f"공유 슬래브 채움 ({x.upper} 위 / {x.lower} 아래)", ObjectType="SHARED_FILL",
+                ObjectPlacement=self._placement(),
+                Representation=self._product_shape([self._face_set(f) for f in x.solids], "Tessellation"), PredefinedType="USERDEFINED")
+            self._assign_material(el, x.material)
+            els.append(el)
+        if els:
+            self.file.create_entity("IfcRelContainedInSpatialStructure", GlobalId=ifcopenshell.guid.new(),
+                                    RelatingStructure=self.storeys[self.config.station.level_name(1)], RelatedElements=els)
+
     def export_annexes(self, annex_engine):
         """부속 박스: 박스마다 작은 정거장 엔진의 벽·슬래브·실·마감·천장 기구를 같은 길로 (그 동안 형상 좌표는 박스 설정, 층 = 본체 층 이름)"""
         main = self.config

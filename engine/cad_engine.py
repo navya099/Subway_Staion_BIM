@@ -353,6 +353,9 @@ class StationCADEngine:
     def generate_ifc(self, output_path: str = "output/station_model.ifc") -> str:
         exporter = IFCExporter(self.cfg)
         self.export_ifc_parts(exporter)
+        fills = self.linked.fills if self.linked is not None else []
+        label = self.cfg.name or "신규 정거장"
+        exporter.export_shared_fills([x for x in fills if x.upper == label])          # 공유 슬래브 채움 = 위 정거장 건물
         for st in (self.linked.stations if self.linked is not None else []):     # 붙은 정거장: 정거장마다 IfcBuilding
             with exporter.building(st.cfg, st.name):
                 if st.kind == "full":
@@ -360,6 +363,7 @@ class StationCADEngine:
                 else:
                     exporter.export_slabs(st.engine.slabs)
                     exporter.export_walls(st.engine.walls)
+                exporter.export_shared_fills([x for x in fills if x.upper == st.name])
         exporter.save(str(output_path))
         return os.path.abspath(output_path)
 

@@ -20,6 +20,7 @@ from engine.face_sink import FaceSink
 from escalators.escalator_engine import EscalatorEngine
 from finishes.finish_engine import FinishEngine
 from annexes.annex_engine import AnnexEngine
+from engine.linked_engine import LinkedEngine
 from fixtures.corridor_fixtures import CorridorFixtureEngine
 from fixtures.fixture_engine import FixtureEngine
 from props.prop_engine import PropEngine
@@ -36,7 +37,7 @@ from walls.wall_engine import WallEngine
 
 
 
-MESH_HOOKS = ("add_platform_mesh", "add_slab_mesh", "add_wall_mesh", "add_column_mesh", "add_stair_mesh", "add_escalator_mesh", "add_passage_mesh", "add_vent_mesh", "add_elevator_mesh", "add_partition_mesh", "add_finish_mesh", "add_entrance_mesh", "add_ext_ev_mesh", "add_tactile_mesh", "add_psd_mesh", "add_sign_mesh", "add_railing_mesh", "add_smoke_mesh", "add_passage_finish_mesh", "add_fixture_mesh", "add_prop_mesh", "add_annex_mesh")
+MESH_HOOKS = ("add_platform_mesh", "add_slab_mesh", "add_wall_mesh", "add_column_mesh", "add_stair_mesh", "add_escalator_mesh", "add_passage_mesh", "add_vent_mesh", "add_elevator_mesh", "add_partition_mesh", "add_finish_mesh", "add_entrance_mesh", "add_ext_ev_mesh", "add_tactile_mesh", "add_psd_mesh", "add_sign_mesh", "add_railing_mesh", "add_smoke_mesh", "add_passage_finish_mesh", "add_fixture_mesh", "add_prop_mesh", "add_annex_mesh", "add_linked_mesh")
 
 
 def add_engine_mesh(engine, msp):
@@ -83,6 +84,9 @@ class StationCADEngine:
                             self.railings, self.smokes, self.passage_finishes, self.fixtures, self.corridor_fixtures, self.props]
         if self.annexes is not None:
             self.sub_engines.append(self.annexes)
+        self.linked = LinkedEngine(config) if config.linked else None     # 다중 정거장 (환승 — 붙은 정거장)
+        if self.linked is not None:
+            self.sub_engines.append(self.linked)
     @property
     def warnings(self) -> list:
         """모델은 만들었지만 사용자가 알아야 할 경고 (예: 출구통로 천장이 내공에 들어가지 않음 — 통로 확대 필요)"""
@@ -225,6 +229,7 @@ class StationCADEngine:
             items = OV.body_outline_items(self.cfg) if n == ground else self._collect('plan_items', p.floor_level(n) + cut_h, n)
             items = self._plan_items_world(items) if world_mode else items
             outer = OV.plan_outer_items(self, n, cut_h) + (self.annexes.plan_world_items(n, cut_h) if self.annexes is not None and n != ground else [])
+            outer += self.linked.plan_world_items(n, cut_h) if self.linked is not None and n != ground else []
             items += OV.to_plan_coords(self.cfg, outer, world_mode)
             draw_view_items(msp, items, dv=dv)
             level = " GROUND" if n == ground else f" {p.level_name(n)}" if p.floors > 1 else ""
@@ -347,6 +352,23 @@ class StationCADEngine:
 
     def generate_ifc(self, output_path: str = "output/station_model.ifc") -> str:
         exporter = IFCExporter(self.cfg)
+        self.export_ifc_parts(exporter)
+        fills = self.linked.fills if self.linked is not None else []
+        label = self.cfg.name or "신규 정거장"
+        exporter.export_shared_fills([x for x in fills if x.upper == label])          # 공유 슬래브 채움 = 위 정거장 건물
+        for st in (self.linked.stations if self.linked is not None else []):     # 붙은 정거장: 정거장마다 IfcBuilding
+            with exporter.building(st.cfg, st.name):
+                if st.kind == "full":
+                    st.engine.export_ifc_parts(exporter)
+                else:
+                    exporter.export_slabs(st.engine.slabs)
+                    exporter.export_walls(st.engine.walls)
+                exporter.export_shared_fills([x for x in fills if x.upper == st.name])
+        exporter.save(str(output_path))
+        return os.path.abspath(output_path)
+
+    def export_ifc_parts(self, exporter):
+        """이 정거장의 모든 부재를 exporter 에 (exporter.config = 이 정거장 설정일 때)"""
         exporter.export_platforms(self.platform)
         exporter.export_slabs(self.slabs)
         exporter.export_walls(self.walls)
@@ -371,5 +393,3 @@ class StationCADEngine:
         exporter.export_ext_evs(self.ext_evs)
         if self.annexes is not None:
             exporter.export_annexes(self.annexes)
-        exporter.save(str(output_path))
-        return os.path.abspath(output_path)

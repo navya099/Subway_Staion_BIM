@@ -280,6 +280,11 @@ def to_plan_coords(cfg, items, world_mode: bool) -> list:
         return memo[k]
     out = []
     for it in items:
+        if it.circle is not None:                                  # 원 (붙은 정거장의 원기둥): 중심만
+            cu, cv = st(it.circle[:2])
+            lab = None if it.label is None else (it.label[0], *st(it.label[1:3]), *it.label[3:])
+            out.append(ViewItem(it.name, it.layer, circle=(cu, cv, it.circle[2]), label=lab))
+            continue
         pts = [st(p) for p in it.pts]
         lab = None if it.label is None else (it.label[0], *st(it.label[1:3]), *it.label[3:])
         u = [p[0] for p in pts] or [lab[1]]                     # 글자만 (pts = [])

@@ -135,6 +135,23 @@ def merge(ps) -> list:
     return sorted(out, key=lambda p: (p[0], p[2] + p[4]))
 
 
+def polygon(poly) -> list:
+    """볼록 다각형 [(s, t)] → 사다리꼴 조각 (꼭짓점 s 마다 자름: 띠마다 아래·위 경계 = 그 띠를 덮는 변 중 가장 낮은·높은 변)"""
+    n = len(poly)
+    edges = [(poly[i], poly[(i + 1) % n]) for i in range(n) if abs(poly[(i + 1) % n][0] - poly[i][0]) > 1e-12]
+    line = lambda e, s: e[0][1] + (e[1][1] - e[0][1]) * (s - e[0][0]) / (e[1][0] - e[0][0])
+    ss = sorted({p[0] for p in poly})
+    out = []
+    for a, b in zip(ss, ss[1:]):
+        if b - a <= EPS:
+            continue
+        m = (a + b) / 2.0
+        cov = [e for e in edges if min(e[0][0], e[1][0]) <= a + 1e-12 and max(e[0][0], e[1][0]) >= b - 1e-12]
+        lo, hi = min(cov, key=lambda e: line(e, m)), max(cov, key=lambda e: line(e, m))
+        out.append((a, b, line(lo, a), line(hi, a), line(lo, b), line(hi, b)))
+    return out
+
+
 def subtract(A, B) -> list:
     return combine(A, B, lambda x, y: x and not y) if B else merge(list(A))
 

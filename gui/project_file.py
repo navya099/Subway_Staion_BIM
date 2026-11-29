@@ -32,6 +32,7 @@ from gui.print_draft import PrintDraft
 from gui.room_draft import DoorDraft, RoomDraft, RoomDrafts, RoomSettingsDraft
 from gui.stair_draft import StairDraft, StairDrafts
 from gui.annex_draft import AnnexDraft, AnnexDrafts
+from gui.link_draft import LinkDraft, LinkDrafts
 from gui.prop_draft import ModelDraft, ModelDrafts, PropDraft, PropDrafts, default_values, fix_model_paths
 from gui.psd_draft import PsdDraft
 from gui.sign_draft import ExitDraft, SignDraft
@@ -58,7 +59,7 @@ LIST_DRAFTS = {"opening_drafts": (OpeningDrafts, OpeningDraft), "stair_drafts": 
                "room_drafts": (RoomDrafts, RoomDraft),
                "tactile_drafts": (TactileDrafts, TactilePathDraft), "widen_drafts": (WidenDrafts, WidenDraft),
                "prop_drafts": (PropDrafts, PropDraft), "prop_models": (ModelDrafts, ModelDraft),
-               "annex_drafts": (AnnexDrafts, AnnexDraft)}
+               "annex_drafts": (AnnexDrafts, AnnexDraft), "link_drafts": (LinkDrafts, LinkDraft)}
 
 
 # ====================================================================== 초안 dataclass ↔ JSON
@@ -246,12 +247,15 @@ class ProjectState:
     tactile_settings: TactileSettingsDraft = field(default_factory=TactileSettingsDraft)   # 점자블록 공통·자동 경고
     prop_drafts: list = field(default_factory=list)                              # 비품 (PropDraft)
     annex_drafts: list = field(default_factory=list)                             # 부속 박스 (AnnexDraft)
+    link_drafts: list = field(default_factory=list)                              # 정거장 연결 측벽 개구부 (LinkDraft)
     prop_models: list = field(default_factory=list)                              # 비품 외부 모델 (ModelDraft, 파일 경로만)
     prop_model_limit: str = field(default_factory=lambda: ModelDrafts().limit)   # DXF·IFC 면 한도
     alignment: Optional[EmbeddedAlignment] = None
+    station_name: str = "신규 정거장"                                             # 다중 정거장: 이 정거장 이름
+    stations: list = field(default_factory=list)                                 # 붙은 정거장 (LinkedStationDraft — 상태는 ProjectState)
     warnings: list = field(default_factory=list, compare=False)                  # 열 때 알릴 것 (저장하지 않음)
 
-    def to_dict(self) -> dict:
+    def to_dict(self, digest: bool = False) -> dict:
         d = {"format": FORMAT, "version": VERSION, "fields": dict(self.fields), "platform_type": self.platform_type,
              "sync_all": self.sync_all, "column_floors": {str(n): _plain(f) for n, f in sorted(self.column_floors.items())}}
         for name in LIST_DRAFTS:
@@ -269,7 +273,9 @@ class ProjectState:
         d["psd_draft"] = _plain(self.psd_draft)
         d["sign_draft"] = _plain(self.sign_draft)
         d["prop_model_limit"] = self.prop_model_limit
-        d["alignment"] = _alignment_plain(self.alignment)
+        d["alignment"] = (None if self.alignment is None else self.alignment.digest()) if digest else _alignment_plain(self.alignment)
+        d["station_name"] = self.station_name
+        d["stations"] = [{"name": s.name, "kind": s.kind, "state": None if s.state is None else s.state.to_dict(digest)} for s in self.stations]
         return d
 
     @classmethod
@@ -323,13 +329,22 @@ class ProjectState:
         if d.get("print_draft") is not None:
             st.print_draft = _build(PrintDraft, d["print_draft"], "출력 옵션")
         st.alignment = _alignment_build(d.get("alignment"))
+        if d.get("station_name") is not None:
+            st.station_name = str(d["station_name"])
+        from gui.station_set import KINDS, LinkedStationDraft
+        items = d.get("stations") or []
+        if not isinstance(items, list):
+            raise ValueError("stations: 목록이어야 합니다")
+        for i, x in enumerate(items):
+            if not isinstance(x, dict) or x.get("kind", "full") not in KINDS:
+                raise ValueError(f"정거장 {i + 2}: 형식이 올바르지 않습니다")
+            sub = None if x.get("state") is None else cls.from_dict(x["state"])
+            st.stations.append(LinkedStationDraft(str(x.get("name", "")), str(x.get("kind", "full")), sub))
         return st
 
     def key(self) -> str:
         """변경 여부 비교용 (포함된 선형은 내용 대신 지문)"""
-        d = self.to_dict()
-        d["alignment"] = None if self.alignment is None else self.alignment.digest()
-        return json.dumps(d, sort_keys=True, ensure_ascii=False)
+        return json.dumps(self.to_dict(digest=True), sort_keys=True, ensure_ascii=False)
 
 
 def save_project(path, state: ProjectState):

@@ -802,11 +802,11 @@ def test_generate_with_openings_end_to_end(app, tmp_path):
 
 
 def test_all_tabs_fit_in_window_width(app):
-    """탭 17개의 제목이 모두 창 너비 안에 보임 (ttk 는 넘치면 뒤쪽 탭을 숨김)"""
+    """탭 18개의 제목이 모두 창 너비 안에 보임 (ttk 는 넘치면 뒤쪽 탭을 숨김)"""
     app.root.update()
     nb = next(w for w in app.root.winfo_children() if w.winfo_class() == "TNotebook")
     seen = {int(t) for x in range(nb.winfo_width()) if (t := nb.tk.call(nb._w, "identify", "tab", x, 8)) != ""}
-    assert seen == set(range(nb.index("end"))) and nb.index("end") == 17
+    assert seen == set(range(nb.index("end"))) and nb.index("end") == 18
 
 
 # ---------------- 계단 탭 ----------------

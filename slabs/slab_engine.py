@@ -5,6 +5,7 @@ from helper import prism_member as PM
 from helper.view_item import ViewItem
 from openings import decompose
 from openings.opening_data import OpeningData
+from openings.opening_kind import OpeningKind
 from openings.opening_spec import resolve_names
 from slabs.rectangular_slab import RectangularSlab
 from slabs.slab_data import SlabData
@@ -78,6 +79,10 @@ class SlabEngine:
                 self._widen(slab, kind, floor_n, names, z_lo, thick)
             else:
                 self._cut_openings(slab, names, (s0, s1, t0, t1), z_lo, thick)
+            polys = [(n, poly) for n, no, poly in self.cfg.induced_slab if no == slab_no]
+            shared = [p for _, no, traps in self.cfg.shared_cut if no == slab_no for p in traps]
+            if polys or shared:                                    # 다른 정거장 슬래브 오프닝이 닿는 자리 (기운 사각형), 공유 슬래브 영역
+                self._cut_polys(slab, polys, (s0, s1, t0, t1), z_lo, thick, extra=shared)
             package.add_slab(slab)
         # 최하층(바닥) → 최상층(천장) 순서 유지
         self.slab_packages = sorted(by_level.values(), key=lambda k: -self._level_no(k.level))
@@ -143,6 +148,31 @@ class SlabEngine:
             pos_x, pos_y, pos_z, shape = self._member_dims(*rect, z_lo, thick)
             slab.pieces.append(SlabPiece(name=f"{slab.name}_P{k}", pos_x=pos_x, pos_y=pos_y, pos_z=pos_z, shape=shape))
 
+    def _cut_polys(self, slab: SlabData, polys: list, region: tuple, z_lo: float, thick: float, extra=()):
+        """다각형 개구부를 뺀 사다리꼴 조각으로 다시 나눔 (정거장 연결: 상대 정거장 오프닝, 상대 좌표에서 기운 사각형)"""
+        from helper import trap_region as TR
+        base = []
+        for m in slab.pieces or [None]:
+            if m is None:
+                base.append(TR.rect(*region))
+                continue
+            s0, s1 = PM.s_range(m)
+            tr = getattr(m, "trap", None)
+            base.append((s0, s1, *tr) if tr else TR.rect(s0, s1, *PM.t_range(m)))
+        holes = [p for _, poly in polys for p in TR.polygon(poly)] + list(extra)       # extra = 공유 슬래브 영역 (사다리꼴, 개구부 아님)
+        left = TR.subtract(base, holes)
+        if abs(TR.area(left) - TR.area(base)) < 1e-9:
+            return
+        slab.pieces = [self._trap_piece(f"{slab.name}_P{k}", *p, z_lo, thick) for k, p in enumerate(left, start=1)]
+        slab.cut_traps = True
+        for n, poly in polys:
+            ss, ts = [p[0] for p in poly], [p[1] for p in poly]
+            pos_x, pos_y, pos_z, shape = self._member_dims(min(ss), max(ss), min(ts), max(ts), z_lo, thick)
+            slab.openings.append(OpeningData(
+                name=f"OPEN_{n}_{slab.name}", family_name="슬래브 오프닝", type_name=OpeningKind.STATION_LINK.label,
+                level=slab.level, pos_x=pos_x, pos_y=pos_y, pos_z=pos_z, kind=OpeningKind.STATION_LINK, slab_name=slab.name,
+                shape=shape, s_range=(min(ss), max(ss)), t_range=(min(ts), max(ts)), poly=list(poly)))
+
     @staticmethod
     def _rect_hits_column(rect, col, tol: float = 1e-6) -> bool:
         """직사각형 (s0, s1, t0, t1) 이 기둥 평면 단면과 겹치는가 (원기둥은 원, 사각기둥은 사각형으로 정확히 판정)"""
@@ -190,7 +220,7 @@ class SlabEngine:
         half_w = self.sp.width / 2.0 + self.sp.max_wall_t        # 라벨은 가장 바깥 벽 밖에
         for package in self.slab_packages:
             for sl in package.slabs:
-                if widened(self.cfg):                              # 확폭: 조각마다 (오프닝은 조각에서 이미 빠짐)
+                if widened(self.cfg) or sl.cut_traps:              # 확폭·기운 연결 개구부: 조각마다 (오프닝은 조각에서 이미 빠짐)
                     for k, m in enumerate(m for m in sl.pieces if PM.section_rect(self.cfg, m, sta)):
                         t0, t1, zb = PM.section_rect(self.cfg, m, sta)
                         th = sl.shape.thickness
@@ -217,7 +247,7 @@ class SlabEngine:
         items = []
         for package in self.slab_packages:
             for sl in package.slabs:
-                if widened(self.cfg):                              # 확폭: 조각마다
+                if widened(self.cfg) or sl.cut_traps:              # 확폭·기운 연결 개구부: 조각마다
                     items += [PM.profile_view(self.cfg, m, "PROF_CONCRETE", hatch_layer="PROF_HATCH")
                               for m in sl.pieces if PM.cut_by_centerline(m, t_cut)]
                     continue

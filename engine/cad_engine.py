@@ -19,6 +19,7 @@ from engine import outer_views as OV
 from engine.face_sink import FaceSink
 from escalators.escalator_engine import EscalatorEngine
 from finishes.finish_engine import FinishEngine
+from annexes.annex_engine import AnnexEngine
 from fixtures.corridor_fixtures import CorridorFixtureEngine
 from fixtures.fixture_engine import FixtureEngine
 from props.prop_engine import PropEngine
@@ -32,6 +33,17 @@ from stairs.stair_engine import StairEngine
 from tactiles.tactile_engine import TactileEngine
 from ventilations.vent_engine import VentEngine
 from walls.wall_engine import WallEngine
+
+
+
+MESH_HOOKS = ("add_platform_mesh", "add_slab_mesh", "add_wall_mesh", "add_column_mesh", "add_stair_mesh", "add_escalator_mesh", "add_passage_mesh", "add_vent_mesh", "add_elevator_mesh", "add_partition_mesh", "add_finish_mesh", "add_entrance_mesh", "add_ext_ev_mesh", "add_tactile_mesh", "add_psd_mesh", "add_sign_mesh", "add_railing_mesh", "add_smoke_mesh", "add_passage_finish_mesh", "add_fixture_mesh", "add_prop_mesh", "add_annex_mesh")
+
+
+def add_engine_mesh(engine, msp):
+    """엔진 하나의 3D 메쉬 (가진 add_*_mesh 를 모두 부름 — 부속 박스의 작은 정거장 엔진도 같은 길)"""
+    for hook in MESH_HOOKS:
+        if hasattr(engine, hook):
+            getattr(engine, hook)(msp)
 
 
 class StationCADEngine:
@@ -61,6 +73,7 @@ class StationCADEngine:
         self.smokes = SmokeBarrierEngine(config)
         self.passage_finishes = PassageFinishEngine(config)
         self.corridor_fixtures = CorridorFixtureEngine(config, self.passage_finishes, self.entrances)
+        self.annexes = AnnexEngine(config) if config.annexes else None
         self.props = PropEngine(config, self)
         self.slabs.check_columns(self.columns)
         self.stairs.check_columns(self.columns)
@@ -68,6 +81,8 @@ class StationCADEngine:
         self.sub_engines = [self.platform, self.slabs, self.walls, self.columns, self.stairs, self.escalators, self.elevators,
                             self.passages, self.entrances, self.ext_evs, self.vents, self.rooms, self.finishes, self.tactiles, self.psds, self.signs,
                             self.railings, self.smokes, self.passage_finishes, self.fixtures, self.corridor_fixtures, self.props]
+        if self.annexes is not None:
+            self.sub_engines.append(self.annexes)
     @property
     def warnings(self) -> list:
         """모델은 만들었지만 사용자가 알아야 할 경고 (예: 출구통로 천장이 내공에 들어가지 않음 — 통로 확대 필요)"""
@@ -114,48 +129,7 @@ class StationCADEngine:
     def _add_3d(self, msp):
         # 모든 부재는 객체당 1회 작도 (구배는 부재 자체의 rise로 표현)
         for engine in self.sub_engines:
-            if hasattr(engine, 'add_platform_mesh'):
-                engine.add_platform_mesh(msp)
-            if hasattr(engine, 'add_slab_mesh'):
-                engine.add_slab_mesh(msp)
-            if hasattr(engine, 'add_wall_mesh'):
-                engine.add_wall_mesh(msp)
-            if hasattr(engine, 'add_column_mesh'):
-                engine.add_column_mesh(msp)
-            if hasattr(engine, 'add_stair_mesh'):
-                engine.add_stair_mesh(msp)
-            if hasattr(engine, 'add_escalator_mesh'):
-                engine.add_escalator_mesh(msp)
-            if hasattr(engine, 'add_passage_mesh'):
-                engine.add_passage_mesh(msp)
-            if hasattr(engine, 'add_vent_mesh'):
-                engine.add_vent_mesh(msp)
-            if hasattr(engine, 'add_elevator_mesh'):
-                engine.add_elevator_mesh(msp)
-            if hasattr(engine, 'add_partition_mesh'):
-                engine.add_partition_mesh(msp)
-            if hasattr(engine, 'add_finish_mesh'):
-                engine.add_finish_mesh(msp)
-            if hasattr(engine, 'add_entrance_mesh'):
-                engine.add_entrance_mesh(msp)
-            if hasattr(engine, 'add_ext_ev_mesh'):
-                engine.add_ext_ev_mesh(msp)
-            if hasattr(engine, 'add_tactile_mesh'):
-                engine.add_tactile_mesh(msp)
-            if hasattr(engine, 'add_psd_mesh'):
-                engine.add_psd_mesh(msp)
-            if hasattr(engine, 'add_sign_mesh'):
-                engine.add_sign_mesh(msp)
-            if hasattr(engine, 'add_railing_mesh'):
-                engine.add_railing_mesh(msp)
-            if hasattr(engine, 'add_smoke_mesh'):
-                engine.add_smoke_mesh(msp)
-            if hasattr(engine, 'add_passage_finish_mesh'):
-                engine.add_passage_finish_mesh(msp)
-            if hasattr(engine, 'add_fixture_mesh'):
-                engine.add_fixture_mesh(msp)
-            if hasattr(engine, 'add_prop_mesh'):
-                engine.add_prop_mesh(msp)
+            add_engine_mesh(engine, msp)
 
     # --- [2D 공통] ---
     PLAN_CUT_H = PLAN_CUT_H   # 평면도 절단 높이 기본값 (각 층 바닥 슬래브 상면 기준, m)
@@ -250,7 +224,8 @@ class StationCADEngine:
             self._plan_frame(msp, xy, world_mode, half_w, dv)
             items = OV.body_outline_items(self.cfg) if n == ground else self._collect('plan_items', p.floor_level(n) + cut_h, n)
             items = self._plan_items_world(items) if world_mode else items
-            items += OV.to_plan_coords(self.cfg, OV.plan_outer_items(self, n, cut_h), world_mode)
+            outer = OV.plan_outer_items(self, n, cut_h) + (self.annexes.plan_world_items(n, cut_h) if self.annexes is not None and n != ground else [])
+            items += OV.to_plan_coords(self.cfg, outer, world_mode)
             draw_view_items(msp, items, dv=dv)
             level = " GROUND" if n == ground else f" {p.level_name(n)}" if p.floors > 1 else ""
             msp.add_text(f"STATION PLAN VIEW{level} (CUT LEVEL: {'GL' if n == ground else 'FL'}+{cut_h:.1f}m, CLEAR L={p.length}m, W={p.width}m, STA {self._fmt_sta(0.0)} ~ {self._fmt_sta(p.length)}){suffix}",
@@ -394,5 +369,7 @@ class StationCADEngine:
         exporter.export_signs(self.signs)
         exporter.export_entrances(self.entrances)
         exporter.export_ext_evs(self.ext_evs)
+        if self.annexes is not None:
+            exporter.export_annexes(self.annexes)
         exporter.save(str(output_path))
         return os.path.abspath(output_path)

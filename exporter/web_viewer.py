@@ -94,6 +94,10 @@ def _element_index(engine) -> dict:
                     visit(v, depth + 1)
     for e in engine.sub_engines:
         visit(e, 0)
+    from annexes.annex_engine import AnnexEngine
+    for sub in AnnexEngine.sub_engines_of(engine):                       # 부속 박스 (작은 정거장 엔진)
+        for e in sub.sub_engines:
+            visit(e, 0)
     return out
 
 
@@ -277,7 +281,9 @@ def build_web_data(engine, frames: bool = False, texture_dir=TEXTURE_DIR) -> tup
     fixtures = getattr(engine, "fixtures", None)
     props = getattr(engine, "props", None)
     corridor = getattr(engine, "corridor_fixtures", None)
-    inst_h = {ent.dxf.handle for q in (fixtures, corridor, props) for x in (q.elements if q is not None else []) for ent in x.source_element}   # 배치로 보내는 기구·비품
+    from annexes.annex_engine import AnnexEngine
+    annex_fx = [sub.fixtures for sub in AnnexEngine.sub_engines_of(engine)]
+    inst_h = {ent.dxf.handle for q in (fixtures, corridor, props, *annex_fx) for x in (q.elements if q is not None else []) for ent in x.source_element}   # 배치로 보내는 기구·비품
     for d in all_faces:
         if d.layer in skip or d.handle in inst_h:
             continue
@@ -410,7 +416,7 @@ def build_web_data(engine, frames: bool = False, texture_dir=TEXTURE_DIR) -> tup
         meta.append(item)
         tri_total += len(tri_e)
 
-    inst, inst_tri = fixture_instances((fixtures, corridor), cfg, origin, elems, put, tex_key)
+    inst, inst_tri = fixture_instances((fixtures, corridor, *annex_fx), cfg, origin, elems, put, tex_key)
     p_inst, p_tri = prop_instances(props, origin, elems, put, images, data_url)
     inst += p_inst
     inst_tri += p_tri

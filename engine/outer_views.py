@@ -282,7 +282,8 @@ def to_plan_coords(cfg, items, world_mode: bool) -> list:
     for it in items:
         pts = [st(p) for p in it.pts]
         lab = None if it.label is None else (it.label[0], *st(it.label[1:3]), *it.label[3:])
-        out.append(ViewItem(it.name, it.layer, u0=min(p[0] for p in pts), u1=max(p[0] for p in pts), pts=pts, label=lab))
+        u = [p[0] for p in pts] or [lab[1]]                     # 글자만 (pts = [])
+        out.append(ViewItem(it.name, it.layer, u0=min(u), u1=max(u), pts=pts, label=lab))
     return out
 
 
@@ -339,6 +340,12 @@ def profile_outer_items(engine, sides: str = OUTER_BOTH) -> list:
         mem = [(e.name, f) for e in x.elements if e.kind not in ("SIGN", "SIGN_FACE", "SPIDER", "GIRT")
                for f in _strips(e.frame, e) + [p.faces() for p in e.pieces]]
         groups.append((f"{x.name} EV", side_of(t), mem))
+    ax = getattr(engine, "annexes", None)
+    for a in (ax.annexes if ax is not None else []):              # 부속 박스: 벽·슬래브 (붙는 쪽 = 본체 측벽 쪽, 통로 끝이면 통로 쪽)
+        pl = a.layout.place
+        sd = pl.side if pl.side is not None else side_of(by_name[pl.host_name].vertices[0].t)
+        mem = [(n, f) for n, kind, f in ax.solids(a) if kind[1] == "SEC_CONCRETE"]
+        groups.append((f"{a.name} ANNEX", sd, mem))
     for vt in engine.vents.vents:                                  # 환기구: 덕트·수직구 조각, 그릴은 칸마다 윤곽 하나 (살은 생략)
         mem = [(e.name, p.faces()) for e in vt.elements for p in e.pieces]
         mem += [(e.name, [f for p in e.pieces for f in p.faces()]) for e in vt.grills]

@@ -173,6 +173,8 @@ def layout_passage_finishes(cfg) -> tuple:
         s_bot = max(ft.ffl, _haunch_floor(sp, sb)) if sk else 0.0      # 하부 헌치 위
         last = len(lay.segments) - 1
         fixtures = []
+        from annexes.annex_finish import passage_tail
+        tail = None if sp.close_end else passage_tail(cfg, lay.name)    # 끝에 부속 박스: 박스 벽 두께를 지나 박스 실 벽 마감 표면까지
         for seg in lay.segments:
             L = seg.length
             end = L - sp.wall_t if (sp.close_end and seg.index == last) else L
@@ -180,9 +182,13 @@ def layout_passage_finishes(cfg) -> tuple:
             starts = [(0.0, None, False)]
             if seg.index == 0:
                 starts = [(-wst, 0.0, True), (0.0, None, False)]       # 접합부 벽 두께 구간 (수평 연장) + 구간
+            tl = tail if seg.index == last else None
             for k, (a0, ks, flat) in enumerate(starts):
                 ext = flat
                 a1 = 0.0 if ext else end
+                # 끝 연장 (박스): 바닥 = 박스 벽 안쪽 면, 벽 = 박스 실 마감 표면, 걸레받이 = 그 실 걸레받이 뒷면, 천장판 = 그 실 마감재 뒷면
+                fa1, wa1, sa1, ca1x = (a1, a1, a1, a1) if (ext or tl is None) else \
+                    (end + tl[0], end + tl[0] + tl[1], end + tl[0] + tl[3], end + tl[0] + tl[1] - tl[2])
                 kk = 0.0 if ext else None
                 ke = 0.0 if ext else ke_end
                 # 바닥 (구조 벽 안쪽 면까지, 하부 헌치 빗면을 따라)
@@ -192,9 +198,9 @@ def layout_passage_finishes(cfg) -> tuple:
                         w1 = a - (0.0 if ext else _haunch_x(sp, h1))
                         return [(-w0, h0), (w0, h0), (w1, h1), (-w1, h1)]
                     mat0 = max(ft.ffl - ft.floor_t, 0.0)
-                    parts[FLOOR].append(_piece(seg, a0, a1, floor_band(mat0, ft.ffl), kk, ke, flat))
+                    parts[FLOOR].append(_piece(seg, a0, fa1, floor_band(mat0, ft.ffl), kk, ke, flat))
                     if ft.floor_fill == FILL_MORTAR and mat0 > _EPS:
-                        parts[FILL].append(_piece(seg, a0, a1, floor_band(0.0, mat0), kk, ke, flat))
+                        parts[FILL].append(_piece(seg, a0, fa1, floor_band(0.0, mat0), kk, ke, flat))
                 # 벽 (접합부는 그쪽 마감 표면까지 연장)
                 if ft.wall_t > 0 and w_top - w_bot > _EPS:
                     wa0 = -(wst + hface) if ext else a0
@@ -202,17 +208,17 @@ def layout_passage_finishes(cfg) -> tuple:
                     wt = cb if (ext and ceil) else (H if ext else w_top)
                     for sgn in (1, -1):
                         v0, v1 = sorted((sgn * c_half, sgn * (c_half + ft.wall_t)))
-                        parts[WALL].append(_piece(seg, wa0, a1, _rect(v0, v1, wb, wt), kk, ke, flat))
+                        parts[WALL].append(_piece(seg, wa0, wa1, _rect(v0, v1, wb, wt), kk, ke, flat))
                 # 걸레받이 (접합부는 그쪽 걸레받이(없으면 마감재) 뒷면까지)
                 if sk and s_top - (ft.ffl if ext else s_bot) > _EPS:
                     for sgn in (1, -1):
                         v0, v1 = sorted((sgn * (a - sf), sgn * (a - sb)))
-                        parts[SKIRT].append(_piece(seg, -(wst + hback) if ext else a0, a1,
+                        parts[SKIRT].append(_piece(seg, -(wst + hback) if ext else a0, sa1,
                                                    _rect(v0, v1, ft.ffl if ext else s_bot, s_top), kk, ke, flat))
                 # 천장판 (접합부는 그쪽 벽 마감재 뒷면까지)
                 if ceil:
                     ca0 = -(wst + hface) + hwall if ext else a0
-                    ca1 = a1 if ext else (end - face if (sp.close_end and seg.index == last) else end)
+                    ca1 = a1 if ext else (end - face if (sp.close_end and seg.index == last) else ca1x)
                     if ca1 - ca0 > _EPS:
                         parts[CEILING].append(_piece(seg, ca0, ca1, _rect(-c_half, c_half, cb, cb + ft.board_t), kk, ke, flat))
             if ceil:

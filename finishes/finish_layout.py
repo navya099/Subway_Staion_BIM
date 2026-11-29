@@ -65,6 +65,9 @@ def room_wall_hole(cfg, op):
 def room_wall_holes(cfg, op, skirt: bool) -> list:
     """본체 측벽 오프닝 → 실 벽 마감(패널 또는 걸레받이)에서 비울 자리 목록"""
     from passages.passage_finish import room_wall_skirt_hole
+    own = getattr(cfg, "annex_holes", {}).get(op[0]) if op[-1] == "ANNEX" else None
+    if own:                                                       # 부속 박스(작은 정거장)의 통로 쪽 개구부: 통로 마감 개구부만 (패널, 걸레받이)
+        return own[:1] + (own[1:] if skirt else [])
     return [room_wall_hole(cfg, op)] + (room_wall_skirt_hole(cfg, op) if skirt else [])
 
 

@@ -48,6 +48,7 @@ class StationParameters:
     roof_t: float = 1.0            # 본체 천장 슬래브 두께 (m)
     sta_tick: float = 20.0         # 평면도 측점 표기 간격 (m)
     ground_el: Optional[float] = None   # 지표면 절대 표고 (m), None = 지표 없음
+    level_names: Optional[list] = None  # 층 이름 (최하층부터, None = B?F 자동) — 부속 박스가 본체 층 이름을 씀
 
     def __post_init__(self):
         if not self.wall_ts:                    # 층별 외벽 두께를 주지 않으면 모든 층 기본 두께
@@ -65,6 +66,8 @@ class StationParameters:
 
     def level_name(self, floor_n: int) -> str:
         """floor_n: 1 = 최하층"""
+        if self.level_names and 1 <= floor_n <= len(self.level_names):
+            return self.level_names[floor_n - 1]
         return f"B{self.floors - floor_n + 1}F" if self.floors > 1 else f"{floor_n}F"
 
     def floor_level(self, floor_n: int) -> float:

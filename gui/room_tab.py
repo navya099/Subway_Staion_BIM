@@ -126,6 +126,10 @@ class RoomTab:
         del self.drafts.items[idx]
         self.render()
 
+    def set_zone(self, idx, zone: str):
+        self.drafts.items[idx].zone = zone
+        self.render()
+
     def set_floor(self, idx, floor_n: int):
         self.drafts.items[idx].floor = floor_n
         self.refresh_info()
@@ -258,6 +262,14 @@ class RoomTab:
         fc.bind("<<ComboboxSelected>>", lambda e, c=fc, k=i: self.set_finish(k, c.get()))
         fc.pack(side="left", padx=(2, 0))
         self._combos[(i, "finish")] = fc
+        tk.Label(frow, text="구역", font=FONT).pack(side="left", padx=(10, 2))
+        ad = self.entries.get("annex_drafts")
+        zones = ["본체"] + (ad.names() if ad is not None else [])
+        zc = ttk.Combobox(frow, values=zones, state="readonly", width=10, font=FONT)
+        zc.set(it.zone if it.zone in zones else zones[0])
+        zc.bind("<<ComboboxSelected>>", lambda e, c=zc, k=i: self.set_zone(k, "" if c.get() == "본체" else c.get()))
+        zc.pack(side="left")
+        self._combos[(i, "zone")] = zc
 
         row = tk.Frame(box)
         row.pack(fill="x", pady=(4, 0))
@@ -275,7 +287,9 @@ class RoomTab:
 
         grid = tk.Frame(box)
         grid.pack(fill="x", pady=(4, 0))
-        for r, (l1, a1, l2, a2) in enumerate((("시작 STA", "sta0", "끝 STA", "sta1"), ("t 시작 (−)", "t0", "t 끝 (+)", "t1"))):
+        heads = ((("박스 s 시작", "sta0", "박스 s 끝", "sta1"), ("박스 t 시작 (−)", "t0", "박스 t 끝 (+)", "t1")) if it.zone
+                 else (("시작 STA", "sta0", "끝 STA", "sta1"), ("t 시작 (−)", "t0", "t 끝 (+)", "t1")))
+        for r, (l1, a1, l2, a2) in enumerate(heads):
             tk.Label(grid, text=l1, font=FONT).grid(row=r, column=0, sticky="w")
             self._entry(grid, it, a1, (i, a1), ENTRY_W + 2).grid(row=r, column=1, padx=(2, 12), pady=1)
             tk.Label(grid, text=l2, font=FONT).grid(row=r, column=2, sticky="w")
@@ -341,4 +355,7 @@ class RoomTab:
         except (KeyError, ValueError, AttributeError):
             clear = None
         for var, it in self._info_vars:
-            var.set(preview(it, start, n, clear, self.drafts.settings.partition_t))
+            if it.zone:
+                var.set(preview(it, 0.0, n, None, self.drafts.settings.partition_t) + f"  · 구역 {it.zone} (박스 좌표)")
+            else:
+                var.set(preview(it, start, n, clear, self.drafts.settings.partition_t))

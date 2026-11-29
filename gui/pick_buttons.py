@@ -46,17 +46,33 @@ def fill(tab, i, values: dict):
 
 
 # ------------------------------------------------------------------ 탭별
+def _zone(tab, it, pts):
+    """부속 박스 구역의 실: 고른 정거장 (s, t) 를 박스 (s, t) 로 → (점, 기준 측점 0). 본체면 그대로"""
+    z = (getattr(it, "zone", "") or "").strip()
+    if not z:
+        return pts, base_station(tab.entries)
+    fn = tab.entries.get("annex_frame")
+    conv = fn(z) if fn is not None else None
+    if conv is None:
+        raise ValueError(f"부속 박스 {z} 를 미리보기 모델에서 찾을 수 없습니다 (입력을 확인하고 미리보기를 갱신하세요)")
+    return [conv(p) for p in pts], 0.0
+
+
 def pick_room_rect(tab, i):
     it = tab.drafts.items[i]
-    request(tab, RECT, it.floor, f"실 {i + 1} 영역",
-            lambda pts: fill(tab, i, F.rect_fields(pts, base_station(tab.entries))))
+
+    def done(pts):
+        p, base = _zone(tab, it, pts)
+        fill(tab, i, F.rect_fields(p, base))
+    request(tab, RECT, it.floor, f"실 {i + 1} 영역", done)
 
 
 def pick_door(tab, i, k):
     it = tab.drafts.items[i]
 
     def done(pts):
-        v = F.door_fields(it, pts[0], base_station(tab.entries))
+        p, base = _zone(tab, it, pts)
+        v = F.door_fields(it, p[0], base)
         tab.set_door_side(i, k, v["side"])
         combo = tab._combos.get((i, "door", k, "side"))
         if combo is not None:

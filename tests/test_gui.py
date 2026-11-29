@@ -802,11 +802,11 @@ def test_generate_with_openings_end_to_end(app, tmp_path):
 
 
 def test_all_tabs_fit_in_window_width(app):
-    """탭 16개의 제목이 모두 창 너비 안에 보임 (ttk 는 넘치면 뒤쪽 탭을 숨김)"""
+    """탭 17개의 제목이 모두 창 너비 안에 보임 (ttk 는 넘치면 뒤쪽 탭을 숨김)"""
     app.root.update()
     nb = next(w for w in app.root.winfo_children() if w.winfo_class() == "TNotebook")
     seen = {int(t) for x in range(nb.winfo_width()) if (t := nb.tk.call(nb._w, "identify", "tab", x, 8)) != ""}
-    assert seen == set(range(nb.index("end"))) and nb.index("end") == 16
+    assert seen == set(range(nb.index("end"))) and nb.index("end") == 17
 
 
 # ---------------- 계단 탭 ----------------
@@ -2081,6 +2081,54 @@ def test_open_project_keeps_top_floor_of_props_and_tactile_paths(app, tmp_path):
     app.apply_state(open_project(tmp_path / "a.ssbim"))
     assert app.prop_tab.drafts.items[0].floor == n + 2 and app.tactile_tab.drafts.items[0].floor == n + 2
     assert app.prop_tab._combos[(0, "floor")].current() == n + 1
+
+
+def test_annex_tab_and_room_zone(app, monkeypatch):
+    """부속 박스 탭: 추가·위치 선택(STA·쪽), 실 탭 구역 = 박스 → 박스 좌표 실·문, Config·미리보기 모델"""
+    monkeypatch.setattr("gui.preview_window.messagebox", _Box())
+    base = float(app.entries["start_station"].get())
+    at = app.annex_tab
+    at.add()
+    app.root.update()
+    it = at.drafts.items[0]
+    at._combos[(0, "floor")].current(1)
+    at._combos[(0, "floor")].event_generate("<<ComboboxSelected>>")
+    at.pick(0)
+    app.preview.command.insert(0, f"{base + 60:.2f}, -5")
+    app.preview.on_command()
+    assert float(it.sta) == pytest.approx(base + 60) and it.side == "오른쪽 (−t)" and it.floor == 2
+    at._vars[(0, "name")].set("WC")
+    at._vars[(0, "default_use")].set("복도")
+    rt = app.room_tab
+    rt.add_room()
+    app.root.update()
+    k = len(rt.drafts.items) - 1
+    rt._combos[(k, "floor")].current(1)
+    rt._combos[(k, "floor")].event_generate("<<ComboboxSelected>>")
+    rt._combos[(k, "zone")].set("WC")
+    rt._combos[(k, "zone")].event_generate("<<ComboboxSelected>>")
+    app.root.update()
+    for key, v in (("sta0", "0"), ("sta1", "5"), ("t0", "0"), ("t1", "3"), ("use", "화장실"), ("name", "남")):
+        rt._vars[(k, key)].set(v)
+    cfg = TkAdapter.collect_entries(app.entries)
+    assert [a.name for a in cfg.annexes] == ["WC"] and cfg.annexes[0].rooms[0].s0 == 0.0 and cfg.rooms == [r for r in cfg.rooms if r.name != "남"]
+    app.on_preview()
+    assert app.preview.engine.annexes is not None, app.preview.status.cget("text")
+    conv = app.annex_frame("WC")
+    sub = app.preview.engine.cfg.annex_layouts()[0].sub
+    import numpy as np
+    p = conv((60.0, -12.0))
+    assert np.allclose(sub.to_world(*p), app.preview.engine.cfg.to_world(60.0, -12.0), atol=1e-9)
+    from gui import pick_buttons as PB
+    PB.pick_room_rect(rt, k)                                                    # 미리보기 정거장 좌표 → 박스 좌표
+    s_, t_ = app.preview.engine.cfg.to_station(*sub.to_world(1.0, -1.0))
+    s2, t2 = app.preview.engine.cfg.to_station(*sub.to_world(4.0, 2.0))
+    app.preview.add_pick_point(s_, t_)
+    app.preview.add_pick_point(s2, t2)
+    d = rt.drafts.items[k]
+    assert (float(d.sta0), float(d.sta1), float(d.t0), float(d.t1)) == (pytest.approx(1.0, abs=1e-3), pytest.approx(4.0, abs=1e-3),
+                                                                        pytest.approx(-1.0, abs=1e-3), pytest.approx(2.0, abs=1e-3))
+    app.preview.close()
 
 
 def test_pick_on_curved_alignment_uses_world_plan(app, monkeypatch):

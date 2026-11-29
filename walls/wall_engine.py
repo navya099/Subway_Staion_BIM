@@ -31,7 +31,7 @@ class WallEngine:
     def level_name(self, floor_n: int) -> str:
         """floor_n: 1 = 최하층"""
         p = self.sp
-        return f"B{p.floors - floor_n + 1}F" if p.floors > 1 else f"{floor_n}F"
+        return p.level_name(floor_n)
 
     def z_offsets(self, floor_n: int) -> tuple[float, float]:
         """층 floor_n 벽체의 하단/상단 (바닥 슬래브 상면 기준 상대 높이)"""

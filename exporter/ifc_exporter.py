@@ -961,6 +961,20 @@ class IFCExporter:
                 self.export_rooms(e.rooms)
                 self.export_finishes(e.finishes)
                 self.export_fixtures(e.fixtures)
+                els = []
+                for x in a.reveal:                                  # 개구부 둘레 마감: IfcCovering (조각 좌표 = 본체 또는 박스 설정)
+                    self.config = x.cfg
+                    pre = "FLOORING" if x.code in ("FLOOR", "FILL") else "CLADDING"
+                    el = self.file.create_entity(
+                        "IfcCovering", GlobalId=ifcopenshell.guid.compress(uuid.UUID(x.guid).hex), Name=x.name, Description=x.type_name,
+                        ObjectType=x.type_name, ObjectPlacement=self._placement(),
+                        Representation=self._product_shape([self._face_set(self._finish_faces(p)) for p in x.pieces], "Tessellation"),
+                        PredefinedType=pre)
+                    self._assign_material(el, x.material)
+                    els.append(el)
+                if els:
+                    self.file.create_entity("IfcRelContainedInSpatialStructure", GlobalId=ifcopenshell.guid.new(),
+                                            RelatingStructure=self.storeys[a.sub.station.level_name(1)], RelatedElements=els)
             finally:
                 self.config = main
 

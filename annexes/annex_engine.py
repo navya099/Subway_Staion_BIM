@@ -31,7 +31,8 @@ class AnnexEngine:
                 d.wall = pre + d.wall
             for x in eng.fixtures.elements:                               # 웹 뷰어 배치: 측점·높이를 세계 좌표에서
                 x.host = a.name
-            self.annexes.append(SimpleNamespace(name=a.name, layout=a, engine=eng, sub=a.sub))
+            from annexes.annex_finish import reveal_elements
+            self.annexes.append(SimpleNamespace(name=a.name, layout=a, engine=eng, sub=a.sub, reveal=reveal_elements(config, a)))
             self.warnings += [f"부속 박스 {a.name}: {w}" for w in eng.warnings]
 
     @staticmethod
@@ -56,6 +57,9 @@ class AnnexEngine:
         for a in self.annexes:
             for e in self.parts(a):
                 add_engine_mesh(e, msp)
+            for x in a.reveal:                                     # 개구부 둘레 마감
+                layer = "FIN_FLOOR" if x.code in ("FLOOR", "FILL") else "FIN_WALL"
+                x.source_element = [msp.add_3dface(f, dxfattribs={"layer": layer}) for p in x.pieces for f in PM.mesh_faces(x.cfg, p)]
 
     # ---------- 조각 (볼록 면 목록) ----------
     def solids(self, a) -> list:
@@ -71,6 +75,7 @@ class AnnexEngine:
         for x in e.finishes.all_elements():
             out += [(x.name, _FIN, PM.mesh_faces(cfg, p)) for p in x.pieces] + [(x.name, _FIN, b.faces()) for b in x.boxes]
         out += [(x.name, _FIN, PM.mesh_faces(cfg, p)) for x in e.fixtures.elements for p in (x.body, x.face)]
+        out += [(x.name, ("PLAN_FINISH", "SEC_FINISH", False), PM.mesh_faces(x.cfg, p)) for x in a.reveal for p in x.pieces]
         return out
 
     # ---------- 2D ----------
@@ -86,6 +91,15 @@ class AnnexEngine:
             items = []
             for eng in (a.engine.walls, a.engine.rooms, a.engine.finishes):
                 items += eng.plan_items(z, k)
+            if k == 1:                                             # 개구부 둘레 벽 마감·띠 (절단 높이를 지나는 조각, 조각마다 제 좌표 설정)
+                for x in a.reveal:
+                    base = 0.0 if x.cfg is sub else self.cfg.station.floor_level(n)
+                    for p in x.pieces:
+                        z0 = PM.z_off(x.cfg, p) - base
+                        if x.code in ("WALL", "BAND") and z0 - 1e-9 <= cut_h < z0 + p.shape.height - 1e-9:
+                            it = PM.plan_item(x.name, "PLAN_FINISH", p)
+                            pts = [x.cfg.to_world(*q) for q in it.poly]
+                            out.append(ViewItem(x.name, "PLAN_FINISH", u0=min(q[0] for q in pts), u1=max(q[0] for q in pts), pts=pts))
             for it in items:
                 pts = [sub.to_world(*p) for p in it.poly]
                 lab = None if it.label is None else (it.label[0], *sub.to_world(*it.label[1:3]), *it.label[3:])

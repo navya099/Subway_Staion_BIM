@@ -116,6 +116,21 @@ def sub_config(cfg, spec: AnnexSpec, name: str, pl):
                                rooms=rooms, room_settings=rs, finish_settings=cfg.finish_settings,
                                extra_wall_openings=[(f"{name}_OPEN", 1, -1, pl.open[0], pl.open[1], 0.0, pl.open[2], KIND)])
     sub.annex_of = name
+    sub.annex_holes = {}
+    if spec.host == "passage":                                    # 통로 마감이 박스 안까지 들어옴 → 박스 벽 마감은 통로 마감 개구부만 비움
+        from passages.passage_finish import ceiling_fit, passage_finish_type
+        pls = cfg.passage_layouts()
+        pg = next(p for p in pls if p.name == pl.host_name)
+        ft = passage_finish_type(cfg, pg.spec)
+        if ft is not None:
+            u0, u1, h = pl.open
+            gap = ft.face - ft.wall_t if ft.wall_t > 0 else 0.0
+            top = ft.ffl + ft.ceiling_h if ft.ceiling and ceiling_fit(pg.spec, ft)[0] else h
+            holes = [(u0 + gap, u1 - gap, 0.0, top)]
+            if ft.has_skirt:
+                front = ft.skirt_span(ft.face)[1]
+                holes.append((u0 + front, u1 - front, 0.0, ft.ffl + ft.skirt_h))
+            sub.annex_holes[f"{name}_OPEN"] = holes
     return sub
 
 

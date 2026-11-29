@@ -234,7 +234,7 @@ def test_2d_views(eng):
     sec = eng.annexes.section_items(60.0)
     assert {i.layer for i in sec} >= {"SEC_CONCRETE", "SEC_FINISH"}
     out = eng.cfg.station.width / 2 + eng.cfg.station.wall_t_at(2)
-    assert min(i.u0 for i in sec) >= out - 1e-6                                                    # 본체 왼쪽 바깥
+    assert min(i.u0 for i in sec if "OPEN_FIN" not in i.name) >= out - 1e-6                        # 본체 왼쪽 바깥 (개구부 둘레 마감은 본체 벽 속)
     assert eng.annexes.section_items(30.0) == []
     from engine.outer_views import profile_outer_items
     assert any(i.label and "WC ANNEX" in i.label[0] for i in profile_outer_items(eng, "left"))
@@ -270,3 +270,109 @@ def test_drafts_split_rooms_and_project_file(tmp_path):
     for bad, msg in ((dict(heights=""), "층 높이"), (dict(length="0"), "내공 길이"), (dict(side="?"), "붙는 쪽")):
         with pytest.raises(ValueError, match=msg):
             AnnexDraft(**bad).to_spec("박스", 0.0)
+
+
+# ===================================================== 개구부 둘레 마감
+def _faces_inside(faces, q, tol):
+    c = np.mean([np.mean(f, axis=0) for f in faces], axis=0)
+    for f in faces:
+        f = np.asarray(f, dtype=float)
+        n = np.cross(f[1] - f[0], f[2] - f[0])
+        if np.linalg.norm(n) < 1e-12:
+            continue
+        if np.dot(n, c - f[0]) > 0:
+            n = -n
+        if np.dot(n, q - f[0]) > tol:
+            return False
+    return True
+
+
+def _no_overlap(mine, others, n=40, seed=3):
+    import random
+    rng = random.Random(seed)
+    box = lambda fs: (np.min([v for f in fs for v in f], axis=0), np.max([v for f in fs for v in f], axis=0))
+    obs = [(nm, fs, *box(fs)) for nm, fs in others]
+    for name, fs in mine:
+        lo, hi = box(fs)
+        near = [(nm, f2) for nm, f2, l2, h2 in obs if f2 is not fs and np.all(l2 <= hi + 1e-6) and np.all(h2 >= lo - 1e-6)]
+        for _ in range(n):
+            q = lo + (hi - lo) * np.array([rng.random() for _ in range(3)])
+            if not _faces_inside(fs, q, -1e-7):
+                continue
+            hit = next((nm for nm, f2 in near if _faces_inside(f2, q, -1e-6)), None)
+            assert hit is None, (name, hit, q)
+
+
+def _station_faces(eng):
+    cfg = eng.cfg
+    out = [(w.name, PM.mesh_faces(cfg, m)) for pk in eng.walls.wall_packages for w in pk.walls for m in w.members]
+    out += [(s.name, PM.mesh_faces(cfg, m)) for pk in eng.slabs.slab_packages for s in pk.slabs for m in s.members]
+    out += [(x.name, PM.mesh_faces(cfg, p)) for x in eng.finishes.all_elements() for p in x.pieces]
+    return out
+
+
+def test_reveal_finish_layout_and_band(eng):
+    a = sub_of(eng)
+    sp, pl = a.layout.spec, a.layout.place
+    rv = {x.code + str(i): x for i, x in enumerate(a.reveal)}
+    codes = [x.code for x in a.reveal]
+    assert codes.count("WALL") == 2 and codes.count("BAND") == 2 and "FLOOR" in codes
+    t_b = -sp.width / 2 - sp.wall_t
+    out = eng.cfg.station.width / 2 + eng.cfg.station.wall_t_at(2)
+    m_band, b_band = [x for x in a.reveal if x.code == "BAND"]                                     # 본체 벽 속 반 + 박스 벽 속 반
+    assert m_band.cfg is eng.cfg and b_band.cfg is a.sub
+    for p in m_band.pieces:
+        assert PM.t_range(p) == pytest.approx((out - 0.1, out))                                    # 본체 좌표 (왼쪽 측벽)
+    for p in b_band.pieces:
+        assert PM.t_range(p) == pytest.approx((t_b, t_b + 0.1))
+    ws = eng.cfg.station.wall_t_at(2)
+    m_wall, b_wall = [x for x in a.reveal if x.code == "WALL"]
+    f_st = eng.cfg.finish_settings.for_room("대합실")
+    assert min(PM.t_range(p)[0] for p in m_wall.pieces) == pytest.approx(out - ws - f_st.face)       # 본체 실 벽 마감 표면부터
+    u0, u1, h = pl.open
+    assert max(PM.s_range(p)[1] for p in m_wall.pieces) == pytest.approx(61.0) and min(PM.s_range(p)[0] for p in m_wall.pieces) == pytest.approx(59.0)
+    assert max(PM.s_range(p)[1] for p in b_wall.pieces) == pytest.approx(u1) and min(PM.s_range(p)[0] for p in b_wall.pieces) == pytest.approx(u0)
+    assert rv and all(x.material for x in a.reveal) and m_band.material == "스테인리스"
+    cfg = wall_cfg()
+    cfg.finish_settings.enabled = False
+    assert StationCADEngine(cfg).annexes.annexes[0].reveal == []
+
+
+def test_reveal_no_overlap_and_volumes(tmp_path, eng):
+    a = sub_of(eng)
+    mine = [(x.name, PM.mesh_faces(x.cfg, p)) for x in a.reveal for p in x.pieces]
+    _no_overlap(mine, mine + _station_faces(eng) + _station_faces(a.engine))
+    f = ifcopenshell.open(eng.generate_ifc(tmp_path / "r.ifc"))
+    by = {x.Name: x for x in f.by_type("IfcCovering")}
+    for x in a.reveal:
+        assert sum(PM.mesh_volume(PM.mesh_faces(x.cfg, p)) for p in x.pieces) == pytest.approx(x.volume, rel=1e-6)
+        assert ifc_world_volume(by[x.name]) == pytest.approx(x.volume, rel=1e-6)
+        assert ue.get_container(by[x.name]).Name == "B2F"
+    from exporter.dae_exporter import element_materials
+    eng.build_3d_doc()
+    mats = element_materials(eng)
+    band = next(x for x in a.reveal if x.code == "BAND")
+    assert {mats[e.dxf.handle].name for e in band.source_element} == {"스테인리스"}
+    sec = [i for i in eng.annexes.section_items(60.0) if "OPEN_FIN" in i.name]
+    assert sec
+
+
+def test_passage_finish_runs_into_box_and_box_wall_hole():
+    eng = StationCADEngine(passage_cfg())
+    a = sub_of(eng)
+    sg = eng.cfg.passage_layouts()[0].segments[-1]
+    ft_b = eng.cfg.finish_settings.for_room("화장실")
+    wl = eng.passage_finishes.element("A", "WALL")
+    L = sg.length
+    assert max(p.a1 for p in wl.pieces) == pytest.approx(L + a.layout.spec.wall_t + ft_b.face)
+    assert max(p.a1 for p in eng.passage_finishes.element("A", "FLOOR").pieces) == pytest.approx(L + a.layout.spec.wall_t)
+    ft = eng.cfg.finish_settings.for_room("통로")
+    u0, u1, _ = a.layout.place.open
+    assert a.sub.annex_holes["T_OPEN"][0] == pytest.approx((u0 + ft.face - ft.wall_t, u1 - ft.face + ft.wall_t, 0.0, ft.ffl + ft.ceiling_h))
+    # 박스 벽 마감은 통로 벽 마감 개구부만 비움 (패널 끝 = 통로 벽 마감재 뒷면)
+    near = [p for x in a.engine.finishes.all_elements() if x.code == "WALL" for p in x.pieces if PM.t_range(p)[1] < -a.layout.spec.width / 2 + 0.2
+            and PM.t_range(p)[1] - PM.t_range(p)[0] < 0.1]
+    ends = sorted({round(v, 6) for p in near for v in PM.s_range(p)})
+    assert pytest.approx(u0 + ft.face - ft.wall_t) in ends and pytest.approx(u1 - ft.face + ft.wall_t) in ends
+    pf = [(x.name, p.faces()) for x in eng.passage_finishes.elements for p in x.pieces]
+    _no_overlap(pf, pf + _station_faces(a.engine))

@@ -13,7 +13,7 @@ xvfb-run -a python -m pytest -q     # 전체 테스트 (GUI 포함, 디스플레
 python -m pyflakes <소스 디렉터리>   # 소스는 경고 0 유지 (tests/ 에는 기존 미사용 import 경고가 일부 있음)
 ```
 
-- 현재 기준 **테스트 1532개 통과** (GUI 142개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
+- 현재 기준 **테스트 1535개 통과** (GUI 142개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
 - 코드 전체에서 길이 단위는 **m**, 각도 내부 단위는 rad.
 - 패키지 폴더에는 `__init__.py` 를 두지 않는다 (네임스페이스 패키지로 통일).
 
@@ -54,7 +54,7 @@ walls/ slabs/ platforms/ columns/   각 부재: *_data.py, *_shape.py, *_package
 rooms/                      실(구획): door_parts(문틀·문짝·손잡이 형상과 움직임), spec(실·공통 설정·용도 목록), layout(층별 입력 실 + 기본 실, 경계 칸막이벽), check(검증·간섭), data/engine
 finishes/                   건축 마감: clear(계단·ESC 와 벽 마감 표면: t 기준점·간섭 검사 — 이슈 #32), spec(용도별 마감표 FinishType·FinishSettings·계단 마감 StairFinish), layout(실별 바닥·벽·기둥/승강로 둘레·천장·천장틀 조각), gaps(계단·ESC 접지 구간·오프닝 둘레 마감), pocket(확폭 사다리꼴 실), check(마감표 검증), engine
 fixtures/                   천장 기구(매입 조명·디퓨저): layout(천장판 격자 자동 배치), engine, corridor_layout·corridor_fixtures(출구통로·출입구 천장)
-annexes/                    부속 박스(본체 밖 구조물 — 외부 화장실 등): spec(입력), layout(위치 기준·박스 좌표·작은 정거장 설정·개구부·겹침), engine(작은 정거장 엔진 → 3D·IFC·2D)
+annexes/                    부속 박스(본체 밖 구조물 — 외부 화장실 등): spec(입력), layout(위치 기준·박스 좌표·작은 정거장 설정·개구부·겹침), finish(개구부 둘레 마감·경계 금속 띠, 통로 끝 연장), engine(작은 정거장 엔진 → 3D·IFC·2D)
 props/                      배치 객체(비품): kinds(종류 등록부 — 입력 치수·형상·IFC·그림), images(발매기·옥내소화전·안내사인 그림), spec(입력·검사), check(겹침·벽 붙임), model_file(GLB·glTF·OBJ 읽기), model_spec(외부 모델 등록·방향·기준점), engine
 signs/                      사인: spec(StationInfo·SignSettings), nameplate(역명판·안내사인 이미지 — 스타일 등록부 + 그리기 함수, Pillow), layout(측벽 역명판·타는 곳·출구 배치 + 검증), engine
 railings/                   오프닝 유리난간: spec(RailingSettings), layout(계단·ESC 오프닝 둘레 경계석·POST·레일·유리 조각 + 검증), engine
@@ -178,7 +178,9 @@ samples/                    예제 선형(JSON/xyz/LandXML, 실제 Civil 3D 파�
   - 검사: 층 범위·박스 층이 맨 위층 넘음, 개구부가 본체 길이·박스 내공 밖, 측벽이 곧지 않음, 개구부 높이 > 층 내공, 박스 높이 구간에 걸치는 다른 층 외벽이 더 두꺼움(턱 — 다음 단계), **입체 겹침**(`check_annex_overlaps`, 외부 EV 의 `ext_ev_overlap` 재사용: 본체·통로·출입구·환기구·외부 EV·다른 박스, 곡선 본체는 휨만큼 허용), 작은 정거장 검사(`sub.validate`, 오류 앞에 '부속 박스 이름:').
   - BIM `AnnexEngine`(`engine.annexes`, 없으면 None): 벽·슬래브·칸막이벽·문 이름 앞에 박스 이름(`WC_WALL_B2F_L`), 3D = `cad_engine.add_engine_mesh`(엔진의 add_*_mesh 묶음, `MESH_HOOKS`)를 박스 엔진마다, IFC `export_annexes`(내보내는 동안 `exporter.config` = 박스 설정 → 본체 층 storey), DAE·웹 뷰어(`AnnexEngine.sub_engines_of` — 마감 재질·천장판/걸레받이/기구 틀·문 여닫기·부재 표·기구 배치(측점·높이는 세계 좌표)), 평면 = 박스 엔진 평면 항목을 세계 좌표로(`plan_world_items`, 본체 밖 구조물과 함께 `to_plan_coords`) + 'WC ANNEX', 횡단 = 부재 조각을 본체 횡단면으로 자름, 종단 = `outer_views` 투영(벽·슬래브, 붙는 쪽).
   - GUI **17.부속** 탭(`AnnexTab`·`AnnexDraft`: 이름·위치(본체 측벽 옆 | 출구통로 끝)·기본 실·층·개구부 중심 STA·쪽·[위치 선택]·통로·층 높이(쉼표)·내공·두께·치우침·개구부), 4.실 탭 실마다 **'구역'**(본체 | 박스 이름 — 좌표 칸이 '박스 s·t', `RoomDraft.zone`, `RoomDrafts.split_specs`), 영역·문 [선택]은 미리보기 정거장 좌표를 박스 좌표로(`StationBIMApp.annex_frame`). 프로젝트 파일 `annex_drafts`.
-  - 다음 후보: 개구부 둘레(두 벽 두께) 마감, 통로 끝 마감 이음, 아래층 턱 위에 앉는 박스, 박스 안 계단(여러 층), 웹 뷰어 층 잘라 보기를 박스 층 높이로.
+  - **개구부 둘레 마감(`annexes/annex_finish.py`, 사용자 지정: 벽 패널 연장 + 경계 부근 금속 띠, 마감을 켰을 때만)**: 본체 측벽 옆 박스의 개구부(본체 벽 + 박스 벽 두께 터널) — 양옆·위(인방 밑)는 그 쪽 실의 벽 마감재(두께 = 그 실 wall_t, 구조 면에 붙음)를 본체 쪽은 본체 실 벽 마감 표면 ~ 경계 띠, 박스 쪽은 경계 띠 ~ 박스 실 벽 마감 표면(실 벽 마감 개구부 가장자리의 이격 공간도 덮음), 바닥은 본체 벽 안쪽 면 ~ 박스 벽 안쪽 면에 그 쪽 실 마감 높이(채움 + 마감재), **두 벽 경계(신축이음) 가운데 폭 `METAL_BAND` 0.2 스테인리스 띠**(양옆·위 = 패널 표면과 같은 면, 바닥 = 박스 쪽 마감면). 본체 벽 속 조각은 본체 설정(본체 바닥 종단을 따름 — 박스 설정으로 만들면 구배만큼 본체 벽과 겹쳤음), 박스 벽 속은 박스 설정(`AnnexFinishData.cfg`, 경계 띠도 반씩). 이름 `{박스}_OPEN_FIN_{WALL|FLOOR|FILL|BAND}{k}`, 3D FIN_WALL/FIN_FLOOR, IFC IfcCovering(CLADDING·FLOORING, 박스 층 storey), DAE·웹 = 부재 재질, 평면 PLAN_FINISH, 횡단 SEC_FINISH. 남은 단순화: 개구부 위 본체 쪽 구배 여유(수 mm) 틈, 개구부 안 걸레받이 없음.
+  - **출구통로 끝 박스 = 통로 마감을 박스 안까지(사용자 지정)**: `passage_finish` 가 마지막 구간 끝을 늘림(`annex_finish.passage_tail`) — 바닥 = 박스 벽 안쪽 면, 벽 마감 = 박스 실 벽 마감 표면, 걸레받이 = 그 실 걸레받이(없으면 마감재) 뒷면, 천장판 = 그 실 벽 마감재 뒷면 (통로 접합부와 같은 규칙, 천장틀·기구는 통로 안만). 박스 실 벽 마감은 통로 마감 개구부만 비움(`sub.annex_holes` → `finish_layout.room_wall_holes`: 통로 벽 마감재 뒷면 사이 × 바닥 ~ 통로 천장판 하면, 걸레받이는 통로 걸레받이 앞면 사이) — 박스 실 천장이 통로 천장보다 낮으면 개구부 위 박스 벽 마감 없음.
+  - 다음 후보: 아래층 턱 위에 앉는 박스, 박스 안 계단(여러 층), 웹 뷰어 층 잘라 보기를 박스 층 높이로.
 - **점자블록(1단계, `tactiles/`)**: `cfg.tactile_settings = TactileSettings`(모델 기본 끔 — 기존 출력 유지, GUI 13.점자 탭은 켬, 옛 프로젝트도 켬). 일반값 예시 기본값(실무 기준 받으면 교체).
   - 자동 점형(경고): 승강장 연단(최하층, 선로 쪽 끝단 |t| = D/2 + 끝단 거리에서 `edge_offset` 0.6 떨어져 폭 `edge_width` 0.6, s 0~L), 계단 첫 챌판 앞(`s_at(−clear−depth .. −clear)`)·위층 도착 뒤(`s_at(length + clear ..)`, 위층), 에스컬레이터 트러스 끝 앞·뒤(`u_range` 기준, 폭 = 트러스 외폭), 엘리베이터 정지층마다 문 앞(승강로 바깥면에서 `ev_clear`, 폭 = 문 폭 + 2 × 블록 크기, 관통형은 양쪽). 이격 0.3·깊이 0.6.
   - 유도 경로 `TactilePathSpec`(층, (s, t) 꼭짓점 = 블록 중심선, 폭 비우면 블록 크기 0.3): **선분은 s 또는 t 방향만**(사선 오류 — 미리보기 경로 선택은 직교 모드), 꼭짓점마다 점형 정사각형, 사이는 선형 띠. 최하층은 승강장 위만(선로 위 오류), 내공 범위 검사, 이름 중복 오류(비우면 TP{k}).

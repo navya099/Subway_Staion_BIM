@@ -735,7 +735,7 @@ class PreviewWindow:
             self._say(f"[{sess.request.title}] 반영했지만 모델 오류: {self.last_error}", error=True)
 
     # ------------------------------------------------------------ 경로 객체 표시·편집 (출구통로·환기구·점자 유도 경로)
-    _PATH_COLOR = {PE.PASSAGE: "#00E5FF", PE.VENT: "#76FF03", PE.TACTILE: "#FFD600"}
+    _PATH_COLOR = {PE.PASSAGE: "#00E5FF", PE.VENT: "#76FF03", PE.TACTILE: "#FFD600", PE.TRANSFER: "#FF80AB"}
 
     def _plan_floor_no(self) -> int:
         return dict(R.plan_choices(self.cfg)).get(self.plan_floor.get(), 1) if self.cfg is not None else 1

@@ -214,7 +214,9 @@ def apply_links(root):
             if U is not D:
                 _shared(root, U, D, label)
     from config.station_cut import apply_cuts
-    apply_cuts(root, label)                                 # 관통 절단 (앞 정거장 외곽만큼 뒤 정거장을 자름)
+    apply_cuts(root, label)
+    from config.station_transfer import resolve_transfers
+    resolve_transfers(stations, label)                      # 환승통로: 끝 꼭짓점 자동 + 상대 측벽 개구부                                 # 관통 절단 (앞 정거장 외곽만큼 뒤 정거장을 자름)
     for A in stations:
         check_link_openings(A)
         for op in own_wall_openings(A):

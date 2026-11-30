@@ -50,6 +50,7 @@ class PassageDraft:
     close_end: bool = False                # 경로 끝을 끝 벽으로 막음
     finish: str = "(통로)"                  # 마감 종류 ('(통로)' = 마감표 '통로')
     vertices: list = field(default_factory=list)
+    EMPTY_LAST_Z = False                   # (클래스 속성) 마지막 꼭짓점 높이를 비워도 되나 — 환승통로
 
     def to_spec(self, where: str, start_station: float) -> PassageSpec:
         if self.mode not in _MODE:
@@ -64,7 +65,8 @@ class PassageDraft:
                 y = None                                   # 비우면 외벽 바깥면에 붙임 (resolve_vertices)
             else:
                 y = _num(v.y, w, cols[1])
-            z = None if j == 1 and not str(v.z).strip() else _num(v.z, w, cols[2])
+            empty_ok = j == 1 or (self.EMPTY_LAST_Z and j == len(self.vertices))      # 환승통로: 마지막 높이는 비우면 상대 FL
+            z = None if empty_ok and not str(v.z).strip() else _num(v.z, w, cols[2])
             path.append(PathVertex(mode, x - start_station if mode == STATION else x, y, z))
         pos = lambda attr, label: _num(getattr(self, attr), where, label, positive=True)
         nonneg = lambda attr, label: _num(getattr(self, attr), where, label, nonneg=True)

@@ -62,6 +62,10 @@ class PassageSpec:
     parent: str = ""
     close_end: bool = False
     finish: str = ""               # 마감 종류 (마감표 이름, 비우면 '통로') — 마감을 켜면 바닥·벽·천장 마감 (passage_finish)
+    # 환승통로가 만든 통로만 (config.station_transfer — 입력 아님)
+    transfer: str = ""             # 끝이 닿는 상대 정거장 이름 (비우면 일반 출구통로)
+    end_z: Optional[float] = None  # 끝 꼭짓점(상대 측벽 바깥면) 바닥 절대 표고 = 상대 층 FL — 마지막 구간은 수평
+    end_ledge: float = 0.0         # 상대 아래층 외벽이 더 두꺼운 턱 폭 — 마지막 구간 바닥 슬래브를 그만큼 앞에서 끝냄
 
     @property
     def half_in(self) -> float:
@@ -70,6 +74,16 @@ class PassageSpec:
     @property
     def half_out(self) -> float:
         return self.inner_width / 2.0 + self.wall_t
+
+
+@dataclasses.dataclass
+class TransferSpec(PassageSpec):
+    """환승통로 1개 (다중 정거장: 떨어진 두 정거장을 잇는 통로 — config.station_transfer).
+    출구통로와 같은 경로·단면이고, 시작 = 이 정거장 floor 층 측벽(첫 꼭짓점 규칙 같음), 끝 = 상대 정거장(target)
+    target_floor 층 측벽 바깥면: 마지막 입력 꼭짓점에서 상대 측벽에 내린 수선의 발이 끝 꼭짓점(자동, 마지막 구간은 상대 벽에 직각·수평,
+    마지막 입력 꼭짓점 높이는 비우면 상대 FL). 두 측벽에 통로 내공 크기의 개구부가 자동으로 뚫림. 이름은 비우면 TR + 순번"""
+    target: str = ""
+    target_floor: int = 1
 
 
 def station_path(points: list) -> list:

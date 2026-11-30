@@ -13,7 +13,7 @@ xvfb-run -a python -m pytest -q     # 전체 테스트 (GUI 포함, 디스플레
 python -m pyflakes <소스 디렉터리>   # 소스는 경고 0 유지 (tests/ 에는 기존 미사용 import 경고가 일부 있음)
 ```
 
-- 현재 기준 **테스트 1558개 통과** (GUI 146개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
+- 현재 기준 **테스트 1562개 통과** (GUI 147개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
 - 코드 전체에서 길이 단위는 **m**, 각도 내부 단위는 rad.
 - 패키지 폴더에는 `__init__.py` 를 두지 않는다 (네임스페이스 패키지로 통일).
 
@@ -47,6 +47,7 @@ config/                     모델·선형
   master_config.py          StationProjectConfig (station/platform/column/align/openings + validate + 선형 접점, name·linked = 다중 정거장)
   linked_station.py         다중 정거장: LinkedStation(이름, 종류 full|box, 설정) + 검사(이름·제원·정거장끼리 입체 겹침)
   station_link.py           맞붙은 정거장 연결 개구부: LinkOpeningSpec(측벽) + apply_links(상대 측벽·슬래브 자동 개구부 induced_wall/induced_slab, 공유 슬래브 shared_cut/shared_fills)
+  station_transfer.py       환승통로: TransferSpec → 끝 꼭짓점 자동(상대 측벽에 직각) + transfer_passages + 상대 측벽 개구부(induced_wall)
   station_cut.py            관통 절단: 시공 순서(목록 순서, 신규 = 마지막)로 앞 정거장 외곽만큼 뒤 정거장을 자름 — StationCut(foot·bands·z), floor_holes, cut_parts
   widening.py               구조물 확폭 WidenSpec + 층·쪽별 내공면/바깥면 폴리선(연귀) + 사다리꼴 분해(band) + 검증
   alignment*.py             Alignment 인터페이스, BP/EP 직선, HeadingAlignment
@@ -84,7 +85,7 @@ exporter/web_walk.js        웹 뷰어 걷기 충돌 (순수 JS, node 로 시험
 exporter/web_viewer.py      3D 웹 뷰어(three.js HTML 한 파일) + web_viewer_template.html(뷰어 HTML·JS), assets/web/three.min.js(r147, MIT), live_viewer.py(실시간 갱신 로컬 서버)
 assets/image/tile/          텍스처 이미지(metal_panel·granite·ceiling_panel·stair_stone·tactile_*·Polished Concrete New 등, **저장소에 포함** — 출처·라이선스는 README) + README
 assets/image/light/, mep/   조명(light_on/off)·설비 디퓨저(diffuser) 텍스처 (천장 기구 면 한 장)
-gui/                        station_tab / platform_tab / column_tab / room_tab / finish_tab / opening_tab / stair_tab / escalator_tab / elevator_tab / passage_tab / entrance_tab / vent_tab / tactile_tab / print_tab / sign_tab / prop_tab / annex_tab / link_tab (탭 1~18, 제목은 짧게 '1.선형' …, 창 폭 820),
+gui/                        station_tab / platform_tab / column_tab / room_tab / finish_tab / opening_tab / stair_tab / escalator_tab / elevator_tab / passage_tab / entrance_tab / vent_tab / tactile_tab / print_tab / sign_tab / prop_tab / annex_tab / link_tab / transfer_tab (탭 1~19, 제목은 짧게 '1.선형' …, 창 폭 880),
                             column_draft·room_draft·finish_draft·opening_draft·stair_draft·escalator_draft·elevator_draft·ext_ev_draft·passage_draft·entrance_draft·vent_draft·tactile_draft·train_draft·psd_draft·sign_draft·prop_draft·annex_draft·link_draft·print_draft(화면 비의존 입력 초안), tk_adapter(입력 → Config), project_file(프로젝트 저장/불러오기, 화면 비의존), station_set(다중 정거장: 저장된 상태 → entries·설정, 화면 비의존), preview_window(미리보기 창 + 선택 모드), pick_fill(고른 점 → 초안 값, 화면 비의존), pick_buttons(탭의 [선택] 버튼 공통)
 tests/                      test_patch, test_curved, test_sampled, test_landxml, test_openings, test_rooms, test_finishes, test_stairs, test_escalators, test_elevators, test_ext_ev, test_ev_fixtures, test_esc_anim, test_outer_views, test_passages, test_entrances, test_vents, test_project_file, test_output_options, test_preview, test_dae, test_tactile, test_train, test_psd, test_signs, test_passage_branch, test_widening, test_widening_phase2, test_web_viewer, test_web_light, test_web_walk, test_doors, test_fixtures, test_corridor_fixtures, test_props, test_prop_models, test_annexes, test_multi_station, test_skirting, test_stair_finishes, test_railings, test_stair_enclosure, test_smoke_barriers, test_stair_clearance, test_path_edit, test_passage_finish, test_layout_cache, test_path_profile, test_gui
 samples/                    예제 선형(JSON/xyz/LandXML, 실제 Civil 3D 파일 포함)
@@ -203,6 +204,10 @@ samples/                    예제 선형(JSON/xyz/LandXML, 실제 Civil 3D 파�
     - 실·마감·검사: 잘린 층은 `has_pockets` 가 참이고 `clear_traps` 가 floor_holes 를 뺌 → 실은 확폭 포켓 경로(사다리꼴 실, 끊기면 기본 실 여러 개), `clear_contains_rect` 도 구멍을 봄(계단·ESC·오프닝·실 범위 검사). 남은 단순화: 새 벽 면의 실 벽 마감 없음, 새 벽이 z 에 매달림(E 아래 빈 공간 위).
     - 공유 슬래브와의 경계: 위 바닥 하면이 아래 천장 하면 + 0.05 보다 깊으면 예전엔 오류 → 이제 관통 절단으로 넘어감. 오류: 최하층(승강장층) 내공까지 잘림(`check_cut`, 다음 단계). 나란히 겹친 정거장도 절단(예전 '본체가 겹칩니다'), 떨어지면 그대로.
     - 함께: `to_station` 1m 표본(점·방위각)을 선형·범위가 같으면 다시 씀(`_to_station_memo` — 4정거장 샘플 검증 213초 → 1.4초), `extend=True` = 탐색 범위 끝 너머는 끝 접선 연장(선형 시점에 붙은 단부 벽), 정거장 짝은 세계 상자(`world_box`)로 먼저 거름. GUI 미리보기는 편집 중 정거장이 기준이라 시공 순서는 `cfg._rank`(정거장 목록 순번, `station_set.build_config`).
+  - **3단계 환승통로(`config/station_transfer.py`, 사용자 지정: 새 탭 '19.환승' / 끝은 시작과 같은 규칙 / 경사 통로만)**: `cfg.transfers = [TransferSpec]`(PassageSpec + `target` 상대 정거장 이름·`target_floor`, 이름 비우면 TR{k}). 경로 입력은 출구통로와 같고 **끝 꼭짓점은 넣지 않음** — apply_links 끝에서 `resolve_transfers`: 마지막 입력 꼭짓점에서 상대 선형에 내린 수선의 발을 그 쪽 상대 외벽 바깥면(확폭 포함)까지 → 끝 꼭짓점(WORLD, 바닥 = 상대 층 FL `end_z`, 마지막 구간은 상대 벽에 직각·수평 — 마지막 입력 꼭짓점 높이는 비우면 자동, 다르면 오류), `A.transfer_passages` 에 끝 꼭짓점을 더한 PassageSpec 복사본(`transfer` = 상대 이름) → **출구통로와 같은 배치·구조·마감·3D·IFC·평면·경로 종단**(layout_passages 가 cfg.passages + transfer_passages, `PassageLayout.transfer`), 자기 측벽 개구부, 상대 `induced_wall` 에 같은 크기 개구부(종류 PASSAGE). 상대 아래층 외벽이 더 두꺼우면 마지막 구간 바닥 슬래브를 턱 폭만큼 앞에서 끝냄(`end_ledge`, 겹침 검사 `passage_solids` 도), 상대 위층 외벽이 더 바깥·내공 높이 초과·개구부가 상대 내공 길이 밖·꼭짓점이 상대 외벽 안·상대 없음/자기 자신/층 범위 → 오류, 붙은 정거장이 없는데 환승통로가 있으면 오류(`_transfers_ok`). 출구 사인 없음, 출입구 못 붙임, 이름은 출구통로와 함께 중복 검사. 정거장끼리 겹침 검사에서 환승통로 끝은 상대 종단구배 × 통로 반폭만큼 허용(수평 통로가 구배 진 벽 턱에 닿음).
+    - GUI: `TransferTab`(PassageTab 하위 클래스 — `WHAT`·`DRAFTS_KEY`·`HELP`·`_top_extra` 훅, '분기·끝 폐합' 자리에 '상대' 정거장 콤보(`entries['station_names']` = 편집 중이 아닌 정거장)·'층'), `TransferDraft`(PassageDraft + target·target_floor, `EMPTY_LAST_Z`), 프로젝트 파일 `transfer_drafts`, 미리보기 경로 편집 종류 `TRANSFER`(분홍, 끝 꼭짓점 제외). 정거장 줄을 고치면 탭을 다시 그림.
+    - 실무 샘플(김포공항): 공항철도 B1F ↔ 김포도시철도 B1F 환승통로(공항철도 s 170, 꼭짓점 4개 — 꺾임 앞뒤 수평이라 경사는 일직선 구간에) 길이 34.9m, 두 측벽 개구부 4 × 3.
+    - 남은 것(4단계): 상대 쪽 접합부 마감(개구부 안 바닥·벽·천장 연장), 통로 안 계단·ESC(높이차가 큰 환승).
   - 함께 고친 결함: 종단면의 붙은 정거장 조각 절단에서 접선 방향 좌표 부호가 반대라 조각마다 가운데를 기준으로 뒤집혀 3~4m 어긋남(직교 교차 시험은 대칭이라 못 잡음 — 50° 교차 시험 추가). 종단은 부재를 2m 이하 조각(`PROFILE_STEP`)으로 나눠 조각 자리의 기준 접선면으로 자름.
   - 실무 샘플(검단사거리 + 인천2호선 검단사거리역, LandXML 두 개, 약 50° 교차·11.8m 위 — 떨어져 있어 연결은 환승통로·연결 계단 단계): 엔진 4초, 종단면에 교차 정거장 단면, 횡단면에 비스듬한 단면.
   - 다음: 3단계 환승통로(양 끝 측벽 자동 오프닝), 4단계 연결부 마감·교차부 환승 계단·ESC, 붙은 정거장 EV·ESC 애니메이션, 웹 뷰어 '보이는 층'을 정거장별로.

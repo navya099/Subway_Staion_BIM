@@ -74,6 +74,11 @@ class PassageLayout:
         return [p for e in self.elements for p in e.pieces]
 
     @property
+    def transfer(self) -> str:
+        """환승통로면 끝이 닿는 상대 정거장 이름 (일반 출구통로는 '')"""
+        return getattr(self.spec, "transfer", "")
+
+    @property
     def plan_length(self) -> float:
         vs = self.vertices
         return sum(math.hypot(b.x - a.x, b.y - a.y) for a, b in zip(vs, vs[1:]))
@@ -157,8 +162,12 @@ def resolve_vertices(cfg, spec, name: str, what: str = "출구통로", last_z=No
     side = 1 if t0 > 0 else -1
     e0 = cfg.lv(s0) - st.offset + st.floor_level(k)
     out = []
+    end_z = getattr(spec, "end_z", None)
+    n = len(spec.path)
     for i, ((x, y, s, t), v) in enumerate(zip(raw, spec.path), start=1):
-        if v.z is None:
+        if end_z is not None and i >= n - 1 and i > 1 and (v.z is None or i == n):
+            z = end_z                                       # 환승통로: 끝 꼭짓점 = 상대 FL, 마지막 입력 꼭짓점은 비우면 같은 높이
+        elif v.z is None:
             if i == len(spec.path) and i > 1 and last_z is not None:
                 z = last_z
             elif i > 1:
@@ -171,6 +180,9 @@ def resolve_vertices(cfg, spec, name: str, what: str = "출구통로", last_z=No
                 raise ValueError(f"{what} {name}: 첫 꼭짓점 바닥 높이({z:.3f})가 접합부 FL({e0:.3f})과 다릅니다 "
                                  "(비워 두면 FL)")
         out.append(ResolvedVertex(x, y, e0 if i == 1 else z, s, t))
+    if end_z is not None and n > 2 and abs(out[-2].z - out[-1].z) > _Z_TOL:
+        raise ValueError(f"{what} {name}: 마지막 구간(상대 정거장 측벽으로 들어가는 구간)은 수평이어야 합니다 — "
+                         f"마지막 꼭짓점 높이 {out[-2].z:.3f} ≠ 상대 FL {out[-1].z:.3f} (비우면 자동)")
     return out, side, e0
 
 
@@ -240,18 +252,19 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
     """통로 1개의 배치 (spec 의 기본 범위 검사는 passage_check.check_passage_spec 이 먼저 한다).
     parent: 분기면 부모 PassageLayout (먼저 배치되어 있어야 함)"""
     st = cfg.station
+    what = "환승통로" if getattr(spec, "transfer", "") else "출구통로"
     k = parent.floor if parent is not None else spec.floor
     if parent is not None:
         vs, side, e0, bseg, ba = resolve_branch(cfg, spec, name, parent)
     else:
-        vs, side, e0 = resolve_vertices(cfg, spec, name)
+        vs, side, e0 = resolve_vertices(cfg, spec, name, what)
 
     # 구간 방향·길이
     segs = []
     for i, (p, q) in enumerate(zip(vs, vs[1:]), start=1):
         L = math.hypot(q.x - p.x, q.y - p.y)
         if L < 1e-3:
-            raise ValueError(f"출구통로 {name}: 꼭짓점 {i} 와 {i + 1} 의 평면 위치가 같습니다")
+            raise ValueError(f"{what} {name}: 꼭짓점 {i} 와 {i + 1} 의 평면 위치가 같습니다")
         segs.append(((q.x - p.x) / L, (q.y - p.y) / L, L))
 
     # 첫 구간: 본체에서 직각으로 나감 (분기는 접합점을 수선의 발로 잡아 늘 직각)
@@ -260,7 +273,7 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
         nx, ny = -side * math.sin(th), side * math.cos(th)
         ux, uy, _ = segs[0]
         if ux * nx + uy * ny <= 0 or abs(ux * ny - uy * nx) > 1e-3:
-            raise ValueError(f"출구통로 {name}: 첫 구간은 본체 측벽에서 직각으로 나가야 합니다 (꼭짓점 1→2 방향 확인)")
+            raise ValueError(f"{what} {name}: 첫 구간은 본체 측벽에서 직각으로 나가야 합니다 (꼭짓점 1→2 방향 확인)")
 
     # 꺾임각 (꼭짓점 i: 구간 i-1 → i), 꺾임부 수평 검사
     turns = [0.0] * len(vs)
@@ -271,10 +284,10 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
         if abs(d) < _COLLINEAR:
             continue
         if abs(math.degrees(d)) > MAX_TURN_DEG + 1e-9:
-            raise ValueError(f"출구통로 {name}: 꼭짓점 {i + 1} 의 꺾임각({abs(math.degrees(d)):.1f}°)이 "
+            raise ValueError(f"{what} {name}: 꼭짓점 {i + 1} 의 꺾임각({abs(math.degrees(d)):.1f}°)이 "
                              f"{MAX_TURN_DEG:g}° 를 넘습니다")
         if abs(vs[i].z - vs[i - 1].z) > 1e-6 or abs(vs[i + 1].z - vs[i].z) > 1e-6:
-            raise ValueError(f"출구통로 {name}: 꺾이는 꼭짓점 {i + 1} 앞뒤 구간은 수평이어야 합니다 "
+            raise ValueError(f"{what} {name}: 꺾이는 꼭짓점 {i + 1} 앞뒤 구간은 수평이어야 합니다 "
                              "(경사 시작점은 일직선 위 꼭짓점으로 따로 넣으세요)")
         turns[i] = d
         corners.append(i)
@@ -296,9 +309,9 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
     ledge = lower_ledge(st, k, cfg, side, vs[0].s) if parent is None else 0.0     # 아래층 벽 턱 위는 바닥 슬래브를 빼고 벽 상단이 바닥
     if parent is None and upper_wider(cfg, k, side, vs[0].s) and \
             st.floor_level(k) + spec.inner_height + spec.roof_t > st.floor_level(k + 1) + 1e-6:
-        raise ValueError(f"출구통로 {name}: 위층({st.level_name(k + 1)}) 외벽(구조물 확폭)이 더 바깥이라 통로 천장 슬래브와 겹칩니다")
+        raise ValueError(f"{what} {name}: 위층({st.level_name(k + 1)}) 외벽(구조물 확폭)이 더 바깥이라 통로 천장 슬래브와 겹칩니다")
     if ledge > 0 and segs[0][2] <= ledge + b * abs(math.tan(turns[1] / 2.0)) + 1e-6:
-        raise ValueError(f"출구통로 {name}: 첫 구간({segs[0][2]:.3f}m)이 아래층 외벽 턱({ledge:g}m)에 비해 너무 짧습니다")
+        raise ValueError(f"{what} {name}: 첫 구간({segs[0][2]:.3f}m)이 아래층 외벽 턱({ledge:g}m)에 비해 너무 짧습니다")
     elements: dict = {}
     seg_frames = []
     run = 1
@@ -308,14 +321,17 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
         tp = math.tan(turns[i] / 2.0)                    # 시작 꼭짓점(i)의 연귀
         tn = math.tan(turns[i + 1] / 2.0)                # 끝 꼭짓점(i+1)의 연귀
         if L <= b * abs(tp + tn) + 1e-6:
-            raise ValueError(f"출구통로 {name}: 꼭짓점 {i + 1}→{i + 2} 구간({L:.3f}m)이 꺾임부 연귀 접합에 비해 너무 짧습니다")
+            raise ValueError(f"{what} {name}: 꼭짓점 {i + 1}→{i + 2} 구간({L:.3f}m)이 꺾임부 연귀 접합에 비해 너무 짧습니다")
         p, q = vs[i], vs[i + 1]
         slope = (q.z - p.z) / L
         seg_frames.append(PassageSegment(i, run, p.x, p.y, p.z, ux, uy, L, slope, tp, tn))
         for kind, code, sect in sections:
             lo = ledge if (i == 0 and kind == PassagePartKind.FLOOR and sect[0][1] < 0.0) else 0.0   # 바닥 슬래브만 (헌치는 FL 위)
-            piece = BoxPiece(ox=p.x, oy=p.y, ux=ux, uy=uy, a0=lo, a1=L, sect=sect, z0=p.z + slope * lo, slope=slope,
-                             ks=tp if lo == 0.0 else 0.0, ke=-tn, local={"seg": i, "run": run})
+            hi = L
+            if i == len(segs) - 1 and kind == PassagePartKind.FLOOR and sect[0][1] < 0.0 and getattr(spec, "end_ledge", 0.0) > 0:
+                hi = L - spec.end_ledge                  # 환승통로 끝: 상대 아래층 벽 턱 위는 바닥 슬래브를 빼고 벽 상단이 바닥
+            piece = BoxPiece(ox=p.x, oy=p.y, ux=ux, uy=uy, a0=lo, a1=hi, sect=sect, z0=p.z + slope * lo, slope=slope,
+                             ks=tp if lo == 0.0 else 0.0, ke=-tn if hi == L else 0.0, local={"seg": i, "run": run})
             key = f"S{run}_{code}"
             elements.setdefault(key, PassageElementLayout(key, run, kind, [])).pieces.append(piece)
 
@@ -326,7 +342,7 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
         slope = (q.z - p.z) / L
         tp = math.tan(turns[last] / 2.0)
         if L - wt <= b * abs(tp) + 1e-6:
-            raise ValueError(f"출구통로 {name}: 마지막 구간({L:.3f}m)이 끝 벽({wt:g}m)에 비해 너무 짧습니다")
+            raise ValueError(f"{what} {name}: 마지막 구간({L:.3f}m)이 끝 벽({wt:g}m)에 비해 너무 짧습니다")
         run = max(e.run for e in elements.values())
         for e in elements.values():
             for pc in e.pieces:

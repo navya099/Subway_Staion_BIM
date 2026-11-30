@@ -29,11 +29,25 @@ class PassageTab:
     - 본체 측벽에는 통로 내공 크기의 오프닝이 자동으로 뚫림
     """
 
+    WHAT = "출구통로"                    # 하위 클래스(환승통로 탭)가 바꾸는 문구·초안
+    DRAFTS_KEY = "passage_drafts"
+    TITLE_COLOR = "#6A1B9A"
+    HELP = ("• 경로 = 통로 중심선 꼭짓점 (선형 상대 STA·t·높이 또는 절대 X·Y·EL)\n"
+            "• 첫 꼭짓점은 측벽 바깥면 위(t 를 비우면 자동), 첫 구간은 본체에 직각. 첫 높이는 비우면 FL\n"
+            "• 꼭짓점 높이가 같으면 수평, 다르면 경사 (일직선 꼭짓점 = 경사 시작점)\n"
+            "• 꺾이는 꼭짓점 앞뒤 구간은 수평, 꺾임은 임의 각도(연귀)\n"
+            "• 분기: '분기' 에서 부모 통로를 고르면 첫 꼭짓점은 부모 측벽에 자동(두 번째 꼭짓점에서 직각), "
+            "층·바닥 높이는 부모를 따름\n"
+            "• 끝 폐합: 경로 끝을 벽으로 막음 (출입구를 붙일 통로는 끔)")
+
+    def _new_drafts(self):
+        return PassageDrafts()
+
     def __init__(self, parent, entries_dict):
         self.parent = parent
         self.entries = entries_dict
-        self.drafts = PassageDrafts()
-        self.entries['passage_drafts'] = self.drafts
+        self.drafts = self._new_drafts()
+        self.entries[self.DRAFTS_KEY] = self.drafts
         self.floor_count = 0
         self._vars = {}            # 테스트/갱신용: (번호, 필드) → StringVar,  (번호, 'v', 꼭짓점, 'x'|'y'|'z') → StringVar
         self._info_vars = []       # (StringVar, PassageDraft) 미리보기
@@ -41,20 +55,14 @@ class PassageTab:
 
     # ------------------------------------------------------------------ 구성
     def build(self):
-        tk.Label(self.parent, text="[ 출구통로 ]", font=("Malgun Gothic", 10, "bold"),
-                 fg="#6A1B9A").pack(anchor="w", padx=15, pady=(12, 2))
+        tk.Label(self.parent, text=f"[ {self.WHAT} ]", font=("Malgun Gothic", 10, "bold"),
+                 fg=self.TITLE_COLOR).pack(anchor="w", padx=15, pady=(12, 2))
         tk.Label(self.parent, justify="left", fg="#555555", font=("Malgun Gothic", 8), wraplength=430,
-                 text="• 경로 = 통로 중심선 꼭짓점 (선형 상대 STA·t·높이 또는 절대 X·Y·EL)\n"
-                      "• 첫 꼭짓점은 측벽 바깥면 위(t 를 비우면 자동), 첫 구간은 본체에 직각. 첫 높이는 비우면 FL\n"
-                      "• 꼭짓점 높이가 같으면 수평, 다르면 경사 (일직선 꼭짓점 = 경사 시작점)\n"
-                      "• 꺾이는 꼭짓점 앞뒤 구간은 수평, 꺾임은 임의 각도(연귀)\n"
-                      "• 분기: '분기' 에서 부모 통로를 고르면 첫 꼭짓점은 부모 측벽에 자동(두 번째 꼭짓점에서 직각), "
-                      "층·바닥 높이는 부모를 따름\n"
-                      "• 끝 폐합: 경로 끝을 벽으로 막음 (출입구를 붙일 통로는 끔)").pack(anchor="w", padx=15)
+                 text=self.HELP).pack(anchor="w", padx=15)
 
         bar = tk.Frame(self.parent)
         bar.pack(fill="x", padx=15, pady=(6, 2))
-        tk.Button(bar, text="+ 출구통로 추가", font=FONT, command=self.add_passage).pack(side="left")
+        tk.Button(bar, text=f"+ {self.WHAT} 추가", font=FONT, command=self.add_passage).pack(side="left")
         self.count_var = tk.StringVar(value="")
         tk.Label(bar, textvariable=self.count_var, font=FONT, fg="#1565C0").pack(side="left", padx=10)
 
@@ -168,10 +176,10 @@ class PassageTab:
         self._info_vars.clear()
         self._combos.clear()
         if not self.drafts.items:
-            tk.Label(self.body, text="출구통로 없음", fg="#888888", font=FONT).pack(anchor="w", padx=8, pady=6)
+            tk.Label(self.body, text=f"{self.WHAT} 없음", fg="#888888", font=FONT).pack(anchor="w", padx=8, pady=6)
         for i, it in enumerate(self.drafts.items):
             self._build_passage(i, it)
-        self.count_var.set(f"출구통로 {len(self.drafts.items)}개" if self.drafts.items else "")
+        self.count_var.set(f"{self.WHAT} {len(self.drafts.items)}개" if self.drafts.items else "")
         self.refresh_info()
         self.body.update_idletasks()
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))
@@ -185,7 +193,7 @@ class PassageTab:
         return c
 
     def _build_passage(self, i, it: PassageDraft):
-        box = tk.LabelFrame(self.body, text=f" 출구통로 {i + 1} ", font=FONT_B, fg="#4A148C", padx=6, pady=4)
+        box = tk.LabelFrame(self.body, text=f" {self.WHAT} {i + 1} ", font=FONT_B, fg="#4A148C", padx=6, pady=4)
         box.pack(fill="x", padx=(5, 8), pady=5)
 
         top = tk.Frame(box)
@@ -196,18 +204,7 @@ class PassageTab:
         floors = self.floor_choices()
         self._combo(top, i, "floor", floors, floors[min(it.floor, len(floors)) - 1],
                     lambda c, k=i: self.set_floor(k, c.current() + 1), width=6).pack(side="left", padx=(2, 0))
-        tk.Label(top, text="분기", font=FONT).pack(side="left", padx=(8, 0))
-        names = [BODY] + [n for n in self.passage_names() if n != self.passage_names()[i]]
-        self._combo(top, i, "parent", names, it.parent if it.parent in names else BODY,
-                    lambda c, k=i: self.set_parent(k, c.get()), width=8).pack(side="left", padx=(2, 0))
-        var = tk.BooleanVar(value=bool(it.close_end))
-        self._vars[(i, "close_end")] = var
-
-        def on_close(*_, obj=it, v=var):
-            obj.close_end = v.get()
-            self.refresh_info()
-        var.trace_add("write", on_close)
-        tk.Checkbutton(top, text="끝 폐합", variable=var, font=FONT).pack(side="left", padx=(8, 0))
+        self._top_extra(top, i, it)
         tk.Label(top, text="마감", font=FONT).pack(side="left", padx=(8, 0))
         fd = self.entries.get("finish_drafts")
         fnames = ["(통로)"] + (fd.names() if fd is not None else [])
@@ -244,11 +241,26 @@ class PassageTab:
         brow = tk.Frame(box)
         brow.pack(fill="x", pady=(2, 0))
         tk.Button(brow, text="+ 꼭짓점", font=FONT, command=lambda k=i: self.add_vertex(k)).pack(side="left")
-        PB.button(brow, "경로 선택 (미리보기에서 클릭)", lambda k=i: PB.pick_path(self, k, "출구통로")).pack(side="left", padx=(6, 0))
+        PB.button(brow, "경로 선택 (미리보기에서 클릭)", lambda k=i: PB.pick_path(self, k, self.WHAT)).pack(side="left", padx=(6, 0))
 
         info = tk.StringVar(value="")
         self._info_vars.append((info, it))
         tk.Label(box, textvariable=info, font=FONT, fg="#1565C0", anchor="w", justify="left").pack(fill="x", pady=(2, 0))
+
+    def _top_extra(self, top, i, it):
+        """첫 줄 가운데: 분기(부모 통로) + 끝 폐합 — 환승통로 탭은 상대 정거장·층"""
+        tk.Label(top, text="분기", font=FONT).pack(side="left", padx=(8, 0))
+        names = [BODY] + [n for n in self.passage_names() if n != self.passage_names()[i]]
+        self._combo(top, i, "parent", names, it.parent if it.parent in names else BODY,
+                    lambda c, k=i: self.set_parent(k, c.get()), width=8).pack(side="left", padx=(2, 0))
+        var = tk.BooleanVar(value=bool(it.close_end))
+        self._vars[(i, "close_end")] = var
+
+        def on_close(*_, obj=it, v=var):
+            obj.close_end = v.get()
+            self.refresh_info()
+        var.trace_add("write", on_close)
+        tk.Checkbutton(top, text="끝 폐합", variable=var, font=FONT).pack(side="left", padx=(8, 0))
 
     def _entry(self, parent, obj, attr, key, width):
         var = tk.StringVar(value=getattr(obj, attr))

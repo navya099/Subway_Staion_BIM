@@ -145,7 +145,7 @@ def layout_passage_finishes(cfg) -> tuple:
         if ft.ceiling and not fits[n]:
             sp = by_name[n].spec
             need = ceiling_fit(sp, ft)[1]
-            warns.append(f"출구통로 {n}: 천장(마감면 + {ft.ceiling_h:g}m, 천장판·천장틀 포함)이 내공(높이 {sp.inner_height:g}m, "
+            warns.append(f"{'환승통로' if by_name[n].transfer else '출구통로'} {n}: 천장(마감면 + {ft.ceiling_h:g}m, 천장판·천장틀 포함)이 내공(높이 {sp.inner_height:g}m, "
                          f"상부 헌치 아래)에 들어가지 않습니다 — 통로 내공 높이를 {need:.2f}m 이상으로 늘리세요 (지금은 천장 없이 만듦)")
     out = []
     for lay in lays:

@@ -13,9 +13,9 @@ from dataclasses import dataclass, field
 from gui.passage_draft import MODE_WORLD
 from gui.pick_fill import num
 
-PASSAGE, VENT, TACTILE = "passage", "vent", "tactile"
-KIND_LABEL = {PASSAGE: "출구통로", VENT: "환기구", TACTILE: "점자 유도 경로"}
-_DRAFTS = {PASSAGE: "passage_drafts", VENT: "vent_drafts", TACTILE: "tactile_drafts"}
+PASSAGE, VENT, TACTILE, TRANSFER = "passage", "vent", "tactile", "transfer"
+KIND_LABEL = {PASSAGE: "출구통로", VENT: "환기구", TACTILE: "점자 유도 경로", TRANSFER: "환승통로"}
+_DRAFTS = {PASSAGE: "passage_drafts", VENT: "vent_drafts", TACTILE: "tactile_drafts", TRANSFER: "transfer_drafts"}
 _SAME = 1e-3                     # 평면 위치가 같은 꼭짓점 (수직 구간)
 
 FREE, ALONG_S, FIXED = "free", "along_s", "fixed"   # 꼭짓점 움직임: 자유 / 벽을 따라 s 방향만 / 고정
@@ -67,12 +67,16 @@ def _drafts(entries, kind):
 def collect_paths(cfg, entries) -> list:
     """모델 cfg(이 초안으로 만든 것)의 경로 객체 → EditPath 목록 (초안 수와 배치 결과 수가 다르면 그 종류는 건너뜀)"""
     out = []
-    for kind, lays in ((PASSAGE, _safe(cfg.passage_layouts)), (VENT, _safe(cfg.vent_layouts))):
+    pl = _safe(cfg.passage_layouts)
+    groups = ((PASSAGE, [x for x in pl if not x.transfer]), (TRANSFER, [x for x in pl if x.transfer]), (VENT, _safe(cfg.vent_layouts)))
+    for kind, lays in groups:
         drafts = _drafts(entries, kind)
         if len(drafts) != len(lays):
             continue
         for i, (lay, d) in enumerate(zip(lays, drafts)):
             pts = [(v.s, v.t) for v in lay.vertices]
+            if kind == TRANSFER:
+                pts = pts[:-1]                              # 끝 꼭짓점(상대 측벽)은 자동 — 입력 꼭짓점만
             if len(pts) != len(d.vertices):
                 continue
             moves = [FREE] * len(pts)

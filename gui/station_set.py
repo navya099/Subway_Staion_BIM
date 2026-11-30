@@ -113,5 +113,9 @@ def build_config(slots: list, root: int, cur: int, live_entries):
             c = config_of(entries_of(i), sl.name, validate=False)
         except ValueError as e:
             raise ValueError(f"정거장 {sl.name}: {e}") from None
+        c._rank = i                                  # 시공 순서 (관통 절단: 목록 순서, 신규 = 마지막 — config.station_cut)
         linked.append(LinkedStation(sl.name, sl.kind, c))
-    return TkAdapter.collect_entries(entries_of(root), name=slots[root].name, linked=linked)
+    cfg = TkAdapter.collect_entries(entries_of(root), name=slots[root].name, linked=linked, validate=False)
+    cfg._rank = root if root else len(slots)
+    cfg.validate()
+    return cfg

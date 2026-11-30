@@ -74,6 +74,7 @@ class StationProjectConfig:
     induced_slab: list = dataclasses.field(default_factory=list)  # 다른 정거장 슬래브 오프닝이 이 정거장 슬래브에 내는 다각형 개구부 [(이름, 슬래브 번호, [(s, t)])]
     shared_cut: list = dataclasses.field(default_factory=list)    # 공유 슬래브: 이 정거장 바닥 슬래브에서 빼는 영역 [(이름, 슬래브 번호, 사다리꼴 목록)]
     shared_fills: list = dataclasses.field(default_factory=list)  # 공유 슬래브 채움 (기준 설정만: upper·lower 설정 + U 좌표 사다리꼴)
+    cuts: list = dataclasses.field(default_factory=list)          # 관통 절단: 앞(먼저 시공) 정거장이 이 정거장을 자르는 자리 [StationCut] (config.station_cut)
 
     def __post_init__(self):
         # 층별 기둥 설정이 비어 있으면 전 층 기본 1열 배치로 채움
@@ -266,9 +267,10 @@ class StationProjectConfig:
         """정거장 시점(s=0)의 WCS 평면 좌표"""
         return self.to_world(0.0, 0.0)
 
-    def to_station(self, x: float, y: float, margin: float = 300.0) -> tuple[float, float]:
+    def to_station(self, x: float, y: float, margin: float = 300.0, extend: bool = False) -> tuple[float, float]:
         """WCS 평면 좌표 → 정거장 로컬 (s, t) (to_world 의 역변환: 점에서 선형에 내린 수선의 발).
-        탐색 범위는 정거장 구간 ± margin (선형 범위 안). 수선의 발이 없으면 ValueError"""
+        탐색 범위는 정거장 구간 ± margin (선형 범위 안). 수선의 발이 없으면 ValueError
+        (extend = True 면 탐색 범위 끝 너머는 끝 접선으로 연장 — 선형 시점에 붙은 단부 벽 등)"""
         a, base = self.align, self.station.start_station
         lo = max(a.start_station, base - margin)
         hi = min(a.end_station, base + self.station.length + margin)
@@ -278,17 +280,24 @@ class StationProjectConfig:
             th = a.azimuth_at(sta)
             return (x - px) * math.cos(th) + (y - py) * math.sin(th)
 
-        n = max(2, int((hi - lo) / 1.0) + 1)
-        stas = [lo + (hi - lo) * i / (n - 1) for i in range(n)]
+        key = (id(a), lo, hi)
+        memo = self.__dict__.get("_to_station_memo")
+        if memo is None or memo[0] != key or memo[1] is not a:      # 1m 표본 (점, 방위각) — 선형·범위가 같으면 다시 씀 (부르는 횟수가 많음)
+            n = max(2, int((hi - lo) / 1.0) + 1)
+            stas = [lo + (hi - lo) * i / (n - 1) for i in range(n)]
+            rows = [(*a.point_at(s), a.azimuth_at(s)) for s in stas]
+            memo = (key, a, stas, rows)
+            self.__dict__["_to_station_memo"] = memo
+        stas, rows = memo[2], memo[3]
+        fs = [(x - px) * math.cos(th) + (y - py) * math.sin(th) for px, py, th in rows]
         best = None
-        for sta in stas:                                 # 표본점(양 끝 포함)이 바로 수선의 발인 경우
-            if abs(f(sta)) < 1e-9:
-                px, py = a.point_at(sta)
+        for sta, fv, (px, py, _) in zip(stas, fs, rows):  # 표본점(양 끝 포함)이 바로 수선의 발인 경우
+            if abs(fv) < 1e-9:
                 d = math.hypot(x - px, y - py)
                 if best is None or d < best[1]:
                     best = (sta, d)
-        for s0, s1 in zip(stas, stas[1:]):
-            f0, f1 = f(s0), f(s1)
+        for i in range(len(stas) - 1):
+            s0, s1, f0, f1 = stas[i], stas[i + 1], fs[i], fs[i + 1]
             if f0 == 0.0 or f0 * f1 < 0:
                 for _ in range(80):                      # 이분법
                     sm = 0.5 * (s0 + s1)
@@ -302,6 +311,11 @@ class StationProjectConfig:
                 d = math.hypot(x - px, y - py)
                 if best is None or d < best[1]:
                     best = (sta, d)
+        if best is None and extend:
+            for k, sgn in ((0, -1), (-1, 1)):
+                if fs[k] * sgn > 0:
+                    px, py, th = rows[k]
+                    return stas[k] + fs[k] - base, -(x - px) * math.sin(th) + (y - py) * math.cos(th)
         if best is None:
             raise ValueError(f"좌표 ({x:.3f}, {y:.3f}) 에서 선형에 내린 수선의 발이 정거장 주변(±{margin:g}m)에 없습니다")
         sta = best[0]

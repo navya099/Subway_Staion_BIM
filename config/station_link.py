@@ -132,13 +132,18 @@ def _slab_targets(A, B, sp, name):
 def _roof_traps(D, U) -> list:
     """D 천장 슬래브 외곽 평면 → U 좌표 사다리꼴 (측점 표본 사이 볼록 사각형마다)"""
     from helper import trap_region as TR
+    from config.station_cut import boxes_meet, world_box
     st = D.station
     w = st.wall_t_at(st.floors)
     T = st.width / 2.0 + w
+    ub = world_box(U, 1.0)
     out = []
     for a, b in zip(*(lambda ss: (ss, ss[1:]))(D.sample_s(-w, st.length + w))):
+        ws = [D.to_world(s, t) for s, t in ((a, -T), (b, -T), (b, T), (a, T))]
+        if not boxes_meet(ub, (min(p[0] for p in ws), min(p[1] for p in ws), max(p[0] for p in ws), max(p[1] for p in ws))):
+            continue
         try:
-            quad = [U.to_station(*D.to_world(s, t)) for s, t in ((a, -T), (b, -T), (b, T), (a, T))]
+            quad = [U.to_station(*D.to_world(s, t), extend=True) for s, t in ((a, -T), (b, -T), (b, T), (a, T))]
         except ValueError:
             continue
         out += TR.polygon(quad)
@@ -156,6 +161,9 @@ def _shared(root, U, D, label):
     """U 바닥 슬래브가 D 천장 슬래브 안으로 파고들면 공유 슬래브 (U.shared_cut + root.shared_fills)"""
     from helper import trap_region as TR
     from openings.opening_spec import resolve_names
+    from config.station_cut import boxes_meet, world_box
+    if not boxes_meet(world_box(U, 1.0), world_box(D, 1.0)):
+        return
     ust = U.station
     w = ust.wall_t_at(1)
     T = ust.width / 2.0 + w
@@ -165,15 +173,17 @@ def _shared(root, U, D, label):
     over, clear = [], []
     for p in region:
         for s, t in ((p[0], p[2]), (p[0], p[3]), (p[1], p[4]), (p[1], p[5])):
-            top, bot = _roof_z(D, *U.to_world(s, t))
+            try:
+                top, bot = _roof_z(D, *U.to_world(s, t))
+            except ValueError:                              # D 선형 범위 밖 (멀리 나란한 정거장)
+                continue
             ub = _base(U, s) - ust.floor_t
             over.append(top - ub)
             clear.append(ub - bot)
-    if max(over) <= TOL or min(over) >= D.station.roof_t + ust.floor_t:
-        return                                              # 맞닿음·떨어짐, 또는 U 가 D 천장 위가 아님 (아래로 지남 — 겹침 검사가 맡음)
+    if not over or max(over) <= TOL or min(over) >= D.station.roof_t + ust.floor_t:
+        return                                              # 맞닿음·떨어짐, 또는 U 가 D 천장 위가 아님 (아래로 지남)
     if min(clear) < 0.05:
-        raise ValueError(f"정거장 {label(U)} 바닥 슬래브가 정거장 {label(D)} 천장 슬래브 아래로 내려갑니다 "
-                         f"(겹침 최대 {max(over):.3f}m ≥ 천장 두께 {D.station.roof_t:.3f}m − 0.05) — 깊이(offset)를 확인하세요")
+        return                                              # U 바닥이 D 천장 슬래브 아래(− 0.05)로 내려감 → 관통 절단 (config.station_cut)
     holes = []
     for nm, sp in zip(resolve_names(U.openings), U.openings) if U.openings else []:
         if 0 in sp.slabs:
@@ -194,8 +204,8 @@ def apply_links(root):
     from openings.opening_spec import resolve_names
     stations = [root] + [ls.cfg for ls in root.linked]
     for c in stations:
-        c.induced_wall, c.induced_slab, c.shared_cut = [], [], []
-    root.shared_fills, root._shared = [], set()
+        c.induced_wall, c.induced_slab, c.shared_cut, c.cuts = [], [], [], []
+    root.shared_fills, root._shared, root._cut = [], set(), set()
     labels = {id(root): root.name or "신규 정거장"}
     labels.update({id(ls.cfg): ls.name for ls in root.linked})
     label = lambda c: labels[id(c)]
@@ -203,6 +213,8 @@ def apply_links(root):
         for D in stations:
             if U is not D:
                 _shared(root, U, D, label)
+    from config.station_cut import apply_cuts
+    apply_cuts(root, label)                                 # 관통 절단 (앞 정거장 외곽만큼 뒤 정거장을 자름)
     for A in stations:
         check_link_openings(A)
         for op in own_wall_openings(A):

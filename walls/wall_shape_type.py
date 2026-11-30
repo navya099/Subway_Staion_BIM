@@ -17,3 +17,4 @@ class WallRole(Enum):
     END = 1     # 종점 마감벽
     LEFT = 2    # 좌측 외벽
     RIGHT = 3   # 우측 외벽
+    CUT = 4     # 관통 절단면 벽 (다른 정거장 외벽을 따라 신설 — config.station_cut)

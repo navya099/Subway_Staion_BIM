@@ -83,6 +83,8 @@ class SlabEngine:
             shared = [p for _, no, traps in self.cfg.shared_cut if no == slab_no for p in traps]
             if polys or shared:                                    # 다른 정거장 슬래브 오프닝이 닿는 자리 (기운 사각형), 공유 슬래브 영역
                 self._cut_polys(slab, polys, (s0, s1, t0, t1), z_lo, thick, extra=shared)
+            if self.cfg.cuts:
+                self._cut_by_stations(slab, kind, floor_n, (s0, s1, t0, t1), z_lo, thick)
             package.add_slab(slab)
         # 최하층(바닥) → 최상층(천장) 순서 유지
         self.slab_packages = sorted(by_level.values(), key=lambda k: -self._level_no(k.level))
@@ -172,6 +174,36 @@ class SlabEngine:
                 name=f"OPEN_{n}_{slab.name}", family_name="슬래브 오프닝", type_name=OpeningKind.STATION_LINK.label,
                 level=slab.level, pos_x=pos_x, pos_y=pos_y, pos_z=pos_z, kind=OpeningKind.STATION_LINK, slab_name=slab.name,
                 shape=shape, s_range=(min(ss), max(ss)), t_range=(min(ts), max(ts)), poly=list(poly)))
+
+    def _cut_by_stations(self, slab: SlabData, kind, floor_n: int, region: tuple, z_lo: float, thick: float):
+        """관통 절단 (config.station_cut): 바닥·천장 = 앞 정거장 외곽, 중간(아래층 위) = 외곽 + 아래층 새 벽 자리를 뺌.
+        자르는 높이를 지나는 슬래브는 그 아래 부분을 남김"""
+        from config.station_cut import cut_parts
+        from helper import trap_region as TR
+        below = floor_n - 1 if kind == SlabKind.MID else floor_n           # 중간 슬래브는 아래층 벽이 지나감
+        mid = kind == SlabKind.MID
+
+        def holes_of(c):                                                  # 자르는 높이 아래 슬래브는 cut_parts 가 그대로 둠
+            return c.foot + (c.bands.get(below, []) if mid else [])
+        new, hit = [], False
+        for m in slab.pieces or [None]:
+            if m is None:
+                base = TR.rect(*region)
+            else:
+                ms0, ms1 = PM.s_range(m)
+                tr = getattr(m, "trap", None)
+                base = (ms0, ms1, *tr) if tr else TR.rect(ms0, ms1, *PM.t_range(m))
+            parts = cut_parts(self.cfg, base, z_lo, z_lo + thick, holes_of)
+            if parts is None:
+                new.append(m if m is not None else self._trap_piece("", *base, z_lo, thick))
+                continue
+            hit = True
+            new += [self._trap_piece("", *t, a, b - a) for t, a, b in parts if b - a > 1e-6 and t[1] - t[0] > 1e-6]
+        if hit:
+            for k, m in enumerate(new, start=1):
+                m.name = f"{slab.name}_P{k}"
+            slab.pieces = new
+            slab.cut_traps = True
 
     @staticmethod
     def _rect_hits_column(rect, col, tol: float = 1e-6) -> bool:

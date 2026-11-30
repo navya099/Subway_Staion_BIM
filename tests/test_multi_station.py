@@ -51,7 +51,7 @@ def parallel(kind="full", gap=0.0):
 # ====================================================================== 검사
 def test_touching_ok_overlap_and_names_error():
     parallel(gap=0.0).validate()
-    with pytest.raises(ValueError, match="본체가 겹칩니다"):
+    with pytest.raises(ValueError, match="승강장층"):        # 겹침 → 앞(기존) 정거장이 신규를 자름: 승강장층 절단은 아직 오류
         parallel(gap=-0.05).validate()
     cfg = parallel()
     cfg.linked[0].name = ""
@@ -70,7 +70,7 @@ def test_touching_ok_overlap_and_names_error():
     with pytest.raises(ValueError, match="정거장 기존"):
         cfg.validate()
     crossing(depth=14.0).validate()                          # 깊이가 떨어져 교차 — 겹침 없음
-    with pytest.raises(ValueError, match="겹칩니다"):
+    with pytest.raises(ValueError, match="승강장층"):        # 같은 깊이로 관통 → 기존이 신규를 자름 (승강장층 절단은 아직 오류)
         crossing(depth=0.0).validate()
 
 
@@ -493,6 +493,156 @@ def test_shared_slab_limits():
     cfg = _sunk(-0.5)                                         # 떨어짐
     cfg.validate()
     assert cfg.shared_fills == []
-    with pytest.raises(ValueError, match="천장 슬래브 아래로 내려갑니다"):
-        _sunk(0.98).validate()                                # 천장 두께 1.0 − 0.05 넘음
+    cfg = _sunk(0.98)                                         # 천장 두께 1.0 − 0.05 넘음 → 공유 아님, 기존이 신규를 자름
+    cfg.validate()
+    assert cfg.shared_fills == [] and [c.name for c in cfg.cuts] == ["기존"]
     _sunk(0.3, angle=50.0).validate()
+
+
+# ====================================================================== 관통 절단 (김포공항: 기존 정거장이 신규 정거장을 관통)
+def _through(dz=6.5, angle=90.0, n=1, floors=(6.0, 6.0)):
+    """기준 정거장 s = 100 을 angle 로 지나는 기존 정거장 (바닥 슬래브 하면 = 기준 FL + dz, 평탄)"""
+    a0 = AlignmentConfig()
+    main = StationProjectConfig(station=StationParameters(floor_heights=list(floors)),
+                                align=AlignmentConfig(bp_x=a0.bp_x, bp_y=a0.bp_y, bp_z=100.0, ep_x=a0.ep_x, ep_y=a0.ep_y, ep_z=100.0))
+    out = []
+    for k in range(n):
+        mx, my = main.to_world(100.0 + 40.0 * k, 0.0)
+        th = main.theta_at(100.0) + math.radians(angle)
+        sp = StationParameters(start_station=100.0, length=200.0, width=12.0, floor_heights=[6.0])
+        z = 100.0 + dz + sp.floor_t
+        al = AlignmentConfig(bp_x=mx - math.cos(th) * 200, bp_y=my - math.sin(th) * 200, bp_z=z,
+                             ep_x=mx + math.cos(th) * 200, ep_y=my + math.sin(th) * 200, ep_z=z)
+        out.append(LinkedStation(f"기존{k + 1}", "box", StationProjectConfig(station=sp, align=al)))
+    main.linked = out
+    return main
+
+
+def _vol(cfg, members):
+    return sum(PM.mesh_volume(PM.mesh_faces(cfg, m)) for m in members)
+
+
+def test_cut_station_walls_slabs_columns():
+    from helper import trap_region as TR
+    cfg = _through(6.5)
+    cfg.validate()                                            # 겹쳐도 오류 아님 (앞 정거장이 신규 정거장을 자름)
+    (c,) = cfg.cuts
+    assert c.name == "기존1" and c.z == pytest.approx(6.5) and cfg.linked[0].cfg.cuts == []
+    assert TR.area(c.foot) == pytest.approx(14.0 * 20.0, rel=1e-9)            # 기존 외곽 폭 14 × 신규 외곽 폭 20
+    assert sorted(c.bands) == [2] and TR.area(c.bands[2]) == pytest.approx(2 * 1.0 * 20.0, rel=1e-9)   # 1층 벽 윗면 6 ≤ 6.5
+    ref = StationCADEngine(_through(30.0))                    # 높이가 떨어진 같은 배치 (안 자름)
+    eng = StationCADEngine(cfg)
+    walls = {w.name: w for pk in eng.walls.wall_packages for w in pk.walls}
+    rwalls = {w.name: w for pk in ref.walls.wall_packages for w in pk.walls}
+    h = 11.0 - 6.5
+    for nm in ("WALL_B1F_L", "WALL_B1F_R"):
+        assert rwalls[nm].pieces == []
+        assert _vol(cfg, rwalls[nm].members) - _vol(cfg, walls[nm].members) == pytest.approx(16.0 * 1.0 * h, rel=1e-9)
+    cw = walls["WALL_B1F_CUT_기존1"]
+    assert _vol(cfg, cw.members) == pytest.approx(2 * 1.0 * 20.0 * h, rel=1e-9)
+    assert "WALL_B2F_CUT_기존1" not in walls
+    for nm in ("WALL_B2F_L", "WALL_B2F_R"):
+        assert _vol(cfg, walls[nm].members) == pytest.approx(_vol(cfg, rwalls[nm].members), rel=1e-12)
+    slabs = {s.name: s for pk in eng.slabs.slab_packages for s in pk.slabs}
+    rslabs = {s.name: s for pk in ref.slabs.slab_packages for s in pk.slabs}
+    roof = slabs["SLAB_B1F_ROOF"]
+    assert roof.cut_traps and not roof.openings
+    assert _vol(cfg, rslabs["SLAB_B1F_ROOF"].members) - _vol(cfg, roof.members) == pytest.approx(280.0 * 1.0, rel=1e-9)
+    for nm in ("SLAB_B1F_MID", "SLAB_B2F_FLOOR"):             # 자르는 높이 아래
+        assert slabs[nm].pieces == []
+    cols = {pk.level: [k.name for k in pk.columns] for pk in eng.columns.column_packages}
+    rcols = {pk.level: [k.name for k in pk.columns] for pk in ref.columns.column_packages}
+    gone = set(rcols["B1F"]) - set(cols["B1F"])
+    assert gone and cols["B2F"] == rcols["B2F"]
+    for col in (k for pk in ref.columns.column_packages for k in pk.columns if k.name in gone):
+        assert 92.0 - 0.5 < col.pos_x < 108.0 + 0.5              # 외곽 + 새 벽 자리 (s 92 ~ 108)
+    # 2D: 횡단면은 절단 자리에서 1층(위) 벽이 자르는 높이 아래만, 새 벽은 평면에 사다리꼴 조각
+    sec = [it for it in eng.walls.section_items(100.0) if it.name.startswith("WALL_B1F_L")]
+    assert sec and max(max(it.vt0, it.vt1) for it in sec) == pytest.approx(100.0 + 6.5)
+    plan = [it for it in eng.walls.plan_items(9.0) if it.name.startswith("WALL_B1F_CUT")]
+    assert len(plan) >= 2
+
+
+def test_cut_station_skew_and_slab_straddle():
+    cfg = _through(10.5, angle=55.0)                          # 비스듬히, 자르는 높이가 천장 슬래브(11 ~ 12) 아래 0.5
+    cfg.validate()
+    (c,) = cfg.cuts
+    eng = StationCADEngine(cfg)
+    roof = next(s for pk in eng.slabs.slab_packages for s in pk.slabs if s.name == "SLAB_B1F_ROOF")
+    assert roof.cut_traps and any(m.shape.thickness == pytest.approx(1.0) for m in roof.members)
+    ws = [w for pk in eng.walls.wall_packages for w in pk.walls if w.name == "WALL_B1F_CUT_기존1"]
+    assert ws and all(m.shape.height == pytest.approx(0.5) for m in ws[0].members)
+    cfg = _through(11.5, floors=(6.0, 6.0, 6.0))              # 2·3층 사이 중간 슬래브(11 ~ 12) 두께 안 → 아래 0.5 남김
+    cfg.validate()
+    eng = StationCADEngine(cfg)
+    mid = next(s for pk in eng.slabs.slab_packages for s in pk.slabs if s.name == "SLAB_B1F_MID")
+    th = sorted({round(m.shape.thickness, 6) for m in mid.members})
+    assert th == [0.5, 1.0]
+    assert sorted(cfg.cuts[0].bands) == [2, 3]                # 2층 벽 윗면 12 > 11.5
+
+
+def test_cut_station_order_and_limits(tmp_path):
+    import ifcopenshell.geom as G
+    import numpy as np
+    cfg = _through(6.5, n=2)                                  # 기존1·기존2 가 따로 신규를 관통 (서로는 안 겹침)
+    cfg.validate()
+    assert [c.name for c in cfg.cuts] == ["기존1", "기존2"]
+    with pytest.raises(ValueError, match="승강장층"):
+        _through(3.0).validate()                              # 1층 내공까지 관통
+    cfg = _through(6.5, angle=0.0)                            # 나란히 겹침 → 신규 정거장이 거의 다 잘림
+    cfg.linked[0].cfg.station.length = 40.0
+    cfg.validate()
+    assert cfg.cuts
+    # 신규 정거장이 앞이 되면 (GUI 미리보기: 순번 _rank) 기존이 잘림
+    cfg = _through(6.5)
+    cfg._rank, cfg.linked[0].cfg._rank = 0, 1
+    with pytest.raises(ValueError, match="승강장층"):        # 기존(1층) 이 신규 바닥까지 관통 → 기존 승강장층 절단
+        cfg.validate()
+    cfg = _through(6.5)
+    eng = StationCADEngine(cfg)
+    out = eng.generate_ifc(str(tmp_path / "c.ifc"))
+    f = ifcopenshell.open(out)
+    (el,) = [e for e in f.by_type("IfcWall") if e.Name == "WALL_B1F_CUT_기존1"]
+    settings = G.settings()
+    settings.set(settings.USE_WORLD_COORDS, True)
+    sh = G.create_shape(settings, el)
+    v = np.array(sh.geometry.verts).reshape(-1, 3)
+    tri = np.array(sh.geometry.faces).reshape(-1, 3)
+    w = next(x for pk in eng.walls.wall_packages for x in pk.walls if x.name == el.Name)
+    assert abs(sum(np.dot(v[a], np.cross(v[b], v[c])) for a, b, c in tri) / 6.0) == pytest.approx(_vol(cfg, w.members), rel=1e-6)
+
+
+def test_cut_station_rooms_finishes():
+    from helper import trap_region as TR
+    from rooms.room_check import layout_rooms
+    cfg = _through(6.5)
+    cfg.finish_settings.enabled = True
+    cfg.validate()
+    lay = layout_rooms(cfg)
+    (fl,) = [x for x in lay if x.floor == 2]
+    rooms = fl.rooms
+    area = sum(r.area for r in rooms)
+    assert area == pytest.approx(200.0 * 18.0 - 16.0 * 18.0, rel=1e-9)
+    assert len(rooms) == 2                                    # 잘린 자리로 기본 실이 둘로
+    eng = StationCADEngine(cfg)
+    assert eng.finishes is not None
+
+
+def test_station_move_buttons(app):
+    """정거장 줄 ▲▼ = 붙은 정거장 순서(시공 순서) 바꾸기, 신규 정거장(1번)은 고정"""
+    assert str(app.station_up_btn["state"]) == "disabled" and str(app.station_down_btn["state"]) == "disabled"
+    app.add_station()
+    app.station_name_var.set("가")
+    app.add_station()
+    app.station_name_var.set("나")
+    assert [s.name for s in app.slots] == ["신규 정거장", "가", "나"] and app.cur == 2
+    assert str(app.station_up_btn["state"]) == "normal" and str(app.station_down_btn["state"]) == "disabled"
+    app.station_up_btn.invoke()
+    assert [s.name for s in app.slots] == ["신규 정거장", "나", "가"] and app.cur == 1
+    assert app.station_name_var.get() == "나" and app.station_combo.get().startswith("2. 나")
+    assert str(app.station_up_btn["state"]) == "disabled" and not app.move_station(-1)
+    assert app.move_station(1) and [s.name for s in app.slots] == ["신규 정거장", "가", "나"] and app.cur == 2
+    app.switch_station(0)
+    assert not app.move_station(1) and str(app.station_down_btn["state"]) == "disabled"
+    st = app.collect_state()
+    assert [s.name for s in st.stations] == ["가", "나"]

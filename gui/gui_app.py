@@ -219,6 +219,10 @@ class StationBIMApp:
         self.station_kind_combo.bind("<<ComboboxSelected>>", lambda e: self.set_station_kind(LABEL_KIND[self.station_kind_combo.get()]))
         self.station_del_btn = tk.Button(bar, text="삭제", font=f, command=self.on_delete_station)
         self.station_del_btn.pack(side="right", padx=4, pady=3)
+        self.station_down_btn = tk.Button(bar, text="▼", font=f, width=2, command=lambda: self.move_station(1))
+        self.station_down_btn.pack(side="right", padx=1, pady=3)
+        self.station_up_btn = tk.Button(bar, text="▲", font=f, width=2, command=lambda: self.move_station(-1))
+        self.station_up_btn.pack(side="right", padx=1, pady=3)
         tk.Button(bar, text="+ 기존 정거장", font=f, command=self.add_station).pack(side="right", padx=2, pady=3)
         self._refresh_station_bar()
 
@@ -233,6 +237,8 @@ class StationBIMApp:
         self.station_kind_combo.set(KIND_LABELS[sl.kind])
         self.station_kind_combo.configure(state="disabled" if self.cur == 0 else "readonly")
         self.station_del_btn.configure(state="disabled" if self.cur == 0 else "normal")
+        self.station_up_btn.configure(state="normal" if self.cur > 1 else "disabled")
+        self.station_down_btn.configure(state="normal" if 0 < self.cur < len(self.slots) - 1 else "disabled")
         if hasattr(self, "notebook"):
             box = sl.kind == "box"
             for i in range(len(self.notebook.tabs())):
@@ -279,6 +285,17 @@ class StationBIMApp:
             return
         self.slots[self.cur].kind = kind
         self._refresh_station_bar()
+
+    def move_station(self, delta: int) -> bool:
+        """편집 중인 붙은 정거장을 목록에서 위(-1)·아래(+1)로 — 목록 순서 = 시공 순서 (관통 절단: 앞 정거장이 뒤 정거장을 자름).
+        신규 정거장(1번)은 움직이지 않음 (항상 마지막 시공)"""
+        j = self.cur + delta
+        if self.cur == 0 or not 1 <= j < len(self.slots):
+            return False
+        self.slots[self.cur], self.slots[j] = self.slots[j], self.slots[self.cur]
+        self.cur = j
+        self._refresh_station_bar()
+        return True
 
     def on_delete_station(self, ask: bool = True) -> bool:
         if self.cur == 0:

@@ -98,6 +98,9 @@ class ColumnEngine:
                 raise ValueError(f"기둥 설정의 층 번호 {floor_n} 이(가) 층수 {p.floors} 범위를 벗어났습니다.")
             level = self.level_name(floor_n)
             package = ColumnPackage(level=level, package_id=f"PKG_{level}_COLUMNS")
+            from config.station_cut import floor_holes
+            from helper import trap_region as TR
+            holes = floor_holes(self.cfg, floor_n)          # 관통 절단: 잘린 층은 앞 정거장 외곽·새 벽 자리의 기둥을 뺌
 
             for row_idx, row in enumerate(cp.floors[floor_n].rows, start=1):
                 if row.interval <= 0:
@@ -121,6 +124,8 @@ class ColumnEngine:
                     spec = row.pattern[i % len(row.pattern)]
                     s = s_first + i * row.interval
                     t_lo, t_hi = row.t_offset - spec.half_t, row.t_offset + spec.half_t
+                    if holes and TR.area(TR.intersect([TR.rect(s - spec.half_s, s + spec.half_s, t_lo, t_hi)], holes)) > 1e-9:
+                        continue
                     if floor_n == 1 and self.platform_overlap(t_lo, t_hi) == "straddle":
                         raise ValueError(f"{level} {row_idx}열 기둥이 승강장 끝단에 걸쳐 있습니다 (t={row.t_offset:.2f}m).")
                     z_bot, z_top = self.z_range(floor_n, s, t_lo, t_hi)

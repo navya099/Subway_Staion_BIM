@@ -279,15 +279,21 @@ def mid_slab_traps(cfg, below: int) -> list:
 
 # ---------------------------------------------------------------- 2단계: 넓어진 내공 (실·마감·검사)
 def has_pockets(cfg, floor_n: Optional[int] = None) -> bool:
-    """내공 확폭(CLEAR)이 있나 (floor_n 을 주면 그 층에)"""
+    """내공 확폭(CLEAR)이 있나 (floor_n 을 주면 그 층에). 다른 정거장이 관통해 잘린 층도 (내공 = 사다리꼴, config.station_cut)"""
+    from config.station_cut import cut_floor, has_cut
     ws = [w for w in getattr(cfg, "widenings", []) if w.kind == CLEAR]
-    return bool(ws) if floor_n is None else any(w.applies(floor_n) for w in ws)
+    if floor_n is None:
+        return bool(ws) or has_cut(cfg)
+    return any(w.applies(floor_n) for w in ws) or cut_floor(cfg, floor_n)
 
 
 def clear_traps(cfg, floor_n: int) -> list:
     """층 floor_n 의 넓어진 내공 영역 (s 0 ~ L) — 사다리꼴 조각 (helper.trap_region 형식)"""
+    from config.station_cut import floor_holes
     from helper import trap_region as T
-    return T.merge(outline_traps(cfg, floor_n, 0.0, cfg.station.length, outer=False))
+    out = T.merge(outline_traps(cfg, floor_n, 0.0, cfg.station.length, outer=False))
+    holes = floor_holes(cfg, floor_n)                     # 관통 절단: 앞 정거장 외곽 + 새 벽 자리
+    return T.subtract(out, holes) if holes else out
 
 
 def inner_min(cfg, floor_n: int, side: int, s0: float, s1: float) -> float:
@@ -320,6 +326,12 @@ def clear_contains_rect(cfg, floor_n: int, rect, tol: float = 1e-6) -> bool:
     L = cfg.station.length
     if s0 < -tol or s1 > L + tol:
         return False
+    from config.station_cut import floor_holes
+    holes = floor_holes(cfg, floor_n)
+    if holes and s1 - s0 > 2 * tol and t1 - t0 > 2 * tol:
+        from helper import trap_region as T
+        if T.area(T.intersect([T.rect(s0 + tol, s1 - tol, t0 + tol, t1 - tol)], holes)) > 1e-9:
+            return False
     return t1 <= inner_min(cfg, floor_n, 1, s0, s1) + tol and -t0 <= inner_min(cfg, floor_n, -1, s0, s1) + tol
 
 

@@ -99,9 +99,12 @@ def check_station_overlaps(cfg):
     sts = [(station_label(cfg), cfg)] + [(ls.name, ls.cfg) for ls in cfg.linked]
     bodies = [(n, c, station_solids(c), _tol(c)) for n, c in sts]
     shared = getattr(cfg, "_shared", set())
+    cut = getattr(cfg, "_cut", set())                       # 관통 절단 짝 (뒤 정거장이 잘려 겹치지 않음 — config.station_cut)
     for i, (na, ca, ba, ta) in enumerate(bodies):
         for nb, cb, bb, tb in bodies[i + 1:]:
             x, y = ba, bb
+            if (id(ca), id(cb)) in cut or (id(cb), id(ca)) in cut:
+                continue
             if (id(ca), id(cb)) in shared:                   # ca 가 위 (바닥 슬래브가 cb 천장 안으로)
                 x, y = _trimmed(ca, True, False), _trimmed(cb, False, True)
             elif (id(cb), id(ca)) in shared:

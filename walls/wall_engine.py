@@ -1,4 +1,5 @@
 from config.master_config import StationProjectConfig
+from config.station_cut import cut_parts, has_cut
 from config.widening import outer_at, side_wall_traps, specs_for, widened
 from helper import prism_member as PM
 from walls.rectangular_wall import RectangularWall
@@ -110,6 +111,56 @@ class WallEngine:
             self._widen_sides(package, floor_n, z_lo, z_hi)
             self.wall_packages.append(package)
         self._cut_openings()
+        if has_cut(self.cfg):
+            self._cut_by_stations()
+
+    def _trap_wall_piece(self, name, tr, z0, z1) -> SlabPiece:
+        s0, s1, t0a, t1a, t0b, t1b = tr
+        dims = self._piece_dims(s0, s1, (t0a + t0b) / 2.0, (t1a + t1b) / 2.0, z0, z1)
+        rect = abs(t0a - t0b) < 1e-9 and abs(t1a - t1b) < 1e-9
+        return SlabPiece(name=name, trap=None if rect else (t0a, t1a, t0b, t1b), **dims)
+
+    def _cut_by_stations(self):
+        """관통 절단 (config.station_cut): 벽마다 앞 정거장 외곽 + 새 벽 자리를 자르는 높이 위에서 빼고,
+        잘린 면을 따라 그 층 벽 두께의 새 벽(WALL_{층}_CUT_{정거장}) — 높이 = max(층 바닥, 자르는 높이) ~ 층 벽 윗면"""
+        from helper import trap_region as TR
+        p = self.sp
+        for floor_n, package in enumerate(self.wall_packages, start=1):
+            z_lo, z_hi = self.z_offsets(floor_n)
+            holes_of = lambda c, n=floor_n: (c.foot + c.bands[n]) if n in c.bands else []
+            for wall in package.walls:
+                new, hit = [], False
+                for m in wall.members:
+                    s0, s1 = PM.s_range(m)
+                    tr = getattr(m, "trap", None)
+                    base = (s0, s1, *tr) if tr else TR.rect(s0, s1, *PM.t_range(m))
+                    zb = PM.z_at(self.cfg, m, (s0 + s1) / 2.0) - (self.cfg.lv((s0 + s1) / 2.0) - p.offset)
+                    parts = cut_parts(self.cfg, base, zb, zb + m.shape.height, holes_of)
+                    if parts is None:
+                        new.append(m)
+                        continue
+                    hit = True
+                    new += [self._trap_wall_piece("", t, a, b) for t, a, b in parts if b - a > 1e-6 and t[1] - t[0] > 1e-6]
+                if hit:
+                    for k, m in enumerate(new, start=1):
+                        m.name = f"{wall.name}_P{k}"
+                    wall.pieces = new
+            for c in self.cfg.cuts:
+                band = c.bands.get(floor_n)
+                if not band or TR.area(band) < 1e-6:
+                    continue
+                za = max(z_lo, c.z)
+                if z_hi - za <= 1e-6:
+                    continue
+                name = f"WALL_{package.level}_CUT_{c.name}"
+                pieces = [self._trap_wall_piece(f"{name}_P{k}", t, za, z_hi) for k, t in enumerate(band, start=1)]
+                s0, s1 = min(t[0] for t in band), max(t[1] for t in band)
+                t0, t1 = min(min(t[2], t[4]) for t in band), max(max(t[3], t[5]) for t in band)
+                dims = self._piece_dims(s0, s1, t0, t1, za, z_hi)
+                package.add_wall(WallData(
+                    name=name, family_name="콘크리트-관통 절단면 벽",
+                    type_name=f"{int(round(p.wall_t_at(floor_n) * 1000))}mm", level=package.level, role=WallRole.CUT,
+                    rotation=0.0, material="Concrete_C24", shape_type=WallShapeType.RECTANGLE, pieces=pieces, **dims))
 
     def _cut_openings(self):
         """출구통로 접합부: 그 층 측벽을 s–z 면에서 오프닝만큼 조각으로 나누고 오프닝 객체를 만든다"""
@@ -192,7 +243,7 @@ class WallEngine:
         items = []
         for package in self.wall_packages:
             for w in package.walls:
-                parts = w.pieces if (w.pieces and widened(self.cfg)) else [w]           # 확폭 측벽은 조각별
+                parts = w.pieces if (w.pieces and (widened(self.cfg) or has_cut(self.cfg))) else [w]   # 확폭·관통 절단 벽은 조각별
                 for m in parts:
                     if PM.cut_by_centerline(m, t_cut):
                         items.append(PM.profile_view(self.cfg, m, "PROF_CONCRETE", hatch_layer="PROF_HATCH", merge=True))
@@ -201,7 +252,7 @@ class WallEngine:
     def plan_items(self, cut_h, floor=1):
         """평면도: 본체 바닥 슬래브 상면(FL=0) + cut_h 높이에서 절단되는 벽체의 바깥/안쪽 윤곽 (층은 높이로 정해짐).
         확폭 사다리꼴 조각이 있으면 조각마다 다각형"""
-        if widened(self.cfg):
+        if widened(self.cfg) or has_cut(self.cfg):
             out = []
             for pk in self.wall_packages:
                 for w in pk.walls:

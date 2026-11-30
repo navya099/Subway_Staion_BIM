@@ -19,6 +19,7 @@ from gui.room_tab import RoomTab
 from gui.project_file import FILETYPES, LIST_DRAFTS, SUFFIX, ProjectState, RecentProjects, open_project, save_project
 from gui.annex_tab import AnnexTab
 from gui.link_tab import LinkTab
+from gui.transfer_tab import TransferTab
 from gui.prop_tab import PropTab
 from gui.sign_tab import SignTab
 from gui.stair_tab import StairTab
@@ -34,7 +35,7 @@ APP_TITLE = "지하철 개착정거장 자동 설계 (BIM Engine)"
 FLOOR_KEYS = ("floor_height_", "wall_t_")       # 층수에 따라 다시 만들어지는 입력칸
 BOX_TABS = (0, 13)                               # 외곽만 정거장에서 쓰는 탭 (1.선형, 14.출력)
 DRAFT_TABS = ("column_tab", "room_tab", "opening_tab", "stair_tab", "escalator_tab", "elevator_tab", "passage_tab", "entrance_tab",
-              "vent_tab", "tactile_tab", "prop_tab", "annex_tab", "link_tab")
+              "vent_tab", "tactile_tab", "prop_tab", "annex_tab", "link_tab", "transfer_tab")
 
 
 class StationBIMApp:
@@ -43,7 +44,7 @@ class StationBIMApp:
         self.floor_col_frame = None
         self.entries = {}
         self.root = root
-        self.root.geometry("820x1024")
+        self.root.geometry("880x1024")
         self.root.resizable(False, True)
         # 콤보박스 위에서 휠을 굴리면 ttk 기본 동작이 값을 바꾸고 <<ComboboxSelected>> 까지 보냄 — 스크롤하다가 분기·층 같은
         # 선택이 몰래 바뀌던 문제. 휠은 탭 스크롤(bind_all)에만 쓰도록 콤보박스 클래스 바인딩을 지움
@@ -70,7 +71,7 @@ class StationBIMApp:
             self._watch()
 
     def _build_ui(self):
-        # 전체 메인 탭 노트북 생성 (탭 18개가 창 폭 820 안에 다 보이도록 제목은 짧게, 좌우 여백은 작게)
+        # 전체 메인 탭 노트북 생성 (탭 19개가 창 폭 880 안에 다 보이도록 제목은 짧게, 좌우 여백은 작게)
         ttk.Style(self.root).configure("TNotebook.Tab", padding=(1, 2), font=("Malgun Gothic", 8))
         self._build_station_bar()
         notebook = ttk.Notebook(self.root)
@@ -188,6 +189,13 @@ class StationBIMApp:
         self.link_tab = LinkTab(tab_link, self.entries)
         self.link_tab.build()
 
+        # 탭 19: 환승통로 (떨어진 다른 정거장까지 — 양 끝 측벽 개구부 자동)
+        tab_transfer = ttk.Frame(notebook)
+        notebook.add(tab_transfer, text="19.환승")
+        self.entries["station_names"] = lambda: [s.name for i, s in enumerate(self.slots) if i != self.cur]
+        self.transfer_tab = TransferTab(tab_transfer, self.entries)
+        self.transfer_tab.build()
+
         # 하단 공통 실행 버튼 패널 (어떤 탭에 있든 항상 실행 가능)
         btn_frame = tk.Frame(self.root, bg="#ECEFF1", relief="groove", bd=1)
         btn_frame.pack(fill="x", padx=10, pady=(0, 10))
@@ -239,6 +247,8 @@ class StationBIMApp:
         self.station_del_btn.configure(state="disabled" if self.cur == 0 else "normal")
         self.station_up_btn.configure(state="normal" if self.cur > 1 else "disabled")
         self.station_down_btn.configure(state="normal" if 0 < self.cur < len(self.slots) - 1 else "disabled")
+        if hasattr(self, "transfer_tab"):
+            self.transfer_tab.render()                            # 환승통로 상대 정거장 목록
         if hasattr(self, "notebook"):
             box = sl.kind == "box"
             for i in range(len(self.notebook.tabs())):
@@ -351,6 +361,8 @@ class StationBIMApp:
             self.annex_tab.update_floor_ui()
         if hasattr(self, 'link_tab'):
             self.link_tab.update_floor_ui()
+        if hasattr(self, 'transfer_tab'):
+            self.transfer_tab.update_floor_ui()
         if hasattr(self, 'print_tab'):
             self.print_tab.update_floor_ui()
             self.print_tab.refresh_info()
@@ -383,6 +395,8 @@ class StationBIMApp:
             self.annex_tab.update_floor_ui()
         if hasattr(self, 'link_tab'):
             self.link_tab.update_floor_ui()
+        if hasattr(self, 'transfer_tab'):
+            self.transfer_tab.update_floor_ui()
         if hasattr(self, 'print_tab'):
             self.print_tab.update_floor_ui()
 
@@ -412,7 +426,7 @@ class StationBIMApp:
 
     def _ensure_preview(self):
         if self.preview is None or not self.preview.alive:
-            tabs = {"passage": self.passage_tab, "vent": self.vent_tab, "tactile": self.tactile_tab}
+            tabs = {"passage": self.passage_tab, "vent": self.vent_tab, "tactile": self.tactile_tab, "transfer": self.transfer_tab}
             self.preview = PreviewWindow(self.root, lambda: self.build_config(preview=True),
                                          print_draft=self.entries.get("print_draft"), entries=self.entries,
                                          on_path_edit=lambda kind: tabs[kind].render())

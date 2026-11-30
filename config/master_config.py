@@ -74,6 +74,8 @@ class StationProjectConfig:
     induced_slab: list = dataclasses.field(default_factory=list)  # 다른 정거장 슬래브 오프닝이 이 정거장 슬래브에 내는 다각형 개구부 [(이름, 슬래브 번호, [(s, t)])]
     shared_cut: list = dataclasses.field(default_factory=list)    # 공유 슬래브: 이 정거장 바닥 슬래브에서 빼는 영역 [(이름, 슬래브 번호, 사다리꼴 목록)]
     shared_fills: list = dataclasses.field(default_factory=list)  # 공유 슬래브 채움 (기준 설정만: upper·lower 설정 + U 좌표 사다리꼴)
+    transfers: list = dataclasses.field(default_factory=list)     # list[TransferSpec]: 환승통로 (다른 정거장 측벽까지 — config.station_transfer)
+    transfer_passages: list = dataclasses.field(default_factory=list)  # 환승통로가 만든 통로 (끝 꼭짓점 자동, apply_links 가 채움 — 입력 아님)
     cuts: list = dataclasses.field(default_factory=list)          # 관통 절단: 앞(먼저 시공) 정거장이 이 정거장을 자르는 자리 [StationCut] (config.station_cut)
 
     def __post_init__(self):
@@ -93,6 +95,8 @@ class StationProjectConfig:
         elif self.link_openings:
             from config.station_link import check_link_openings
             check_link_openings(self)
+        if self.transfers and not getattr(self, "_transfers_ok", False):
+            raise ValueError("환승통로: 이을 다른 정거장이 없습니다 (정거장 줄에서 기존 정거장을 붙이세요)")
         try:
             self._validate()
         except Exception:

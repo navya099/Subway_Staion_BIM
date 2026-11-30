@@ -56,11 +56,17 @@ def _tol(cfg) -> float:
     return k * ds * ds / 8.0 + 1e-4
 
 
+def _grade_tol(cfg) -> float:
+    """종단구배 최대 (비율) — 수평 부재가 구배 진 본체 면에 닿을 때 길이당 높이차"""
+    st = cfg.station
+    return max(abs(cfg.grade_permil(s)) for s in cfg.sample_s(0.0, st.length)) / 1000.0
+
+
 def _attached(cfg) -> list:
     """정거장에 붙은 본체 밖 구조물 [(이름표, 볼록 조각)]"""
     from annexes.annex_layout import box_faces
     from elevators.ext_ev_overlap import Convex, entrance_solids, ev_solids, passage_solids
-    out = [(f"출구통로 {p.name}", passage_solids(p)) for p in cfg.passage_layouts()]
+    out = [(f"{'환승통로' if p.transfer else '출구통로'} {p.name}", passage_solids(p)) for p in cfg.passage_layouts()]
     out += [(f"출입구 {e.name}", entrance_solids(e)) for e in cfg.entrance_layouts()]
     out += [(f"환기구 {v.name}", [Convex("덕트", q.faces()) for q in v.pieces()]) for v in cfg.vent_layouts()]
     out += [(f"외부 엘리베이터 {x.name}", ev_solids(x)) for x in cfg.ext_ev_layouts()]
@@ -112,11 +118,17 @@ def check_station_overlaps(cfg):
             hit = _hit(x, y, TOL + ta + tb)
             if hit:
                 raise ValueError(f"정거장 {na} ({hit[0]}) 와(과) 정거장 {nb} ({hit[1]}) 의 본체가 겹칩니다 — 맞붙는 정거장은 외벽 면이 맞닿게 놓으세요")
+    grade = {id(c): _grade_tol(c) for _, c in sts}
+    targets = {(id(ca), p.name): p for _, ca in sts for p in ca.passage_layouts() if p.transfer}
     for na, ca, ba, ta in bodies:
         for what, solids in _attached(ca):
             for nb, cb, bb, tb in bodies:
                 if cb is ca:
                     continue
-                hit = _hit(solids, bb, TOL + tb)
+                tol = TOL + tb
+                lay = targets.get((id(ca), what.split(" ", 1)[-1])) if what.startswith("환승통로") else None
+                if lay is not None and lay.transfer == nb:          # 환승통로 끝: 수평 통로가 상대 종단구배 벽(턱)에 닿는 높이차만큼 허용
+                    tol += grade[id(cb)] * lay.spec.half_out
+                hit = _hit(solids, bb, tol)
                 if hit:
                     raise ValueError(f"정거장 {na} 의 {what} ({hit[0]}) 이(가) 정거장 {nb} 본체 ({hit[1]}) 와(과) 겹칩니다")

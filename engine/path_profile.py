@@ -82,7 +82,7 @@ def passage_profile_items(engine, name: str, t_off: float = 0.0) -> list:
             for pc in (e.body, e.face):
                 add_piece(e.name, "PROF_FINISH", pc, False, beyond=False)
     label_z = max((max(z for _, z in it.pts) for it in items if it.pts), default=lay.z_floor + 3.0) + 1.0
-    items.append(ViewItem(name, "PROF_TEXT", pts=[], label=(f"{name} EXIT PASSAGE", 0.0, label_z, 0.6, "PROF_TEXT")))
+    items.append(ViewItem(name, "PROF_TEXT", pts=[], label=(f"{name} {'TRANSFER' if lay.transfer else 'EXIT'} PASSAGE", 0.0, label_z, 0.6, "PROF_TEXT")))
 
     # ---- 출입구 (통로 끝, 같은 축)
     ents = getattr(engine, "entrances", None)

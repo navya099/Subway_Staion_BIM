@@ -94,14 +94,20 @@ def layout_passages(cfg) -> list:
     """통로마다 PassageLayout (이름 확정 + 입력 검사 + 배치 계산 + 측벽 오프닝 범위 + 경로 자기 겹침).
     분기 통로는 부모 다음에 배치하고 부모 측벽에 개구부를 뚫는다. 결과는 입력 순서"""
     st = cfg.station
-    names = resolve_passage_names(cfg.passages)
+    specs = list(cfg.passages) + list(getattr(cfg, "transfer_passages", []))    # 환승통로 = 끝이 상대 정거장에 닿는 통로 (config.station_transfer)
+    names = resolve_passage_names(cfg.passages) + [sp.name for sp in specs[len(cfg.passages):]]
+    dup = sorted({n for n in names if names.count(n) > 1})
+    if dup:
+        raise ValueError(f"출구통로·환승통로 이름이 중복됩니다: {', '.join(dup)}")
     with_entrance = {(getattr(e, "passage", "") or "").strip() for e in getattr(cfg, "entrances", [])}
-    for name, spec in zip(names, cfg.passages):
+    for name, spec in zip(names, specs):
+        if getattr(spec, "transfer", "") and name in with_entrance:
+            raise ValueError(f"환승통로 {name}: 출입구를 붙일 수 없습니다")
         if getattr(spec, "close_end", False) and name in with_entrance:
             raise ValueError(f"출구통로 {name}: 출입구가 붙은 통로는 끝을 막을 수 없습니다 (끝 폐합을 끄세요)")
     done: dict = {}
-    for i in _branch_order(names, cfg.passages):
-        name, spec = names[i], cfg.passages[i]
+    for i in _branch_order(names, specs):
+        name, spec = names[i], specs[i]
         parent_name = (getattr(spec, "parent", "") or "").strip()
         parent = done[parent_name] if parent_name else None
         check_passage_spec(st, spec, name, floor=parent.floor if parent is not None else None)

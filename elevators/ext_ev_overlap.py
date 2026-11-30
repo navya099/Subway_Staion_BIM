@@ -94,8 +94,15 @@ def passage_solids(lay) -> list:
     sp = lay.spec
     sect = [(-sp.half_out, -sp.floor_t), (sp.half_out, -sp.floor_t), (sp.half_out, sp.inner_height + sp.roof_t),
             (-sp.half_out, sp.inner_height + sp.roof_t)]
-    return [Convex(f"구간 {sg.index + 1}", BoxPiece(sg.x, sg.y, sg.ux, sg.uy, 0.0, sg.length, sect, sg.z, sg.slope, sg.tp, -sg.tn).faces())
-            for sg in lay.segments]
+    out = [Convex(f"구간 {sg.index + 1}", BoxPiece(sg.x, sg.y, sg.ux, sg.uy, 0.0, sg.length, sect, sg.z, sg.slope, sg.tp, -sg.tn).faces())
+           for sg in lay.segments]
+    ledge = getattr(sp, "end_ledge", 0.0)
+    if ledge > 0 and lay.segments:                       # 환승통로 끝: 상대 아래층 벽 턱 위는 바닥 슬래브가 없음
+        sg = lay.segments[-1]
+        top = [(-sp.half_out, 0.0), (sp.half_out, 0.0), (sp.half_out, sp.inner_height + sp.roof_t), (-sp.half_out, sp.inner_height + sp.roof_t)]
+        out[-1] = Convex(f"구간 {sg.index + 1}", BoxPiece(sg.x, sg.y, sg.ux, sg.uy, 0.0, sg.length - ledge, sect, sg.z, sg.slope, sg.tp, 0.0).faces())
+        out.append(Convex(f"구간 {sg.index + 1} 끝", BoxPiece(sg.x, sg.y, sg.ux, sg.uy, sg.length - ledge, sg.length, top, sg.z, sg.slope, 0.0, -sg.tn).faces()))
+    return out
 
 
 def station_solids(cfg) -> list:

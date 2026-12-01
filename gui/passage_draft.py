@@ -42,6 +42,7 @@ class StairSegDraft:
     escalator: bool = True
     side: str = "왼쪽"
     esc_zone: str = "3.31"
+    esc_count: str = "1"                           # ESC 대수 (트러스끼리 붙여 나란히)
 
     def to_spec(self, where: str):
         from passages.passage_stair import StairSegmentSpec
@@ -49,9 +50,14 @@ class StairSegDraft:
             k = int(str(self.segment).strip())
         except ValueError:
             raise ValueError(f"{where}: 계단 구간 번호는 정수여야 합니다 ('{self.segment}')") from None
+        try:
+            n = int(str(self.esc_count).strip())
+        except ValueError:
+            raise ValueError(f"{where}: ESC 대수는 정수여야 합니다 ('{self.esc_count}')") from None
         if self.side not in ESC_SIDES:
             raise ValueError(f"{where}: 에스컬레이터 쪽이 올바르지 않습니다 ('{self.side}')")
         return StairSegmentSpec(segment=k, stair=bool(self.stair), escalator=bool(self.escalator), escalator_side=ESC_SIDES[self.side],
+                                escalator_count=n,
                                 escalator_zone=_num(self.esc_zone, where, "ESC 구역 폭", positive=True))
 
 

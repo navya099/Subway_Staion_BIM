@@ -272,6 +272,8 @@ class PassageTab:
             c.bind("<<ComboboxSelected>>", lambda e, o=sd, cb=c: setattr(o, "side", cb.get()))
             self._combos[(i, "st", j, "side")] = c
             c.pack(side="left", padx=(2, 4))
+            tk.Label(srow, text="대수", font=FONT).pack(side="left")
+            self._entry(srow, sd, "esc_count", (i, "st", j, "esc_count"), width=2).pack(side="left", padx=(2, 4))
             tk.Label(srow, text="ESC 구역", font=FONT).pack(side="left")
             self._entry(srow, sd, "esc_zone", (i, "st", j, "esc_zone"), width=5).pack(side="left", padx=(2, 0))
             tk.Button(srow, text="−", font=FONT, width=2, command=lambda k=i, jj=j: self.remove_stair(k, jj)).pack(side="right")

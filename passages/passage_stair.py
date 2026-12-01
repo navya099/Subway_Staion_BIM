@@ -32,6 +32,7 @@ class StairSegmentSpec:
     escalator: bool = True
     escalator_side: int = 1
     escalator_zone: float = 3.31
+    escalator_count: int = 1
     partition_t: float = 0.2
     lower_margin: float = 1.0
     top_margin: float = 1.0
@@ -52,14 +53,20 @@ def entrance_spec(sp, pspec, name: str):
     stair, esc = bool(sp.stair), bool(sp.escalator)
     if not (stair or esc):
         raise ValueError(f"{name}: 계단과 에스컬레이터 중 하나는 있어야 합니다")
+    n = sp.escalator_count
+    if not isinstance(n, int) or not 1 <= n <= 6:
+        raise ValueError(f"{name}: 에스컬레이터 대수는 1 ~ 6 이어야 합니다 ({n!r})")
+    from entrances.entrance_spec import EntranceSpec as _E
+    tw = _E.esc_truss_width                            # 트러스 외폭 (대 사이 이격 없이 붙임 — 출입구와 같음)
     if esc and stair:
-        sw = W - sp.partition_t - sp.escalator_zone
+        group = sp.escalator_zone + (n - 1) * tw
+        sw = W - sp.partition_t - group
         if sw < STAIR_MIN - 1e-9:
-            raise ValueError(f"{name}: 통로 내공 폭({W:g}m)이 에스컬레이터 구역({sp.escalator_zone:g}m) + 칸막이벽({sp.partition_t:g}m)"
+            raise ValueError(f"{name}: 통로 내공 폭({W:g}m)이 에스컬레이터 구역({group:g}m, {n}대) + 칸막이벽({sp.partition_t:g}m)"
                              f" + 계단 최소 폭({STAIR_MIN:g}m)보다 좁습니다")
         zone = sp.escalator_zone
     elif esc:
-        sw, zone = 0.0, W
+        sw, zone = 0.0, W - (n - 1) * tw                 # 에스컬레이터만: 구역 전체 = 내공 폭
     else:
         sw, zone = W, sp.escalator_zone
     if sp.escalator_side not in (1, -1):
@@ -68,7 +75,7 @@ def entrance_spec(sp, pspec, name: str):
         if v < 0:
             raise ValueError(f"{name}: {label}는 0 이상이어야 합니다 ({v})")
     e = EntranceSpec(passage=pspec.name, stair_width=sw, partition_t=sp.partition_t, escalator_zone=zone, escalator=esc,
-                     escalator_side=sp.escalator_side, stair=stair, wall_t=pspec.wall_t, haunch_w=0.0, haunch_h=0.0,
+                     escalator_side=sp.escalator_side, stair=stair, escalator_count=n, wall_t=pspec.wall_t, haunch_w=0.0, haunch_h=0.0,
                      lower_margin=sp.lower_margin, top_margin=sp.top_margin, riser_max=sp.riser_max, tread=sp.tread,
                      flight_rise_max=sp.flight_rise_max, landing_len=sp.landing_len, stair_slab_t=sp.stair_slab_t,
                      stair_headroom=sp.stair_headroom, esc_angle_deg=sp.esc_angle_deg, esc_headroom=sp.esc_headroom,
@@ -239,6 +246,31 @@ def layout_stair_segment(cfg, pspec, pname: str, sp, seg, vs, turns) -> object:
         st_bot = PL(sorted((s.s0, s.s1, s.zb0, s.zb1) for pt in stair_parts for s in pt.strips))
         add("PARTITION", "WALL", zones["partition"], strips_between(s_top, st_bot, u_s0, arrive), E.partition_t)
 
+    # ---------- 실내 마감 (마감 켤 때): 천장판 하면 = 천장 슬래브 하면 − (통로와 같은 간격) → 양 끝에서 통로 천장판과 같은 높이
+    finish, fixtures, runs = [], [], []
+    if pft is not None:
+        from passages.passage_finish import ceiling_fit
+        ceil_pl = None
+        if pft.ceiling and ceiling_fit(pspec, pft)[0]:
+            gap = H - (pft.ffl + pft.ceiling_h)
+            if pft.ceiling_h < need - 1e-9:
+                raise ValueError(f"{what}: 통로 마감 천장 높이({pft.ceiling_h:g}m)가 계단·ESC 머리 높이({need:g}m)보다 낮습니다")
+            ceil_pl = PL([(u0, u1, z0 - gap, z1 - gap) for u0, u1, z0, z1 in roof_bot.segs])
+        pitch_f = []
+        if surfaces:
+            pitch_f = pitch_points(surfaces, ssp.tread, r)
+            if surfaces[-1][2] < zu_f - r / 2.0:
+                pitch_f.append((surfaces[-1][1], zu_f))
+        finish = stair_segment_finish(pft, a=a, zones=zones, e_side=E.escalator_side if E.escalator else 1, zl=zl_f, zu=zu_f,
+                                      u_s0=u_s0, arrive=arrive, truss_lo=truss_lo, truss_hi=truss_hi, surfaces=surfaces,
+                                      pitch=pitch_f, nose_at=nose, nose_breaks=nose_bps, ceil_pl=ceil_pl, roof_pl=roof_bot, L=L)
+        if ceil_pl is not None and pft.has_light:           # 천장 조명 (출입구와 같이 조명만, 경사 천장을 따라 기울여 매입)
+            from fixtures.corridor_layout import cut_strips, entrance_fixtures, straight_runs
+            face = pft.face if pft.wall_t > 0 else 0.0
+            runs = straight_runs(ceil_pl.segs, 0.0, L)
+            fixtures = entrance_fixtures(pft, ceil_pl.segs, 0.0, L, a - face, lambda t: gap)
+            finish = cut_strips(finish, [f[1:5] for f in fixtures])
+
     from types import SimpleNamespace
     stair = SimpleNamespace(parts=stair_parts, n_risers=n, riser=r, flight_risers=counts, run=run_s, start=u_s0,
                             finish=stair_finish, finish_base=z_st if fin is not None else None) if E.stair else None
@@ -257,7 +289,7 @@ def layout_stair_segment(cfg, pspec, pname: str, sp, seg, vs, turns) -> object:
         u=dict(wp_lo=u_wp, wp_hi=u_up, truss_lo=truss_lo, truss_hi=truss_hi, cross=u_cross, stair0=u_s0,
                arrive=arrive, top=u_top, end=L, roof_end=L, roof_knee=0.0),
         roof_clear=c, box_parts=parts, haunches=[], stair=stair, escalator=escalators[0] if escalators else None,
-        spec_stair_finish=fin, escalators=escalators)
+        spec_stair_finish=fin, escalators=escalators, finish=finish, finish_type=pft, fixtures=fixtures, ceiling_runs=runs)
     lay.segment = i
     lay.stair_segment = True
     lay.reversed = not up                              # 구간 좌표 u 가 통로 진행방향과 반대 (내려가는 계단)
@@ -281,3 +313,93 @@ def stair_spec_of(pspec, index: int):
     """구간 번호(0 부터) 의 계단 구간 제원 (없으면 None)"""
     return next((s for s in getattr(pspec, "stairs", []) or [] if s.segment == index + 1), None)
 
+
+
+def stair_segment_finish(ft, *, a, zones, e_side, zl, zu, u_s0, arrive, truss_lo, truss_hi, surfaces, pitch, nose_at, nose_breaks,
+                         ceil_pl, roof_pl, L) -> list:
+    """계단 구간 실내 마감 [(코드, 종류, 재질, t 범위, 띠)] — 출입구 마감 규칙에서 개구부·끝벽·이음벽을 뺀 것.
+    zl / zu = 낮은 쪽 / 높은 쪽 바닥 마감면, ceil_pl = 천장판 하면 (앞뒤 통로 천장판과 같은 간격, 천장 없으면 None).
+    - 바닥: 낮은 평탄부(0 ~ 계단 첫 챌판 / 트러스 하단 끝) + 높은 평탄부(계단 도착 끝 / 트러스 상단 끝 ~ L), 채움 + 마감재
+    - 측벽: 구조 벽 안쪽 면에서 face 띄운 패널, 아래 = 바닥 마감면 · 계단 디딤판 윗면 · 스텝 코 선, 위 = 천장판 하면(없으면 천장 슬래브 하면)
+    - 걸레받이: 평탄부 + 계단 쪽 피치선 경사 띠, 에스컬레이터 옆은 양 끝 평탄부만
+    - 천장판·천장틀: 천장판 하면 = 천장 슬래브 하면과 나란히 (양 끝에서 통로 천장판과 같은 높이)"""
+    from entrances.entrance_finish import _stair_bottom, _strips
+    from helper.strip_member import Strip
+    TOL = 1e-9
+    out = []
+    face = ft.face if ft.wall_t > 0 else 0.0
+    c = a - face
+
+    def add(code, kind, mat, t_range, strips):
+        if strips:
+            out.append((code, kind, mat, t_range, strips))
+
+    esc = zones.get("escalator")
+    st = "stair" in zones
+    if ft.ffl > TOL:                                       # 바닥 (낮은·높은 평탄부)
+        regions = []
+        if esc is None:
+            regions += [((-a, a), 0.0, u_s0, zl), ((-a, a), arrive, L, zu)]
+        elif not st:
+            regions += [(esc, 0.0, truss_lo, zl), (esc, truss_hi, L, zu)]
+        else:
+            other = (-a, esc[0]) if e_side > 0 else (esc[1], a)
+            regions += [(other, 0.0, u_s0, zl), (esc, 0.0, truss_lo, zl), (other, arrive, L, zu), (esc, truss_hi, L, zu)]
+        for k, (t_rng, u0, u1, zf) in enumerate(regions, start=1):
+            if u1 - u0 <= TOL:
+                continue
+            mat0, z_struct = zf - ft.floor_t, zf - ft.ffl
+            if ft.floor_fill == "mortar" and mat0 - z_struct > TOL:
+                add(f"FIN_FILL{k}", "FILL", "몰탈", t_rng, [Strip(u0, u1, z_struct, z_struct, mat0)])
+            add(f"FIN_FLOOR{k}", "FLOOR", ft.floor_material, t_rng, [Strip(u0, u1, mat0, mat0, zf)])
+    top_pl = ceil_pl if ceil_pl is not None else roof_pl  # 측벽 위 끝 = 천장판 하면 (천장 없으면 천장 슬래브 하면)
+    if ft.wall_t > 0:
+        sk = ft.has_skirt
+        h = ft.skirt_h if sk else 0.0
+        stair_bot = _stair_bottom(zl, zu, u_s0, surfaces, L)
+        pit = sorted(pitch)
+
+        def pitch_top(u):
+            if not pit or u <= pit[0][0]:
+                return zl + h
+            for (ua, za), (ub, zb) in zip(pit, pit[1:]):
+                if u <= ub:
+                    return za + (zb - za) * (u - ua) / (ub - ua) + h
+            return pit[-1][1] + h
+        top_breaks = top_pl.breaks
+        for side, sgn in (("L", 1), ("R", -1)):
+            on_esc = esc is not None and (not st or (sgn > 0) == (e_side > 0))
+            if on_esc:
+                bot = lambda u: zl if u < truss_lo else (zu if u > truss_hi else nose_at(u))
+                br = [truss_lo, truss_hi] + list(nose_breaks)
+                p_bot = (lambda u: (zl + h) if u < truss_lo else ((zu + h) if u > truss_hi else nose_at(u))) if sk else bot
+            else:
+                bot, br = stair_bot
+                p_bot = pitch_top if sk else bot
+            brk = list(br) + list(top_breaks) + ([x for x, _ in pit] if sk else [])
+            t_rng = tuple(sorted((sgn * c, sgn * (c + ft.wall_t))))
+            add(f"FIN_WALL_{side}", "WALL", ft.wall_material, t_rng, _strips(p_bot, top_pl.at, 0.0, L, brk))
+            if sk:
+                s0, s1 = ft.skirt_span(face)
+                sr = tuple(sorted((sgn * (a - s1), sgn * (a - s0))))
+                if on_esc:                                 # 에스컬레이터 옆: 양 끝 평탄부만
+                    sks = _strips(lambda u: zl, lambda u: zl + h, 0.0, truss_lo) + _strips(lambda u: zu, lambda u: zu + h, truss_hi, L)
+                else:
+                    sks = _strips(bot, pitch_top, 0.0, L, brk)
+                add(f"FIN_SKIRT_{side}", "SKIRT", ft.skirt_material, sr, sks)
+    if ceil_pl is not None:                                # 천장판·천장틀
+        bt = ft.board_t
+        brk = ceil_pl.breaks
+        add("FIN_CEILING", "CEILING", ft.ceiling_material, (-c, c), _strips(ceil_pl.at, lambda u: ceil_pl.at(u) + bt, 0.0, L, brk))
+        bars, k = [], math.ceil((ft.bar_w / 2.0) / ft.bar_spacing - 1e-9)
+        while k * ft.bar_spacing + ft.bar_w / 2.0 <= L + TOL:
+            u = k * ft.bar_spacing
+            bars += _strips(lambda x: ceil_pl.at(x) + bt, lambda x: ceil_pl.at(x) + bt + ft.bar_h, u - ft.bar_w / 2.0, u + ft.bar_w / 2.0, brk)
+            k += 1
+        add("FIN_FRAME_BAR", "FRAME", f"{ft.frame}바 천장틀", (-c, c), bars)
+        n = int(math.floor((c - ft.carrier_w / 2.0) / ft.carrier_spacing + 1e-9))
+        for j in range(-n, n + 1):
+            v = j * ft.carrier_spacing
+            add(f"FIN_FRAME_C{j + n + 1}", "FRAME", f"{ft.frame}바 천장틀", (v - ft.carrier_w / 2.0, v + ft.carrier_w / 2.0),
+                _strips(lambda x: ceil_pl.at(x) + bt + ft.bar_h, lambda x: ceil_pl.at(x) + bt + ft.bar_h + ft.carrier_h, 0.0, L, brk))
+    return out

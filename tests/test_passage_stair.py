@@ -145,8 +145,10 @@ def test_stair_segment_gui(app, tmp_path):
     assert [s.segment for s in it.stairs] == ["2"]
     tab._vars[(0, "st", 0, "escalator")].set(False)
     assert it.stairs[0].escalator is False
+    tab._vars[(0, "st", 0, "esc_count")].set("2")
+    assert it.stairs[0].esc_count == "2"
     spec = it.to_spec("출구통로 1", 0.0)
-    assert spec.stairs[0].segment == 2 and spec.stairs[0].escalator is False
+    assert spec.stairs[0].segment == 2 and spec.stairs[0].escalator is False and spec.stairs[0].escalator_count == 2
     path = str(tmp_path / "s.ssbim")
     assert app._save_to(path)
     app.on_new()
@@ -155,3 +157,54 @@ def test_stair_segment_gui(app, tmp_path):
     assert sd.segment == "2" and sd.escalator is False
     app.passage_tab.remove_stair(0, 0)
     assert app.passage_tab.drafts.items[0].stairs == []
+
+
+@pytest.mark.parametrize("kw", [{}, dict(escalator_count=2), dict(stair=False, escalator_count=2), dict(path=DOWN, dz=-6.0, escalator=False)])
+def test_stair_segment_finish_lights_and_multi_esc(tmp_path, kw):
+    """계단 구간 실내 마감: 겹침 없음, 천장판이 앞뒤 통로 천장판과 같은 높이에서 이어짐, 천장 조명(조명만), 여러 대 ESC"""
+    from elevators.ext_ev_overlap import _hit, _strip
+    from entrances.entrance_data import EntranceFinishData
+    from passages.passage_finish import CEILING, passage_finish_type
+    cfg = model(finish=True, **kw)
+    cfg.transfers[0].inner_width = 8.0
+    for c in (cfg, cfg.linked[0].cfg):
+        ft = c.finish_settings.for_room("통로", "")
+        ft.light_s, ft.light_t, ft.diff_gap = 2.4, 2.4, 4.8
+    cfg.validate()
+    eng = StationCADEngine(cfg)
+    ent = next(e for e in eng.entrances.entrances if e.name == "TR1_ST2")
+    lay = ent.layout
+    n_esc = kw.get("escalator_count", 1) if kw.get("escalator", True) else 0
+    assert len(ent.escalators) == n_esc
+    fin, other = [], []
+    for name, m in eng.entrances.strip_members(ent):
+        t0, t1 = m.t_range
+        (fin if isinstance(m, EntranceFinishData) else other).extend(_strip(name, ent.frame, st, t0, t1) for st in m.shape.strips)
+    assert fin and _hit(fin, other, 1e-3) is None
+    ft = passage_finish_type(cfg, cfg.passage_layouts()[0].spec)
+    (pl,) = cfg.passage_layouts()
+    ceil = next(f for f in ent.finishes if f.code == "FIN_CEILING")
+    strips = sorted(ceil.shape.strips, key=lambda s: s.s0)
+    z_lo, z_hi = sorted((pl.vertices[1].z, pl.vertices[2].z))
+    assert strips[0].zb0 == pytest.approx(z_lo + ft.ffl + ft.ceiling_h) and strips[-1].zb1 == pytest.approx(z_hi + ft.ffl + ft.ceiling_h)
+    assert eng.passage_finishes.element("TR1", CEILING) is not None
+    assert lay.fixtures and {f[0] for f in lay.fixtures} == {"LIGHT"}          # 조명만 (출입구와 같은 규칙)
+    assert len([e for e in eng.corridor_fixtures.elements if e.host == "TR1_ST2"]) == len(lay.fixtures)
+    # 바닥 마감 체적 = 평탄부 넓이 × 마감재 두께 (띠 공식)
+    floors = [f for f in ent.finishes if f.kind == "FLOOR"]
+    assert sum(f.shape.volume for f in floors) == pytest.approx(
+        sum((s.s1 - s.s0) * (f.t_range[1] - f.t_range[0]) * ft.floor_t for f in floors for s in f.shape.strips), rel=1e-9)
+
+
+def test_stair_segment_errors_multi_and_ceiling():
+    cfg = model(escalator_count=3)                               # 계단 + ESC 3대 → 폭 6 에 안 들어감
+    with pytest.raises(ValueError, match="좁습니다"):
+        cfg.validate()
+    cfg = model(escalator_count=7)
+    with pytest.raises(ValueError, match="대수"):
+        cfg.validate()
+    cfg = model(finish=True)
+    ft = cfg.finish_settings.for_room("통로", "")
+    ft.ceiling_h = 2.2                                           # 천장 높이 < ESC 머리 높이 2.3
+    with pytest.raises(ValueError, match="천장 높이"):
+        cfg.validate()

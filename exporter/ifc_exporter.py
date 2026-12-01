@@ -501,7 +501,8 @@ class IFCExporter:
             storey = self.storeys[ent.level]
             asm = self.file.create_entity(
                 "IfcElementAssembly", GlobalId=ifcopenshell.guid.compress(uuid.UUID(ent.guid).hex), Name=ent.name,
-                Description=f"{ent.level} 출입구 (출구통로 {ent.passage})", ObjectType="ENTRANCE",
+                Description=f"{ent.level} {ent.family_name} (통로 {ent.passage})",
+                ObjectType="PASSAGE_STAIR" if getattr(ent.layout, "stair_segment", False) else "ENTRANCE",
                 ObjectPlacement=self._frame_placement(ent.frame), PredefinedType="USERDEFINED")
             members = []
             for e in ent.elements:

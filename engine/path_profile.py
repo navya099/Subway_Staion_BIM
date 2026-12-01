@@ -86,9 +86,15 @@ def passage_profile_items(engine, name: str, t_off: float = 0.0) -> list:
 
     # ---- 출입구 (통로 끝, 같은 축)
     ents = getattr(engine, "entrances", None)
-    ent = next((e for e in (ents.entrances if ents is not None else []) if e.passage == name), None)
+    ent = next((e for e in (ents.entrances if ents is not None else [])
+                if e.passage == name and not getattr(e.layout, "stair_segment", False)), None)
     if ent is not None:
         items += _entrance_items(engine, ent, acc, t_off)
+    for e in (ents.entrances if ents is not None else []):  # 계단 구간 (구간 좌표 u = 오르는 쪽 — 내려가는 구간은 뒤집어 펼침)
+        el = e.layout
+        if e.passage == name and getattr(el, "stair_segment", False):
+            sg = segs[el.segment]
+            items += _entrance_items(engine, e, chain[sg.index], t_off, span=sg.length if el.reversed else None)
     # ---- 외부 엘리베이터: 이 통로 구간 옆에 붙은 것, 이 통로 끝 출입구 좌표로 놓은 것
     ee = getattr(engine, "ext_evs", None)
     for x in (ee.ext_evs if ee is not None else []):
@@ -101,12 +107,16 @@ def passage_profile_items(engine, name: str, t_off: float = 0.0) -> list:
     return items
 
 
-def _entrance_items(engine, ent, x0: float, t_off: float) -> list:
+def _entrance_items(engine, ent, x0: float, t_off: float, span=None) -> list:
+    """출입구·계단 구간 부재를 경로 종단에. span = 내려가는 계단 구간이면 구간 길이 (X = x0 + span − u, t 는 반대) — 아니면 X = x0 + u"""
     from entrances.entrance_data import EntranceElementData, EntranceFinishData
     from escalators.escalator_data import EscalatorPartData, EscalatorStepData
     from stairs.stair_data import StairFinishData
     items = []
     fr = ent.frame
+    rev = span is not None
+    X = (lambda u: x0 + span - u) if rev else (lambda u: x0 + u)
+    t_cut = -t_off if rev else t_off
     cf = getattr(engine, "corridor_fixtures", None)
     for e in (cf.elements if cf is not None else []):                  # 천장 조명
         if e.host == ent.name:
@@ -119,21 +129,31 @@ def _entrance_items(engine, ent, x0: float, t_off: float) -> list:
         if isinstance(m, EntranceFinishData) and m.kind == "FRAME":
             continue
         t0, t1 = m.t_range
-        cut = t0 - TOL <= t_off <= t1 + TOL
+        cut = t0 - TOL <= t_cut <= t1 + TOL
+        pt0 = -t1 if rev else t0                           # 통로 진행방향 왼쪽 + 기준 t 하한
         fin = isinstance(m, (EntranceFinishData, StairFinishData)) or (isinstance(m, EntranceElementData) and m.kind in ("PAVE", "LANDFIN", "ARCH"))
         esc = isinstance(m, (EscalatorPartData, EscalatorStepData))
-        if not cut and (fin or t0 < t_off):                # 너머: 절단면 왼쪽(+t) 부재만, 마감은 너머로 안 그림
+        if not cut and (fin or pt0 < t_off):               # 너머: 절단면 왼쪽(+t) 부재만, 마감은 너머로 안 그림
             continue
         cp = isinstance(m, EntranceElementData) and m.kind.startswith("CP_")
         layer = ("PROF_FINISH" if fin else "PROF_ESCALATOR" if esc else "PROF_CONCRETE") if cut else "PROF_BEYOND"
         if cp and cut:
             layer = "SEC_SIGN" if m.kind == "CP_SIGN" else "SEC_RAILING"           # 캐노피·출구 사인 (윤곽)
         hatch = cut and not fin and not esc and not cp
+        if layer == "PROF_BEYOND":                         # 너머 윤곽: 이어진 띠는 한 다각형 (곡선 전이의 잘게 나뉜 띠가 겹선으로 보임)
+            for run in _runs(m.shape.strips):
+                bot = [(X(st.s0), st.zb0) for st in run] + [(X(run[-1].s1), run[-1].zb1)]
+                top = [(X(run[-1].s1), run[-1].zt_end)] + [(X(st.s0), st.zt) for st in reversed(run)]
+                pts = bot + top
+                xs = [p[0] for p in pts]
+                items.append(ViewItem(name, layer, u0=min(xs), u1=max(xs), pts=pts))
+            continue
         for st in m.shape.strips:
-            pts = [(x0 + st.s0, st.zb0), (x0 + st.s1, st.zb1), (x0 + st.s1, st.zt_end), (x0 + st.s0, st.zt)]
+            pts = [(X(st.s0), st.zb0), (X(st.s1), st.zb1), (X(st.s1), st.zt_end), (X(st.s0), st.zt)]
             if max(abs(pts[3][1] - pts[0][1]), abs(pts[2][1] - pts[1][1])) < 1e-9:
                 continue
-            items.append(ViewItem(name, layer, u0=pts[0][0], u1=pts[1][0], pts=pts, hatch_layer="PROF_HATCH" if hatch else None))
+            items.append(ViewItem(name, layer, u0=min(pts[0][0], pts[1][0]), u1=max(pts[0][0], pts[1][0]), pts=pts,
+                                  hatch_layer="PROF_HATCH" if hatch else None))
         if isinstance(m, EntranceElementData):             # 천장 헌치 (세계 좌표 곧은 조각)
             px, py, nx, ny = _plane(fr.px, fr.py, fr.ux, fr.uy, t_off)
             for pc in m.pieces:
@@ -143,12 +163,27 @@ def _entrance_items(engine, ent, x0: float, t_off: float) -> list:
                     items.append(ViewItem(name, "PROF_CONCRETE", u0=min(p[0] for p in pts), u1=max(p[0] for p in pts), pts=pts,
                                           hatch_layer="PROF_HATCH"))
     lay = ent.layout
+    if getattr(lay, "stair_segment", False):
+        return items
     u_end = lay.u["end"]
     items.append(ViewItem(f"{ent.name}_GL", "PROF_CENTER", pts=[(x0 + u_end - 15.0 if u_end > 15 else x0, lay.ground),
                                                                  (x0 + u_end + 5.0, lay.ground)]))
     items.append(ViewItem(ent.name, "PROF_TEXT", pts=[], label=(f"{ent.name} ENTRANCE  G.L {lay.ground:.3f}",
                                                                 x0 + u_end - 10.0, lay.ground + 1.5, 0.6, "PROF_TEXT")))
     return items
+
+
+def _runs(strips) -> list:
+    """s 순으로 이어진(끝 = 다음 시작, 높이도 맞닿는) 띠 묶음"""
+    out = []
+    for st in sorted(strips, key=lambda x: x.s0):
+        if max(st.zt - st.zb0, st.zt_end - st.zb1) < 1e-9:
+            continue
+        if out and abs(out[-1][-1].s1 - st.s0) < 1e-9 and abs(out[-1][-1].zb1 - st.zb0) < 1e-6                 and abs(out[-1][-1].zt_end - st.zt) < 1e-6:
+            out[-1].append(st)
+        else:
+            out.append([st])
+    return out
 
 
 def profile_bounds(items) -> tuple:

@@ -42,6 +42,7 @@ def resolve_transfers(stations: list, label):
     for A in stations:
         A.transfer_passages = []
         A._transfers_ok = True
+        A._transfer_ends = {}                               # 상대 쪽 측벽 개구부 이름 → (이 정거장 설정, 환승통로 이름) — 실 벽 마감 구멍 크기
     for A in stations:
         specs = list(getattr(A, "transfers", []))
         for name, sp in zip(transfer_names(specs), specs):
@@ -85,7 +86,10 @@ def resolve_transfers(stations: list, label):
             if seg <= ledge + 1e-3:
                 raise ValueError(f"{what}: 마지막 구간({seg:.3f}m)이 정거장 {tgt} 아래층 외벽 턱({ledge:g}m)에 비해 너무 짧습니다")
             path = list(sp.path) + [PathVertex(WORLD, ex, ey, ez)]
-            A.transfer_passages.append(dataclasses.replace(
-                sp, name=name, path=path, transfer=tgt, end_z=ez, end_ledge=ledge, parent="", close_end=False))
+            tp = dataclasses.replace(sp, name=name, path=path, transfer=tgt, end_z=ez, end_ledge=ledge, parent="", close_end=False)
+            tp._target = B                                  # 상대 정거장 설정 (끝 접합부 마감 — passage_finish.transfer_tail)
+            A.transfer_passages.append(tp)
             fl = bst.floor_level(k)
-            B.induced_wall.append((f"{label(A)}_{name}", k, side, sb - a, sb + a, fl, fl + sp.inner_height, "PASSAGE"))
+            op = f"{label(A)}_{name}"
+            B.induced_wall.append((op, k, side, sb - a, sb + a, fl, fl + sp.inner_height, "PASSAGE"))
+            B._transfer_ends[op] = (A, name)

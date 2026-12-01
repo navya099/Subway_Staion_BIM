@@ -62,6 +62,7 @@ class PassageSpec:
     parent: str = ""
     close_end: bool = False
     finish: str = ""               # 마감 종류 (마감표 이름, 비우면 '통로') — 마감을 켜면 바닥·벽·천장 마감 (passage_finish)
+    stairs: list = dataclasses.field(default_factory=list)   # 계단 구간 [StairSegmentSpec] (passages.passage_stair — 높이차가 큰 구간에 계단·ESC)
     # 환승통로가 만든 통로만 (config.station_transfer — 입력 아님)
     transfer: str = ""             # 끝이 닿는 상대 정거장 이름 (비우면 일반 출구통로)
     end_z: Optional[float] = None  # 끝 꼭짓점(상대 측벽 바깥면) 바닥 절대 표고 = 상대 층 FL — 마지막 구간은 수평

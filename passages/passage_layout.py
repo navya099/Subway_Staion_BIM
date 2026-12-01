@@ -13,6 +13,7 @@ from config.widening import outer_at, widened
 from dataclasses import dataclass, field
 
 from helper.box_piece import BoxPiece
+from passages.passage_stair import check_stair_specs, layout_stair_segment, stair_spec_of
 from passages.passage_spec import STATION, WORLD
 from passages.passage_type import PassagePartKind
 
@@ -52,6 +53,7 @@ class PassageSegment:
     slope: float
     tp: float
     tn: float
+    stair: bool = False          # 계단 구간 (박스·계단·ESC = PassageLayout.stairs 의 출입구 모양 배치, 일반 조각 없음)
 
 
 @dataclass
@@ -69,6 +71,7 @@ class PassageLayout:
     branch_seg: int = -1         # 분기면 부모 구간 번호 (0 부터)
     branch_a: float = 0.0        # 분기면 부모 구간 축 위 접합 위치 (구간 시작 꼭짓점에서의 거리)
     segments: list = field(default_factory=list)   # PassageSegment — 구간마다 축·구배·연귀 (마감 배치가 같은 틀을 씀)
+    stairs: list = field(default_factory=list)     # 계단 구간 배치 (출입구 배치 모양 — passages.passage_stair)
 
     def pieces(self) -> list:
         return [p for e in self.elements for p in e.pieces]
@@ -324,7 +327,9 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
             raise ValueError(f"{what} {name}: 꼭짓점 {i + 1}→{i + 2} 구간({L:.3f}m)이 꺾임부 연귀 접합에 비해 너무 짧습니다")
         p, q = vs[i], vs[i + 1]
         slope = (q.z - p.z) / L
-        seg_frames.append(PassageSegment(i, run, p.x, p.y, p.z, ux, uy, L, slope, tp, tn))
+        seg_frames.append(PassageSegment(i, run, p.x, p.y, p.z, ux, uy, L, slope, tp, tn, stair=stair_spec_of(spec, i) is not None))
+        if seg_frames[-1].stair:                         # 계단 구간: 일반 박스 조각 대신 출입구 모양 배치 (아래)
+            continue
         for kind, code, sect in sections:
             lo = ledge if (i == 0 and kind == PassagePartKind.FLOOR and sect[0][1] < 0.0) else 0.0   # 바닥 슬래브만 (헌치는 FL 위)
             hi = L
@@ -352,15 +357,17 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
                        slope=slope, local={"seg": last, "run": run, "end": True})
         elements[f"S{run}_END"] = PassageElementLayout(f"S{run}_END", run, PassagePartKind.WALL, [end])
 
+    check_stair_specs(spec, name, len(segs))
+    stairs = [layout_stair_segment(cfg, spec, name, stair_spec_of(spec, sg.index), sg, vs, turns) for sg in seg_frames if sg.stair]
     if parent is not None:
         return PassageLayout(name=name, spec=spec, floor=k, side=side, vertices=vs, z_floor=e0,
                              elements=list(elements.values()), wall_opening=None, corners=corners,
-                             parent=parent.name, branch_seg=bseg, branch_a=ba, segments=seg_frames)
+                             parent=parent.name, branch_seg=bseg, branch_a=ba, segments=seg_frames, stairs=stairs)
     s0 = vs[0].s
     fl = st.floor_level(k)
     opening = (name, k, side, s0 - a, s0 + a, fl, fl + H)
     return PassageLayout(name=name, spec=spec, floor=k, side=side, vertices=vs, z_floor=e0,
-                         elements=list(elements.values()), wall_opening=opening, corners=corners, segments=seg_frames)
+                         elements=list(elements.values()), wall_opening=opening, corners=corners, segments=seg_frames, stairs=stairs)
 
 
 def cut_branch_opening(parent: PassageLayout, child: PassageLayout):

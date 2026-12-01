@@ -95,7 +95,9 @@ def passage_solids(lay) -> list:
     sect = [(-sp.half_out, -sp.floor_t), (sp.half_out, -sp.floor_t), (sp.half_out, sp.inner_height + sp.roof_t),
             (-sp.half_out, sp.inner_height + sp.roof_t)]
     out = [Convex(f"구간 {sg.index + 1}", BoxPiece(sg.x, sg.y, sg.ux, sg.uy, 0.0, sg.length, sect, sg.z, sg.slope, sg.tp, -sg.tn).faces())
-           for sg in lay.segments]
+           for sg in lay.segments if not sg.stair]
+    for st in getattr(lay, "stairs", []):                # 계단 구간: 출입구 모양 박스 (피트·올린 천장)
+        out += entrance_solids(st)
     ledge = getattr(sp, "end_ledge", 0.0)
     if ledge > 0 and lay.segments:                       # 환승통로 끝: 상대 아래층 벽 턱 위는 바닥 슬래브가 없음
         sg = lay.segments[-1]

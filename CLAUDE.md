@@ -13,7 +13,7 @@ xvfb-run -a python -m pytest -q     # 전체 테스트 (GUI 포함, 디스플레
 python -m pyflakes <소스 디렉터리>   # 소스는 경고 0 유지 (tests/ 에는 기존 미사용 import 경고가 일부 있음)
 ```
 
-- 현재 기준 **테스트 1562개 통과** (GUI 147개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
+- 현재 기준 **테스트 1568개 통과** (GUI 148개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
 - 코드 전체에서 길이 단위는 **m**, 각도 내부 단위는 rad.
 - 패키지 폴더에는 `__init__.py` 를 두지 않는다 (네임스페이스 패키지로 통일).
 
@@ -70,7 +70,7 @@ openings/                   슬래브 오프닝: kind, spec(입력), data(BIM), 
 stairs/                     직선 계단: spec(입력), layout(단수·런/계단참·띠·자동 오프닝 계산), finish(계단 마감: 경사 슬래브 + 계단석), enclosure(옆 벽체·하부 창고 = 자동 실), check(검증), data/shape/package/engine
 escalators/                 에스컬레이터: spec(입력·형상 상수), layout(WP·부재 띠·위층 오프닝·하부 피트), check(검증·간섭), data/package/engine
 elevators/                  엘리베이터: spec(승강로·카·문 입력), layout(정지 바닥·피트/천장 채움·출입구·슬래브 오프닝), check(검증·간섭), data/engine; 외부 EV: ext_ev(입력·위치 기준·배치), ext_ev_engine, ext_ev_overlap(입체 겹침)
-passages/                   출구통로: spec(경로 꼭짓점 입력), layout(경로 해석·연귀·부재 조각·측벽 오프닝), check(검증·간섭), data/package/engine
+passages/                   출구통로: spec(경로 꼭짓점 입력), layout(경로 해석·연귀·부재 조각·측벽 오프닝), stair(통로 안 계단 구간 → 출입구 모양 배치), check(검증·간섭), data/package/engine
 ventilations/               환기구: spec(연속박스 단면·그릴 입력), layout(수직구·칸별 오프닝·그릴 조각), check(검증·간섭), data/engine
 entrances/                  출입구: spec(입력·구역 폭), layout(지표 EL 기준 자동 계산: 박스·계단·에스컬레이터 띠, EntranceFrame), check(검증), data/engine
 helper/                     prism_member.py(각기둥/스윕 기하), strip_member.py(s 방향 띠 부재: 계단·에스컬레이터 공통), box_piece.py(세계 좌표 곧은 압출 조각 + 연귀 끝단·평면 절단: 출구통로), view_item.py(2D 윤곽), geometry_helper.py, trap_region.py(사다리꼴 영역 불 연산·경계·덩어리: 확폭 실·마감)
@@ -207,7 +207,14 @@ samples/                    예제 선형(JSON/xyz/LandXML, 실제 Civil 3D 파�
   - **3단계 환승통로(`config/station_transfer.py`, 사용자 지정: 새 탭 '19.환승' / 끝은 시작과 같은 규칙 / 경사 통로만)**: `cfg.transfers = [TransferSpec]`(PassageSpec + `target` 상대 정거장 이름·`target_floor`, 이름 비우면 TR{k}). 경로 입력은 출구통로와 같고 **끝 꼭짓점은 넣지 않음** — apply_links 끝에서 `resolve_transfers`: 마지막 입력 꼭짓점에서 상대 선형에 내린 수선의 발을 그 쪽 상대 외벽 바깥면(확폭 포함)까지 → 끝 꼭짓점(WORLD, 바닥 = 상대 층 FL `end_z`, 마지막 구간은 상대 벽에 직각·수평 — 마지막 입력 꼭짓점 높이는 비우면 자동, 다르면 오류), `A.transfer_passages` 에 끝 꼭짓점을 더한 PassageSpec 복사본(`transfer` = 상대 이름) → **출구통로와 같은 배치·구조·마감·3D·IFC·평면·경로 종단**(layout_passages 가 cfg.passages + transfer_passages, `PassageLayout.transfer`), 자기 측벽 개구부, 상대 `induced_wall` 에 같은 크기 개구부(종류 PASSAGE). 상대 아래층 외벽이 더 두꺼우면 마지막 구간 바닥 슬래브를 턱 폭만큼 앞에서 끝냄(`end_ledge`, 겹침 검사 `passage_solids` 도), 상대 위층 외벽이 더 바깥·내공 높이 초과·개구부가 상대 내공 길이 밖·꼭짓점이 상대 외벽 안·상대 없음/자기 자신/층 범위 → 오류, 붙은 정거장이 없는데 환승통로가 있으면 오류(`_transfers_ok`). 출구 사인 없음, 출입구 못 붙임, 이름은 출구통로와 함께 중복 검사. 정거장끼리 겹침 검사에서 환승통로 끝은 상대 종단구배 × 통로 반폭만큼 허용(수평 통로가 구배 진 벽 턱에 닿음).
     - GUI: `TransferTab`(PassageTab 하위 클래스 — `WHAT`·`DRAFTS_KEY`·`HELP`·`_top_extra` 훅, '분기·끝 폐합' 자리에 '상대' 정거장 콤보(`entries['station_names']` = 편집 중이 아닌 정거장)·'층'), `TransferDraft`(PassageDraft + target·target_floor, `EMPTY_LAST_Z`), 프로젝트 파일 `transfer_drafts`, 미리보기 경로 편집 종류 `TRANSFER`(분홍, 끝 꼭짓점 제외). 정거장 줄을 고치면 탭을 다시 그림.
     - 실무 샘플(김포공항): 공항철도 B1F ↔ 김포도시철도 B1F 환승통로(공항철도 s 170, 꼭짓점 4개 — 꺾임 앞뒤 수평이라 경사는 일직선 구간에) 길이 34.9m, 두 측벽 개구부 4 × 3.
-    - 남은 것(4단계): 상대 쪽 접합부 마감(개구부 안 바닥·벽·천장 연장), 통로 안 계단·ESC(높이차가 큰 환승).
+  - **4단계 A 상대 쪽 접합부 마감(사용자 지정: 시작 쪽과 같은 규칙)**: `passage_finish.transfer_tail(lay)` = (상대 구조 벽 두께, 상대 실 벽 마감 표면, 마감재 두께, 걸레받이 뒷면) — 부속 박스 끝 연장(`passage_tail`) 코드로 마지막 구간 끝을 늘림(바닥 = 상대 구조 벽 안쪽 면, 벽 마감 = 상대 실 벽 마감 표면, 걸레받이 = 그쪽 걸레받이 뒷면, 천장판 = 그쪽 벽 마감재 뒷면). 상대 실 벽 마감은 **통로 마감 개구부만** 비움: `resolve_transfers` 가 `B._transfer_ends[개구부 이름] = (A, 통로 이름)`, `PassageSpec._target = B` → `room_wall_hole`·`room_wall_skirt_hole`(`_op_passage`)가 A 의 통로 마감 종류로. 남은 단순화: 수평 통로 마감과 구배 진 실 바닥 마감이 접합부에서 구배만큼(수 mm) 겹침(시작 쪽 출구통로와 같음).
+  - **4단계 B 통로 안 계단 구간(`passages/passage_stair.py`, 사용자 지정: 계단 구간 + 옆 ESC 선택 / 박스는 출입구와 같은 규칙 / 출구통로·환승통로 모두 / 구역 폭은 통로 내공 폭에 맞춤)**: `PassageSpec.stairs = [StairSegmentSpec(segment(꼭짓점 k → k+1), stair, escalator, escalator_side(오르는 방향 왼쪽 +1), escalator_zone, partition_t, lower/top_margin, 계단·ESC 제원)]`. 그 구간은 일반 박스 조각을 만들지 않고(`PassageSegment.stair`) `layout_stair_segment` 가 **출입구 배치 모양(EntranceLayout + segment·stair_segment·reversed)** 을 만듦 → `PassageLayout.stairs` → `EntranceEngine` 이 출입구와 함께 엔진 데이터로(가족 '통로 계단 구간', IFC IfcElementAssembly ObjectType `PASSAGE_STAIR` ⊃ IfcSlab·IfcWall·IfcStair·IfcTransportElement) → 3D·횡단·평면(outer_views)·IFC·DAE·웹(ESC 스텝 애니메이션 포함)이 출입구 길로.
+    - 구간 좌표 = 낮은 쪽 꼭짓점 원점, u = 높은 쪽(내려가는 구간은 뒤집음 `reversed`), t 왼쪽 +. `entrance_spec` = EntranceSpec 로 변환(내공 폭 = 통로 내공 폭, 계단 폭 = 남는 폭 ≥ 1.2, ESC 만이면 ESC 구역 = 내공 폭, 헌치 없음, 벽 두께 = 통로 벽). 걷는 면 = 양 끝 통로 바닥 마감면(마감 끄면 구조), 계단 = 출입구와 같은 자동 첫 챌판(하부 피트 끝, 바닥 아래로 가면 앞당김)·계단 마감 분리 구조, ESC = 정거장 상세 형상(곡선 전이·스텝·뉴얼).
+    - 박스: 바닥 = ESC 구역 트러스 하면(양 끝 피트) / 계단 구역 낮은 바닥 → 트러스 하면과 나란히 → 계단 도착 뒤 높은 바닥, 하면 = 피트 담은 구조 상면을 바닥 두께만큼 직각으로 내림(계단만이면 계단 구역 바닥 기준), 천장 하면 = 포락선(낮은 쪽 통로 천장 · 스텝 코 선 + (내공 − 바닥 마감) · 계단 피치선 + 같은 높이 · 높은 쪽 통로 천장) → 양 끝에서 앞뒤 통로 단면과 그대로 맞닿음. 측벽·칸막이벽(계단 구역 바닥 ~ 계단 슬래브 하면).
+    - 검사: 첫 구간 불가(접합부), 앞뒤 꼭짓점 꺾임 불가(일직선 꼭짓점을 더 넣음), 높이차 ≥ 0.5, 통로 내공 − 바닥 마감 ≥ ESC·계단 머리 높이, 구간 길이 ≥ 계단·ESC + 여유(필요 길이 안내), 구역 폭, 구간 번호 범위·중복. 겹침 검사 `passage_solids` 는 계단 구간 = 출입구 입체(`entrance_solids`).
+    - 통로 경로 종단(`path_profile`): 계단 구간을 펼친 X 에 맞춰 그림(내려가는 구간은 X 뒤집고 t 반대), 끝 출입구 찾기에서 계단 구간 제외. 너머 윤곽은 이어진 띠를 한 다각형으로(`_runs` — 곡선 전이의 0.05 띠가 겹선으로 보였음, 출입구도).
+    - GUI: 통로 탭(환승통로 탭도) 경로 표 아래 [+ 계단 구간] → 줄마다 구간 번호·계단·ESC·ESC 쪽(왼쪽/오른쪽)·ESC 구역 폭·−(`StairSegDraft`, 프로젝트 파일 `PassageDraft/TransferDraft.stairs`). 기본 구간 = 꼭짓점 높이가 다른 첫 구간.
+    - 남은 것: 계단 구간 실내 마감(바닥·벽·천장)·천장 기구, 계단 구간 위 분기·외부 EV(지금은 경사 구간이라 기존 검사가 오류로 막음), 여러 대 ESC.
   - 함께 고친 결함: 종단면의 붙은 정거장 조각 절단에서 접선 방향 좌표 부호가 반대라 조각마다 가운데를 기준으로 뒤집혀 3~4m 어긋남(직교 교차 시험은 대칭이라 못 잡음 — 50° 교차 시험 추가). 종단은 부재를 2m 이하 조각(`PROFILE_STEP`)으로 나눠 조각 자리의 기준 접선면으로 자름.
   - 실무 샘플(검단사거리 + 인천2호선 검단사거리역, LandXML 두 개, 약 50° 교차·11.8m 위 — 떨어져 있어 연결은 환승통로·연결 계단 단계): 엔진 4초, 종단면에 교차 정거장 단면, 횡단면에 비스듬한 단면.
   - 다음: 3단계 환승통로(양 끝 측벽 자동 오프닝), 4단계 연결부 마감·교차부 환승 계단·ESC, 붙은 정거장 EV·ESC 애니메이션, 웹 뷰어 '보이는 층'을 정거장별로.

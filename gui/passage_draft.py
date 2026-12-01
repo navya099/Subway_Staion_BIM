@@ -31,6 +31,30 @@ class VertexDraft:
     z: str = ""
 
 
+ESC_SIDES = {"왼쪽": 1, "오른쪽": -1}            # 계단 구간 ESC 쪽 (오르는 방향 기준)
+
+
+@dataclass
+class StairSegDraft:
+    """계단 구간 1개 (passages.passage_stair.StairSegmentSpec): 구간 번호(꼭짓점 k → k+1), 계단·ESC, ESC 쪽·구역 폭"""
+    segment: str = "2"
+    stair: bool = True
+    escalator: bool = True
+    side: str = "왼쪽"
+    esc_zone: str = "3.31"
+
+    def to_spec(self, where: str):
+        from passages.passage_stair import StairSegmentSpec
+        try:
+            k = int(str(self.segment).strip())
+        except ValueError:
+            raise ValueError(f"{where}: 계단 구간 번호는 정수여야 합니다 ('{self.segment}')") from None
+        if self.side not in ESC_SIDES:
+            raise ValueError(f"{where}: 에스컬레이터 쪽이 올바르지 않습니다 ('{self.side}')")
+        return StairSegmentSpec(segment=k, stair=bool(self.stair), escalator=bool(self.escalator), escalator_side=ESC_SIDES[self.side],
+                                escalator_zone=_num(self.esc_zone, where, "ESC 구역 폭", positive=True))
+
+
 @dataclass
 class PassageDraft:
     """출구통로 1개 (입력창 문자열 그대로 보관). floor: 통로가 붙는 층 번호 (1 = 최하층)"""
@@ -50,6 +74,7 @@ class PassageDraft:
     close_end: bool = False                # 경로 끝을 끝 벽으로 막음
     finish: str = "(통로)"                  # 마감 종류 ('(통로)' = 마감표 '통로')
     vertices: list = field(default_factory=list)
+    stairs: list = field(default_factory=list)     # 계단 구간 (StairSegDraft)
     EMPTY_LAST_Z = False                   # (클래스 속성) 마지막 꼭짓점 높이를 비워도 되나 — 환승통로
 
     def to_spec(self, where: str, start_station: float) -> PassageSpec:
@@ -77,7 +102,8 @@ class PassageDraft:
             top_haunch_w=nonneg("top_haunch_w", "상부 헌치 폭"), top_haunch_h=nonneg("top_haunch_h", "상부 헌치 높이"),
             bottom_haunch_w=nonneg("bottom_haunch_w", "하부 헌치 폭"), bottom_haunch_h=nonneg("bottom_haunch_h", "하부 헌치 높이"),
             name=self.name.strip(), parent=self.parent.strip(), close_end=bool(self.close_end),
-            finish="" if str(self.finish).strip() in ("", "(통로)") else str(self.finish).strip())
+            finish="" if str(self.finish).strip() in ("", "(통로)") else str(self.finish).strip(),
+            stairs=[d.to_spec(f"{where} 계단 구간 {k}") for k, d in enumerate(self.stairs, start=1)])
 
 
 def default_draft(floor: int, sta: float, t_face: float) -> PassageDraft:

@@ -165,3 +165,26 @@ def test_transfer_tab_gui(app, tmp_path):
     app.on_new()
     assert app.on_open(path)
     assert app.transfer_tab.drafts.items[0].target == "기존역" and app.transfer_tab.drafts.items[0].target_floor == "1"
+
+
+def test_transfer_end_junction_finish():
+    """4단계 A: 상대 쪽 접합부 마감 — 시작 쪽과 같은 규칙 (바닥은 상대 구조 벽 안쪽 면까지, 상대 실 벽 마감은 통로 마감 개구부만 비움)"""
+    from passages.passage_finish import FLOOR, room_wall_hole
+    cfg = two(20.0)
+    cfg.finish_settings.enabled = True
+    B = cfg.linked[0].cfg
+    B.finish_settings.enabled = True
+    cfg.transfers = [tr([(60.0, None, None), (60.0, 20.0, None)])]
+    cfg.validate()
+    eng = StationCADEngine(cfg)
+    (lay,) = cfg.passage_layouts()
+    from passages.passage_finish import ceiling_fit, passage_finish_type
+    ft = passage_finish_type(cfg, lay.spec)
+    a = lay.spec.half_in
+    Lp = lay.plan_length + 1.0 + 1.0                           # 기준 측벽 1.0 + 상대 측벽 1.0 (B2F 벽)
+    assert eng.passage_finishes.element("TR1", FLOOR).volume == pytest.approx(2 * a * ft.floor_t * Lp, rel=1e-9)
+    (op,) = B.induced_wall
+    h = room_wall_hole(B, op)
+    gap = ft.face - ft.wall_t
+    top = op[5] + ft.ffl + ft.ceiling_h if (ft.ceiling and ceiling_fit(lay.spec, ft)[0]) else op[6]   # 천장이 안 들어가면 개구부 높이
+    assert h == (pytest.approx(op[3] + gap), pytest.approx(op[4] - gap), op[5], pytest.approx(top))

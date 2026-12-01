@@ -2,8 +2,8 @@ import tkinter as tk
 from tkinter import ttk
 from gui import pick_buttons as PB
 
-from gui.passage_draft import (COLUMN_LABELS, MODES, PassageDraft, PassageDrafts, VertexDraft, default_draft,
-                               floor_label, preview)
+from gui.passage_draft import (COLUMN_LABELS, ESC_SIDES, MODES, PassageDraft, PassageDrafts, StairSegDraft, VertexDraft,
+                               default_draft, floor_label, preview)
 
 FONT = ("Malgun Gothic", 9)
 FONT_B = ("Malgun Gothic", 9, "bold")
@@ -148,6 +148,19 @@ class PassageTab:
             del vs[j]
             self.render()
 
+    def add_stair(self, idx):
+        """계단 구간 추가: 꼭짓점 높이가 다른 첫 구간(없으면 2번)"""
+        it = self.drafts.items[idx]
+        used = {str(s.segment).strip() for s in it.stairs}
+        k = next((str(j + 1) for j, (a, b) in enumerate(zip(it.vertices, it.vertices[1:]))
+                  if j > 0 and str(j + 1) not in used and str(a.z).strip() and str(b.z).strip() and a.z.strip() != b.z.strip()), "2")
+        it.stairs.append(StairSegDraft(segment=k))
+        self.render()
+
+    def remove_stair(self, idx, j):
+        del self.drafts.items[idx].stairs[j]
+        self.render()
+
     def set_floor(self, idx, floor_n: int):
         self.drafts.items[idx].floor = floor_n
         self.refresh_info()
@@ -241,7 +254,27 @@ class PassageTab:
         brow = tk.Frame(box)
         brow.pack(fill="x", pady=(2, 0))
         tk.Button(brow, text="+ 꼭짓점", font=FONT, command=lambda k=i: self.add_vertex(k)).pack(side="left")
+        tk.Button(brow, text="+ 계단 구간", font=FONT, command=lambda k=i: self.add_stair(k)).pack(side="right")
         PB.button(brow, "경로 선택 (미리보기에서 클릭)", lambda k=i: PB.pick_path(self, k, self.WHAT)).pack(side="left", padx=(6, 0))
+
+        for j, sd in enumerate(it.stairs):                       # 계단 구간: 구간 번호 · 계단 · ESC · ESC 쪽 · ESC 구역 폭
+            srow = tk.Frame(box)
+            srow.pack(fill="x", pady=(2, 0))
+            tk.Label(srow, text="계단 구간", font=FONT, fg="#AD1457").pack(side="left")
+            self._entry(srow, sd, "segment", (i, "st", j, "segment"), width=3).pack(side="left", padx=(2, 4))
+            for attr, label in (("stair", "계단"), ("escalator", "ESC")):
+                var = tk.BooleanVar(value=bool(getattr(sd, attr)))
+                self._vars[(i, "st", j, attr)] = var
+                var.trace_add("write", lambda *_, o=sd, a=attr, v=var: (setattr(o, a, v.get()), self.refresh_info()))
+                tk.Checkbutton(srow, text=label, variable=var, font=FONT).pack(side="left")
+            c = ttk.Combobox(srow, values=list(ESC_SIDES), state="readonly", width=5, font=FONT)
+            c.set(sd.side if sd.side in ESC_SIDES else "왼쪽")
+            c.bind("<<ComboboxSelected>>", lambda e, o=sd, cb=c: setattr(o, "side", cb.get()))
+            self._combos[(i, "st", j, "side")] = c
+            c.pack(side="left", padx=(2, 4))
+            tk.Label(srow, text="ESC 구역", font=FONT).pack(side="left")
+            self._entry(srow, sd, "esc_zone", (i, "st", j, "esc_zone"), width=5).pack(side="left", padx=(2, 0))
+            tk.Button(srow, text="−", font=FONT, width=2, command=lambda k=i, jj=j: self.remove_stair(k, jj)).pack(side="right")
 
         info = tk.StringVar(value="")
         self._info_vars.append((info, it))

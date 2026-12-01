@@ -69,14 +69,24 @@ def ceiling_fit(spec, ft) -> tuple:
     return need <= room + _EPS, need + (spec.inner_height - room)
 
 
+def _op_passage(cfg, op):
+    """측벽 오프닝 op 를 낸 통로 (배치, 그 통로 정거장 설정) — 다른 정거장 환승통로 끝이면 그 정거장 것, 없으면 (None, cfg)"""
+    owner = getattr(cfg, "_transfer_ends", {}).get(op[0])
+    if owner is not None:
+        A, name = owner
+        return next((x for x in A.passage_layouts() if x.name == name), None), A
+    return next((x for x in cfg.passage_layouts() if x.name == op[0]), None), cfg
+
+
 def room_wall_hole(cfg, op) -> tuple:
     """본체 측벽 오프닝 op (이름, 층, side, s0, s1, z0, z1, 종류) → 실 벽 마감에서 비울 (s0, s1, z0, z1).
-    출구통로이고 통로 마감이 있으면 통로 벽 마감재 뒷면 사이 × 바닥 ~ 통로 천장판 하면 (그 위·옆은 실 벽 마감이 덮음)"""
+    출구통로(다른 정거장 환승통로 끝 포함)이고 통로 마감이 있으면 통로 벽 마감재 뒷면 사이 × 바닥 ~ 통로 천장판 하면
+    (그 위·옆은 실 벽 마감이 덮음)"""
     s0, s1, z0, z1 = op[3], op[4], op[5], op[6]
     if len(op) < 8 or op[7] != "PASSAGE":
         return s0, s1, z0, z1
-    lay = next((x for x in cfg.passage_layouts() if x.name == op[0]), None)
-    ft = passage_finish_type(cfg, lay.spec) if lay is not None else None
+    lay, pc = _op_passage(cfg, op)
+    ft = passage_finish_type(pc, lay.spec) if lay is not None else None
     if ft is None:
         return s0, s1, z0, z1
     gap = ft.face - ft.wall_t if ft.wall_t > 0 else 0.0
@@ -90,8 +100,8 @@ def room_wall_skirt_hole(cfg, op) -> list:
     실 걸레받이 뒷면까지 들어가고, 실 걸레받이 끝면이 통로 걸레받이 앞면과 같은 면이 됨). 통로에 걸레받이가 없으면 없음"""
     if len(op) < 8 or op[7] != "PASSAGE":
         return []
-    lay = next((x for x in cfg.passage_layouts() if x.name == op[0]), None)
-    ft = passage_finish_type(cfg, lay.spec) if lay is not None else None
+    lay, pc = _op_passage(cfg, op)
+    ft = passage_finish_type(pc, lay.spec) if lay is not None else None
     if ft is None or not ft.has_skirt:
         return []
     front = ft.skirt_span(ft.face)[1]
@@ -115,6 +125,25 @@ def _host_station(cfg, lay):
     wst = abs(v0.t) - inner
     rf = room_finish_at(cfg, lay.floor, v0.s, lay.side * (inner - 0.01))
     return wst, (rf.face if rf is not None else 0.0), (rf.wall_t if rf is not None else 0.0), _back_of(rf)
+
+
+def transfer_tail(lay):
+    """환승통로 끝 (상대 정거장 측벽): (상대 구조 벽 두께, 상대 실 벽 마감 표면 거리, 그 마감재 두께, 걸레받이(없으면 마감재) 뒷면 거리)
+    — 시작 접합부와 같은 규칙으로 마지막 구간 끝을 늘림. 환승통로가 아니면 None"""
+    B = getattr(lay.spec, "_target", None)
+    if B is None:
+        return None
+    from config.widening import inner_min
+    from finishes.finish_clear import room_finish_at
+    k = lay.spec.target_floor
+    ve = lay.vertices[-1]
+    sb, tb = B.to_station(ve.x, ve.y, extend=True)
+    side = 1 if tb > 0 else -1
+    a = lay.spec.half_in
+    inner = inner_min(B, k, side, sb - a, sb + a)
+    rf = room_finish_at(B, k, sb, side * (inner - 0.01))
+    face = rf.face if rf is not None and rf.wall_t > 0 else 0.0
+    return abs(tb) - inner, face, (rf.wall_t if rf is not None else 0.0), _back_of(rf)
 
 
 def _rect(v0, v1, d0, d1):
@@ -174,8 +203,11 @@ def layout_passage_finishes(cfg) -> tuple:
         last = len(lay.segments) - 1
         fixtures = []
         from annexes.annex_finish import passage_tail
-        tail = None if sp.close_end else passage_tail(cfg, lay.name)    # 끝에 부속 박스: 박스 벽 두께를 지나 박스 실 벽 마감 표면까지
+        tail = None if sp.close_end else (transfer_tail(lay) if lay.transfer else passage_tail(cfg, lay.name))
+        # 끝에 부속 박스·환승 상대 정거장: 그 벽 두께를 지나 그쪽 실 벽 마감 표면까지
         for seg in lay.segments:
+            if seg.stair:                                  # 계단 구간: 실내 마감은 아직 없음 (passages.passage_stair)
+                continue
             L = seg.length
             end = L - sp.wall_t if (sp.close_end and seg.index == last) else L
             ke_end = 0.0 if (sp.close_end and seg.index == last) else None

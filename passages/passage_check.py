@@ -118,9 +118,10 @@ def layout_passages(cfg) -> list:
                                  f"내공 높이({parent.spec.inner_height:g}m)보다 큽니다")
             cut_branch_opening(parent, lay)
         else:
-            _, _, _, s0, s1, _, _ = lay.wall_opening
-            if s0 < -_EPS or s1 > st.length + _EPS:
-                raise ValueError(f"출구통로 {name}: 측벽 오프닝 s {s0:.3f} ~ {s1:.3f} 이(가) 내공 길이(0 ~ {st.length:g}m)를 벗어납니다")
+            _, fl, _, s0, s1, _, _ = lay.wall_opening
+            c0, c1 = st.s_clear(fl) if isinstance(fl, int) and 1 <= fl <= st.floors else (0.0, st.length)   # 층별 길이
+            if s0 < c0 - _EPS or s1 > c1 + _EPS:
+                raise ValueError(f"출구통로 {name}: 측벽 오프닝 s {s0:.3f} ~ {s1:.3f} 이(가) 내공 길이({c0:g} ~ {c1:g}m)를 벗어납니다")
         done[name] = lay
     from elevators.ext_ev import passage_front
     from passages.passage_layout import cut_wall_opening, ext_ev_hosts, host_position

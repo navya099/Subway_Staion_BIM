@@ -13,7 +13,7 @@ xvfb-run -a python -m pytest -q     # 전체 테스트 (GUI 포함, 디스플레
 python -m pyflakes <소스 디렉터리>   # 소스는 경고 0 유지 (tests/ 에는 기존 미사용 import 경고가 일부 있음)
 ```
 
-- 현재 기준 **테스트 1573개 통과** (GUI 148개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
+- 현재 기준 **테스트 1588개 통과** (GUI 149개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
 - 코드 전체에서 길이 단위는 **m**, 각도 내부 단위는 rad.
 - 패키지 폴더에는 `__init__.py` 를 두지 않는다 (네임스페이스 패키지로 통일).
 
@@ -49,6 +49,7 @@ config/                     모델·선형
   station_link.py           맞붙은 정거장 연결 개구부: LinkOpeningSpec(측벽) + apply_links(상대 측벽·슬래브 자동 개구부 induced_wall/induced_slab, 공유 슬래브 shared_cut/shared_fills)
   station_transfer.py       환승통로: TransferSpec → 끝 꼭짓점 자동(상대 측벽에 직각) + transfer_passages + 상대 측벽 개구부(induced_wall)
   station_cut.py            관통 절단: 시공 순서(목록 순서, 신규 = 마지막)로 앞 정거장 외곽만큼 뒤 정거장을 자름 — StationCut(foot·bands·z), floor_holes, cut_parts
+  floor_trim.py             층별 길이: 층별 시점·종점 줄임(StationParameters.trims) → 위층이 없는 구간(exposed)·아래층이 없는 구간(overhang)·줄인 자리(trim_holes)
   widening.py               구조물 확폭 WidenSpec + 층·쪽별 내공면/바깥면 폴리선(연귀) + 사다리꼴 분해(band) + 검증
   alignment*.py             Alignment 인터페이스, BP/EP 직선, HeadingAlignment
   curved_alignment.py       평면곡선(직선/원/완화곡선) + 종곡선, CubicSpiral(japaneseCubic)
@@ -87,7 +88,7 @@ assets/image/tile/          텍스처 이미지(metal_panel·granite·ceiling_pa
 assets/image/light/, mep/   조명(light_on/off)·설비 디퓨저(diffuser) 텍스처 (천장 기구 면 한 장)
 gui/                        station_tab / platform_tab / column_tab / room_tab / finish_tab / opening_tab / stair_tab / escalator_tab / elevator_tab / passage_tab / entrance_tab / vent_tab / tactile_tab / print_tab / sign_tab / prop_tab / annex_tab / link_tab / transfer_tab (탭 1~19, 제목은 짧게 '1.선형' …, 창 폭 880),
                             column_draft·room_draft·finish_draft·opening_draft·stair_draft·escalator_draft·elevator_draft·ext_ev_draft·passage_draft·entrance_draft·vent_draft·tactile_draft·train_draft·psd_draft·sign_draft·prop_draft·annex_draft·link_draft·print_draft(화면 비의존 입력 초안), tk_adapter(입력 → Config), project_file(프로젝트 저장/불러오기, 화면 비의존), station_set(다중 정거장: 저장된 상태 → entries·설정, 화면 비의존), preview_window(미리보기 창 + 선택 모드), pick_fill(고른 점 → 초안 값, 화면 비의존), pick_buttons(탭의 [선택] 버튼 공통)
-tests/                      test_patch, test_curved, test_sampled, test_landxml, test_openings, test_rooms, test_finishes, test_stairs, test_escalators, test_elevators, test_ext_ev, test_ev_fixtures, test_esc_anim, test_outer_views, test_passages, test_entrances, test_vents, test_project_file, test_output_options, test_preview, test_dae, test_tactile, test_train, test_psd, test_signs, test_passage_branch, test_widening, test_widening_phase2, test_web_viewer, test_web_light, test_web_walk, test_doors, test_fixtures, test_corridor_fixtures, test_props, test_prop_models, test_annexes, test_multi_station, test_skirting, test_stair_finishes, test_railings, test_stair_enclosure, test_smoke_barriers, test_stair_clearance, test_path_edit, test_passage_finish, test_layout_cache, test_path_profile, test_gui
+tests/                      test_patch, test_curved, test_sampled, test_landxml, test_openings, test_rooms, test_finishes, test_stairs, test_escalators, test_elevators, test_ext_ev, test_ev_fixtures, test_esc_anim, test_outer_views, test_passages, test_entrances, test_vents, test_project_file, test_output_options, test_preview, test_dae, test_tactile, test_train, test_psd, test_signs, test_passage_branch, test_widening, test_widening_phase2, test_web_viewer, test_web_light, test_web_walk, test_doors, test_fixtures, test_corridor_fixtures, test_props, test_prop_models, test_annexes, test_multi_station, test_skirting, test_stair_finishes, test_railings, test_stair_enclosure, test_smoke_barriers, test_stair_clearance, test_floor_length, test_path_edit, test_passage_finish, test_layout_cache, test_path_profile, test_gui
 samples/                    예제 선형(JSON/xyz/LandXML, 실제 Civil 3D 파일 포함)
 ```
 
@@ -100,6 +101,13 @@ samples/                    예제 선형(JSON/xyz/LandXML, 실제 Civil 3D 파�
 
 - 선형: BP/EP 직선, 곡선(원·완화곡선·종곡선), JSON, xyz txt/csv(1m 간격 등), LandXML(축 NE/EN 자동 판정, 단위 변환, 다중 선형 선택). 정거장 구간이 선형 범위 안에 있는지, 곡선 반경이 외곽 폭에 비해 너무 작지 않은지 `validate()` 가 검사.
 - 본체: 층별 층고 합산, 층별 외벽 두께, 3종 슬래브 두께(`floor_t`/`mid_t`/`roof_t`).
+- **층별 길이(`config/floor_trim.py`, 사용자 지정 — B1F 서쪽 부분처럼 층마다 길이가 다른 정거장)**: `StationParameters.trims = [(시점 줄임, 종점 줄임)]`(최하층부터, 비우면 모두 0 = 예전 그대로). `s_clear(n)` = 층 n 내공 s 범위 [a, L − b], `s_outer(n)` = 단부 벽 바깥면까지, `trimmed`. 내공 길이 L 은 모든 층을 담는 범위. 아무 층이나 짧거나 길어도 됨(위층이 아래층 밖으로 내밀어도 됨) — 단 **최하층(승강장층) 줄임은 아직 오류**(승강장·선로·PSD·열차가 0 ~ L 기준), 이웃 층이 길이 방향으로 1m 이상 겹쳐야 함, 줄인 내공 ≥ 1m.
+  - 벽: 층마다 단부 벽이 그 층 끝(`_wall_defs`), 측벽 = 그 층 내공 s 범위(확폭 조각도 `clip_s`). **위층이 없는 구간(exposed = 줄임이 다른 쪽만 — 같은 줄임이면 벽 두께가 달라도 없음)의 벽은 중간 슬래브 하면까지**(`_trim_tops`, 조각 `_P{k}`). 측벽 개구부가 그 층 측벽 밖이면 오류(통로·환기구 검사도 층 내공 범위).
+  - 슬래브(`SlabEngine._trim_defs`, 모두 사다리꼴 조각 경로 `cut_traps`): 바닥 = 최하층 외곽, 천장 = 최상층 외곽, 층 i/i+1 사이 = **중간**(아래층 내공 ∩ 위층 외곽 s 범위 — 위층 단부 벽은 중간 슬래브 위) + **노출 천장 `SLAB_{아래층}_ROOF`**(위층이 없는 아래층 외곽 전폭, **하면 = 중간 슬래브 하면 그대로·두께 roof_t**(사용자 지정 — 윗면이 위층 FL 과 다를 수 있음)) + **내민 바닥 `SLAB_{위층}_FLOOR`**(아래층이 없는 위층 외곽 전폭, 상면 = 위층 FL, 두께 floor_t). 셋 다 그 높이의 슬래브 번호(오프닝은 닿는 슬래브에만 — `_cut_openings(keep=…)`).
+  - 실·마감·기둥·검사: 줄인 자리 = `station_cut.floor_holes` 에 더함(`trim_holes`) → 줄인 층은 `has_pockets` 참(사다리꼴 실·마감 경로), `clear_traps`·`clear_contains_rect`(층 내공 범위)·`on_inner_face`(단부 내공면 = 그 층 끝), 기둥은 그 자리를 뺌. 다중 정거장 겹침 상자(`station_solids`·`_trimmed`·`station_cut.outline`)도 층 외곽 s 범위(노출 천장 윗면·내민 바닥 하면 포함).
+  - 평면도 제목 = 그 층 내공 길이·STA. GUI 1.선형 탭 층별 줄에 '시점 줄임'·'종점 줄임'(m, 비우면 0, 오른쪽 안내에 길이), 입력칸 `trim_s_n`/`trim_e_n`(프로젝트 파일 fields, 옛 파일 = 0).
+  - 검증(테스트): 벽·슬래브 서로 겹침 없음 + 무작위 점 4만 개에서 '층별 외곽(노출 천장·내민 바닥 포함) − 내공' = 정확히 콘크리트, 체적 공식 = 메쉬 = IFC(직선·곡선·확폭 함께).
+  - 남은 것: 최하층 줄임(승강장 길이), 노출 천장 위 방수·토피, 위층 내민 부분 아래 받침 기둥 자동.
 - **지표 EL(정거장 공통)**: `StationParameters.ground_el`(절대 표고, None = 지표 없음 — 평탄 지표 하나). 1.선형 탭 '지표 EL'(비우면 없음). 쓰는 곳: 수직구로 끝나는 환기구 상단(= 지표 + `VentSpec.protrusion`), 출입구(`EntranceSpec.ground_el` 이 None 이면 공통값, 둘 다 없으면 오류). 본체 토피 검사·지형 자료는 아직 없음.
 - **구조물 확폭(1단계: 구조, `config/widening.py`, `cfg.widenings`)**: `WidenSpec`(쪽 +1 = +t / −1 = −t, 적용 층(비면 모든 층), 완전 확폭 구간 `s_start`~`s_end`(None = 시점·종점 끝까지, 단부 벽도 넓어짐), 확폭량, 시작/끝 사선 전이 길이(None = 확폭량 = 45°, 0 = 직각 계단)). 실무 도면 사례: ESC 구간 국부 확폭(사선 전이), 정거장 끝까지 넓어지는 구간. 벽 밖 엘리베이터·특별피난계단 박스는 '본체 밖 구조물' 단계에서.
   - **종류 `WidenSpec.kind`**: `clear` = 내공 확폭(내공면이 이동, 아래 설명) | `wall` = **벽체 두께 증가**(내공면 고정, 벽 바깥면만 W/2 + 벽 두께 + e(s), 전이부는 바깥면만 사선 — 실무 ESC 구간 사례). 바깥면 = `outer_polyline` = 내공면을 띄운 선과 두께 증가 선의 위 포락선(`_envelope`). `wall` 은 측벽·단부 벽·바닥/천장 슬래브 외곽·위층이 두꺼워질 때의 중간 슬래브 받침만 바뀌고 내공(승강장·실·마감·검사)은 그대로 — 승강장은 `clear` 만(`specs_for(..., kind)`). 같은 층·쪽은 종류가 달라도 겹치면 오류. GUI 확폭 표 '종류' 칸(내공 확폭 | 벽체 두께).

@@ -80,6 +80,15 @@ class TkAdapter:
         # 층별 높이를 입력받아 합산 (총 높이 = 층 높이의 합). 슬래브는 본체 바닥 / 중간층 바닥 / 본체 천장 세 가지를 따로 받음
         floor_heights = [_float(entries, f"floor_height_{n}", f"{level_name(floors, n)} 층 높이") for n in range(1, floors + 1)]
         wall_ts = [_float(entries, f"wall_t_{n}", f"{level_name(floors, n)} 외벽 두께") for n in range(1, floors + 1)]
+
+        def trim(key, label):                     # 층별 시점·종점 줄임: 비우면(또는 입력칸이 없으면) 0
+            if key not in entries or not _text(entries, key):
+                return 0.0
+            return _float(entries, key, label)
+        trims = [(trim(f"trim_s_{n}", f"{level_name(floors, n)} 시점 줄임"), trim(f"trim_e_{n}", f"{level_name(floors, n)} 종점 줄임"))
+                 for n in range(1, floors + 1)]
+        if not any(a or b for a, b in trims):
+            trims = []
         station_p = StationParameters(
             start_station=_float(entries, "start_station"),
             length=_float(entries, "length"),
@@ -88,6 +97,7 @@ class TkAdapter:
             ground_el=None if "ground_el" not in entries or not _text(entries, "ground_el") else _float(entries, "ground_el"),
             floor_heights=floor_heights,
             wall_ts=wall_ts,
+            trims=trims,
             floor_t=_float(entries, "floor_t"),
             mid_t=_float(entries, "mid_t"),
             roof_t=_float(entries, "roof_t")

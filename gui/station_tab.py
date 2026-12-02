@@ -224,6 +224,9 @@ class StationTab:
         self.heights_frame.pack(fill="x", padx=15, pady=(2, 6))
         self._height_text: dict[int, str] = {}          # 층 번호 → 입력한 문자열 (층수를 바꿔도 보존)
         self._wall_text: dict[int, str] = {}
+        self._trim_s_text: dict[int, str] = {}           # 층별 시점·종점 줄임 (비우면 0 — 층마다 길이가 다른 정거장)
+        self._trim_e_text: dict[int, str] = {}
+        self._trim_vars: dict[tuple, tk.StringVar] = {}
         self._clear_labels: dict[int, tuple] = {}       # 층 번호 → (StringVar, Label)
         self.total_var = tk.StringVar(value="")
         self.floor_count = 0
@@ -248,15 +251,16 @@ class StationTab:
         self.floor_count = n
         for w in self.heights_frame.winfo_children():
             w.destroy()
-        for key in [k for k in self.entries if k.startswith(("floor_height_", "wall_t_"))]:
+        for key in [k for k in self.entries if k.startswith(("floor_height_", "wall_t_", "trim_s_", "trim_e_"))]:
             del self.entries[key]
         self._clear_labels.clear()
         self._height_vars.clear()
         self._wall_vars.clear()
+        self._trim_vars.clear()
         font, small = ("Malgun Gothic", 9), ("Malgun Gothic", 8)
         grid = tk.Frame(self.heights_frame)
         grid.pack(fill="x")
-        for col, title in enumerate(("층", "층 높이 (m)", "외벽 두께 (m)", "내공 높이 / 외곽 폭")):
+        for col, title in enumerate(("층", "층 높이 (m)", "외벽 두께 (m)", "시점 줄임", "종점 줄임", "내공 높이 / 외곽 폭")):
             tk.Label(grid, text=title, font=small, fg="#555555", anchor="w").grid(row=0, column=col, sticky="w", padx=(0, 8))
         last_h, last_w = str(DEFAULTS.floor_heights[0]), str(DEFAULTS.wall_ts[0])
         for i in range(1, n + 1):
@@ -274,16 +278,25 @@ class StationTab:
                 e.grid(row=i, column=col, sticky="w", padx=(0, 8), pady=1)
                 self.entries[f"{key}{i}"] = e
                 var.trace_add("write", lambda *a, i=i, v=var, store=store: (store.__setitem__(i, v.get()), self.refresh_heights()))
+            for col, (store, key) in enumerate(((self._trim_s_text, "trim_s_"), (self._trim_e_text, "trim_e_")), start=3):
+                var = tk.StringVar(value=store.setdefault(i, ""))
+                self._trim_vars[(key, i)] = var                  # 보관하지 않으면 회수되면서 변경 감지(trace)가 사라짐
+                e = tk.Entry(grid, width=7, font=font, textvariable=var)
+                e.grid(row=i, column=col, sticky="w", padx=(0, 6), pady=1)
+                self.entries[f"{key}{i}"] = e
+                var.trace_add("write", lambda *a, i=i, v=var, store=store: (store.__setitem__(i, v.get()), self.refresh_heights()))
             clear_var = tk.StringVar(value="")
             lbl = tk.Label(grid, textvariable=clear_var, font=small, fg="#555555", anchor="w")
-            lbl.grid(row=i, column=3, sticky="w")
+            lbl.grid(row=i, column=5, sticky="w")
             self._clear_labels[i] = (clear_var, lbl)
         tk.Label(self.heights_frame, textvariable=self.total_var, font=("Malgun Gothic", 9, "bold"), fg="#1565C0").pack(anchor="w", pady=(4, 0))
         tk.Label(self.heights_frame, justify="left", fg="#666666", font=small, wraplength=410,
                  text="층 높이 = 그 층 바닥 슬래브 상면 ~ 바로 위 슬래브 상면 (최하층은 본체 바닥 슬래브 상면, 최상층은 천장 슬래브 상면까지). "
                       "합계가 정거장 총 높이입니다. 길이·폭은 벽체 안쪽 면 사이(내공)이고 모든 층에서 고정입니다. "
                       "외벽 두께는 층마다 달라도 되고, 벽은 내공 바깥쪽에 붙어서 바깥면이 층마다 계단식으로 달라집니다 "
-                      "(외곽 폭 = 내공 폭 + 2 × 외벽 두께, 내공 높이 = 층 높이 − 위쪽 슬래브 두께).").pack(anchor="w")
+                      "(외곽 폭 = 내공 폭 + 2 × 외벽 두께, 내공 높이 = 층 높이 − 위쪽 슬래브 두께). "
+                      "시점·종점 줄임(m, 비우면 0)을 주면 그 층만 짧아집니다 (단부 벽이 그 자리에, 최하층은 줄일 수 없음). "
+                      "위층이 없는 아래층 부분은 천장 두께 슬래브, 아래층이 없는 위층 부분은 바닥 두께 슬래브가 됩니다.").pack(anchor="w")
         self.refresh_heights()
 
     def refresh_heights(self):
@@ -297,7 +310,17 @@ class StationTab:
                 return float(e.get()) if e is not None else None
             except ValueError:
                 return None
-        n, mid, roof, width = self.floor_count, num("mid_t"), num("roof_t"), num("width")
+        n, mid, roof, width, length = self.floor_count, num("mid_t"), num("roof_t"), num("width"), num("length")
+
+        def trim(key):
+            e = self.entries.get(key)
+            text = e.get().strip() if e is not None else ""
+            if not text:
+                return 0.0
+            try:
+                return float(text)
+            except ValueError:
+                return None
         heights = [num(f"floor_height_{i}") for i in range(1, n + 1)]
         for i, h in enumerate(heights, start=1):
             above, wt = (mid if i < n else roof), num(f"wall_t_{i}")
@@ -307,8 +330,15 @@ class StationTab:
                 lbl.configure(fg="#C62828")
             else:
                 clear_h, outer_w = h - above, width + 2 * wt            # 안쪽 면(내공)은 고정이므로 외곽 폭이 층마다 달라짐
-                var.set(f"→ 내공 높이 {clear_h:.2f} m · 외곽 폭 {outer_w:.2f} m")
-                lbl.configure(fg="#C62828" if clear_h <= 0 or wt <= 0 else "#555555")
+                a, b = trim(f"trim_s_{i}"), trim(f"trim_e_{i}")
+                bad = a is None or b is None or a < 0 or b < 0
+                txt = f"→ 내공 높이 {clear_h:.2f} m · 외곽 폭 {outer_w:.2f} m"
+                if bad:
+                    txt += " · 줄임 확인"
+                elif (a or b) and length is not None:
+                    txt += f" · 길이 {length - a - b:.2f} m"
+                var.set(txt)
+                lbl.configure(fg="#C62828" if clear_h <= 0 or wt <= 0 or bad else "#555555")
         ok = all(h is not None for h in heights)
         self.total_var.set(f"총 높이 H = {sum(heights):.2f} m   ({n}개 층 합계)" if ok else "총 높이: 입력값을 확인하세요")
         if "mid_t" in self.entries:                       # 1개 층이면 중간층 바닥 슬래브가 없음

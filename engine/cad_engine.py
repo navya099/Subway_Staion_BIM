@@ -233,7 +233,8 @@ class StationCADEngine:
             items += OV.to_plan_coords(self.cfg, outer, world_mode)
             draw_view_items(msp, items, dv=dv)
             level = " GROUND" if n == ground else f" {p.level_name(n)}" if p.floors > 1 else ""
-            msp.add_text(f"STATION PLAN VIEW{level} (CUT LEVEL: {'GL' if n == ground else 'FL'}+{cut_h:.1f}m, CLEAR L={p.length}m, W={p.width}m, STA {self._fmt_sta(0.0)} ~ {self._fmt_sta(p.length)}){suffix}",
+            c0, c1 = p.s_clear(n) if n != ground else (0.0, p.length)          # 층별 길이: 그 층 내공 범위
+            msp.add_text(f"STATION PLAN VIEW{level} (CUT LEVEL: {'GL' if n == ground else 'FL'}+{cut_h:.1f}m, CLEAR L={c1 - c0}m, W={p.width}m, STA {self._fmt_sta(c0)} ~ {self._fmt_sta(c1)}){suffix}",
                          dxfattribs={'height': 1.5, 'layer': 'PLAN_TEXT'}).set_placement((title_at[0], title_at[1] + dv))
         return doc
 

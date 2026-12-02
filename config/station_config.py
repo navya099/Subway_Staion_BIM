@@ -36,6 +36,9 @@ class StationParameters:
         sta_tick: 평면도 측점 표기 간격 (m)
         ground_el: 지표면 절대 표고 (m, 정거장 공통 — 평탄 지표). None = 지표 없음. 수직구로 끝나는 환기구 상단
             (= 지표 + 지상 돌출 높이)과 출입구(따로 주지 않으면)의 기준
+        trims: 층별 (시점 줄임, 종점 줄임) m, 최하층부터. 비우면 모두 0. 층 n 의 내공 s 범위 = [시점 줄임, L − 종점 줄임]
+            (그 층 단부 벽은 그 자리에, 길이 L 은 모든 층을 담는 범위). 위층이 없는 아래층 부분은 천장 두께 슬래브(하면 = 중간 슬래브 하면),
+            아래층이 없는 위층 부분은 바닥 두께 슬래브(상면 = 그 층 FL) — config/floor_trim.py
     """
     start_station: float = 0.0
     length: float = 200.0          # L (m) 내공 길이
@@ -49,6 +52,7 @@ class StationParameters:
     sta_tick: float = 20.0         # 평면도 측점 표기 간격 (m)
     ground_el: Optional[float] = None   # 지표면 절대 표고 (m), None = 지표 없음
     level_names: Optional[list] = None  # 층 이름 (최하층부터, None = B?F 자동) — 부속 박스가 본체 층 이름을 씀
+    trims: list = dataclasses.field(default_factory=list)    # 층별 (시점 줄임, 종점 줄임) m, 최하층부터 — 비우면 모두 0
 
     def __post_init__(self):
         if not self.wall_ts:                    # 층별 외벽 두께를 주지 않으면 모든 층 기본 두께
@@ -87,8 +91,33 @@ class StationParameters:
         return self.width + 2.0 * self.wall_t_at(floor_n)
 
     def outer_length(self, floor_n: int) -> float:
-        """층 floor_n 의 외곽 길이 = 내공 길이 + 양쪽 마감벽 두께"""
-        return self.length + 2.0 * self.wall_t_at(floor_n)
+        """층 floor_n 의 외곽 길이 = 그 층 내공 길이 + 양쪽 마감벽 두께"""
+        a, b = self.s_clear(floor_n)
+        return b - a + 2.0 * self.wall_t_at(floor_n)
+
+    # ---------- 층별 길이 (시점·종점 줄임) ----------
+    def trim_at(self, floor_n: int) -> tuple:
+        """층 floor_n 의 (시점 줄임, 종점 줄임) — 주지 않은 층은 (0, 0)"""
+        if self.trims and 1 <= floor_n <= len(self.trims) and self.trims[floor_n - 1]:
+            a, b = self.trims[floor_n - 1]
+            return float(a or 0.0), float(b or 0.0)
+        return 0.0, 0.0
+
+    @property
+    def trimmed(self) -> bool:
+        """층마다 길이가 다른가 (줄인 층이 하나라도 있나)"""
+        return any(a > 0 or b > 0 for a, b in (self.trim_at(n) for n in range(1, self.floors + 1)))
+
+    def s_clear(self, floor_n: int) -> tuple:
+        """층 floor_n 의 내공 s 범위 (단부 벽 안쪽 면)"""
+        a, b = self.trim_at(floor_n)
+        return a, self.length - b
+
+    def s_outer(self, floor_n: int) -> tuple:
+        """층 floor_n 의 외곽 s 범위 (단부 벽 바깥면)"""
+        a, b = self.s_clear(floor_n)
+        w = self.wall_t_at(floor_n)
+        return a - w, b + w
 
     def slab_above_t(self, floor_n: int) -> float:
         """층 floor_n 바로 위 슬래브 두께 (최상층은 천장 슬래브)"""
@@ -117,6 +146,23 @@ class StationParameters:
             raise ValueError(f"층별 외벽 두께 개수({len(self.wall_ts)})가 층수({self.floors})와 다릅니다")
         for n, wt in enumerate(self.wall_ts, start=1):
             _positive(wt, f"{self.level_name(n)} 외벽 두께")
+        if self.trims:
+            if len(self.trims) != self.floors:
+                raise ValueError(f"층별 시점·종점 줄임 개수({len(self.trims)})가 층수({self.floors})와 다릅니다")
+            for n in range(1, self.floors + 1):
+                a, b = self.trim_at(n)
+                if not (math.isfinite(a) and math.isfinite(b)) or a < 0 or b < 0:
+                    raise ValueError(f"{self.level_name(n)} 시점·종점 줄임은 0 이상이어야 합니다 ({a:g}, {b:g})")
+                if self.length - a - b < 1.0:
+                    raise ValueError(f"{self.level_name(n)} 시점·종점 줄임({a:g} + {b:g}m)이 너무 커서 내공 길이가 1m 미만입니다")
+            if self.trim_at(1) != (0.0, 0.0):
+                raise ValueError(f"{self.level_name(1)}(최하층 = 승강장층) 길이 줄임은 아직 지원하지 않습니다 — "
+                                 "내공 길이 L 을 최하층 길이로 하고 위층을 줄이세요")
+            for n in range(1, self.floors):
+                (a0, a1), (b0, b1) = self.s_outer(n), self.s_outer(n + 1)
+                if min(a1, b1) - max(a0, b0) < 1.0:
+                    raise ValueError(f"{self.level_name(n)} 와 {self.level_name(n + 1)} 이(가) 길이 방향으로 겹치지 않습니다 "
+                                     "(층별 시점·종점 줄임을 확인하세요)")
         for n in range(1, self.floors + 1):
             if self.clear_height(n) <= 0:
                 kind = "천장" if n == self.floors else "중간층 바닥"

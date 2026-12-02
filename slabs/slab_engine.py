@@ -1,4 +1,5 @@
 from columns.circle_column import CircleColumn
+from config.floor_trim import clip_s, exposed, overhang, trimmed
 from config.widening import mid_slab_traps, outline_traps, widened
 from config.master_config import StationProjectConfig
 from helper import prism_member as PM
@@ -54,6 +55,53 @@ class SlabEngine:
         defs.append((SlabKind.ROOF, p.floors, p.height - p.roof_t, p.roof_t, -wn, L + wn, -hw - wn, hw + wn))   # 최상층 외곽
         return defs
 
+    def _trim_defs(self):
+        """층별 길이 (config.floor_trim): (용도, 소속 층, 슬래브 번호, 하단 높이, 두께, 사다리꼴 조각).
+        중간 = 아래층 내공 ∩ 위층 외곽 s 범위, 위층이 없는 아래층 부분 = 천장 두께(하면 = 중간 슬래브 하면) 아래층 외곽,
+        아래층이 없는 위층 부분 = 바닥 두께(상면 = 위층 FL) 위층 외곽. 슬래브 번호는 그 높이의 번호 (오프닝이 같은 번호로 뚫음)"""
+        p = self.sp
+        n = p.floors
+        defs = [(SlabKind.FLOOR, 1, 0, -p.floor_t, p.floor_t, outline_traps(self.cfg, 1, *p.s_outer(1)))]
+        for i in range(1, n):
+            up0, up1 = p.s_outer(i + 1)
+            c0, c1 = p.s_clear(i)
+            mid = clip_s(mid_slab_traps(self.cfg, i), max(c0, up0), min(c1, up1))
+            z_mid = p.floor_level(i + 1) - p.mid_t
+            if mid:
+                defs.append((SlabKind.MID, i + 1, i, z_mid, p.mid_t, mid))
+            ex = [t for a, b in exposed(self.cfg, i) for t in outline_traps(self.cfg, i, a, b)]
+            if ex:
+                defs.append((SlabKind.ROOF, i, i, z_mid, p.roof_t, ex))
+            ov = [t for a, b in overhang(self.cfg, i + 1) for t in outline_traps(self.cfg, i + 1, a, b)]
+            if ov:
+                defs.append((SlabKind.FLOOR, i + 1, i, p.floor_level(i + 1) - p.floor_t, p.floor_t, ov))
+        defs.append((SlabKind.ROOF, n, n, p.height - p.roof_t, p.roof_t, outline_traps(self.cfg, n, *p.s_outer(n))))
+        return defs
+
+    def _build_trimmed(self, names, by_level):
+        from helper import trap_region as TR
+        for kind, floor_n, slab_no, z_lo, thick, traps in self._trim_defs():
+            level = self.level_name(floor_n)
+            package = by_level.setdefault(level, SlabPackage(level=level, package_id=f"PKG_{level}_SLABS"))
+            s0, s1 = min(t[0] for t in traps), max(t[1] for t in traps)
+            t0, t1 = min(min(t[2], t[4]) for t in traps), max(max(t[3], t[5]) for t in traps)
+            pos_x, pos_y, pos_z, shape = self._member_dims(s0, s1, t0, t1, z_lo, thick)
+            slab = SlabData(
+                name=f"SLAB_{level}_{self._CODE[kind]}", family_name=self._FAMILY[kind], type_name=f"{int(round(thick * 1000))}mm",
+                level=level, pos_x=pos_x, pos_y=pos_y, pos_z=pos_z, rotation=0.0, material="Concrete_C24",
+                kind=kind, shape_type=SlabShapeType.RECTANGLE, shape=shape, slab_no=slab_no)
+            mine = lambda sp: TR.area(TR.intersect(traps, [TR.rect(sp.s_start, sp.s_end, sp.t_lo, sp.t_hi)])) > 1e-9
+            self._cut_openings(slab, names, (0.0, 0.0, 0.0, 0.0), z_lo, thick, traps=traps, keep=mine)
+            slab.cut_traps = True
+            region = (s0, s1, t0, t1)
+            polys = [(nm, poly) for nm, no, poly in self.cfg.induced_slab if no == slab_no]
+            shared = [q for _, no, ts in self.cfg.shared_cut if no == slab_no for q in ts]
+            if polys or shared:
+                self._cut_polys(slab, polys, region, z_lo, thick, extra=shared)
+            if self.cfg.cuts:
+                self._cut_by_stations(slab, kind, floor_n, region, z_lo, thick)
+            package.add_slab(slab)
+
     # ---------- 생성 ----------
     def _build_slab_bim_objects(self):
         p = self.sp
@@ -65,6 +113,10 @@ class SlabEngine:
         self.openings = self.cfg.all_openings()          # 직접 입력 + 계단 자동 오프닝
         names = resolve_names(self.openings)
         by_level: dict[str, SlabPackage] = {}
+        if trimmed(self.cfg):
+            self._build_trimmed(names, by_level)
+            self.slab_packages = sorted(by_level.values(), key=lambda k: -self._level_no(k.level))
+            return
         for slab_no, (kind, floor_n, z_lo, thick, s0, s1, t0, t1) in enumerate(self._slab_defs()):
             level = self.level_name(floor_n)
             package = by_level.setdefault(level, SlabPackage(level=level, package_id=f"PKG_{level}_SLABS"))
@@ -117,9 +169,10 @@ class SlabEngine:
         return SlabPiece(name=name, pos_x=pos_x, pos_y=pos_y, pos_z=pos_z, shape=shape,
                          trap=None if rect else (t0a, t1a, t0b, t1b))
 
-    def _cut_openings(self, slab: SlabData, names: list, region: tuple, z_lo: float, thick: float, traps=None):
-        """이 슬래브를 뚫는 오프닝 BIM 객체를 만들고, 남은 부분을 직사각형 조각으로 분해"""
-        specs = [(n, sp) for n, sp in zip(names, self.openings) if slab.slab_no in sp.slabs]
+    def _cut_openings(self, slab: SlabData, names: list, region: tuple, z_lo: float, thick: float, traps=None, keep=None):
+        """이 슬래브를 뚫는 오프닝 BIM 객체를 만들고, 남은 부분을 직사각형 조각으로 분해.
+        keep(오프닝 입력) = 이 슬래브에 닿는 오프닝만 (층별 길이: 같은 번호 슬래브가 여럿)"""
+        specs = [(n, sp) for n, sp in zip(names, self.openings) if slab.slab_no in sp.slabs and (keep is None or keep(sp))]
         if not specs and traps is None:
             return
         holes = []

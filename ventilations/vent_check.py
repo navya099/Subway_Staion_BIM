@@ -78,8 +78,10 @@ def layout_vents(cfg) -> list:
         lay = layout_vent(cfg, spec, name)
         lo = min(o[3] for o in lay.wall_openings)
         hi = max(o[4] for o in lay.wall_openings)
-        if lo < -_EPS or hi > st.length + _EPS:
-            raise ValueError(f"환기구 {name}: 측벽 오프닝 s {lo:.3f} ~ {hi:.3f} 이(가) 내공 길이(0 ~ {st.length:g}m)를 벗어납니다")
+        fl = lay.wall_openings[0][1]
+        c0, c1 = st.s_clear(fl) if isinstance(fl, int) and 1 <= fl <= st.floors else (0.0, st.length)   # 층별 길이
+        if lo < c0 - _EPS or hi > c1 + _EPS:
+            raise ValueError(f"환기구 {name}: 측벽 오프닝 s {lo:.3f} ~ {hi:.3f} 이(가) 내공 길이({c0:g} ~ {c1:g}m)를 벗어납니다")
         pieces = lay.concrete_pieces()
         for i, p in enumerate(pieces):                     # 이웃하지 않은 구간끼리 겹치면 경로가 스스로 교차
             for q in pieces[i + 1:]:

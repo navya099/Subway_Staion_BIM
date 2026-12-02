@@ -84,7 +84,7 @@ def _trimmed(cfg, floor: bool, roof: bool) -> list:
         z0 = (0.0 if floor else -st.floor_t) if n == 1 else st.floor_level(n)
         z1 = st.floor_level(n + 1) - (st.roof_t if roof and n == st.floors else 0.0)
         lim = st.width / 2.0 + w
-        ss = cfg.sample_s(-w, st.length + w)
+        ss = cfg.sample_s(*st.s_outer(n))                 # 층별 길이: 그 층 외곽 s 범위
         for a, b in zip(ss, ss[1:]):
             ring = []
             for s in (a, b):

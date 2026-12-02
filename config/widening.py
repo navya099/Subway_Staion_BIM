@@ -280,11 +280,12 @@ def mid_slab_traps(cfg, below: int) -> list:
 # ---------------------------------------------------------------- 2단계: 넓어진 내공 (실·마감·검사)
 def has_pockets(cfg, floor_n: Optional[int] = None) -> bool:
     """내공 확폭(CLEAR)이 있나 (floor_n 을 주면 그 층에). 다른 정거장이 관통해 잘린 층도 (내공 = 사다리꼴, config.station_cut)"""
+    from config.floor_trim import floor_trimmed
     from config.station_cut import cut_floor, has_cut
     ws = [w for w in getattr(cfg, "widenings", []) if w.kind == CLEAR]
     if floor_n is None:
-        return bool(ws) or has_cut(cfg)
-    return any(w.applies(floor_n) for w in ws) or cut_floor(cfg, floor_n)
+        return bool(ws) or has_cut(cfg) or cfg.station.trimmed
+    return any(w.applies(floor_n) for w in ws) or cut_floor(cfg, floor_n) or floor_trimmed(cfg, floor_n)
 
 
 def clear_traps(cfg, floor_n: int) -> list:
@@ -323,8 +324,8 @@ def inner_range(cfg, floor_n: int, side: int, s0: float, s1: float) -> tuple:
 def clear_contains_rect(cfg, floor_n: int, rect, tol: float = 1e-6) -> bool:
     """사각형 (s0, s1, t0, t1) 이 그 층 넓어진 내공 안인가"""
     s0, s1, t0, t1 = rect[:4]
-    L = cfg.station.length
-    if s0 < -tol or s1 > L + tol:
+    a, b = cfg.station.s_clear(floor_n)                  # 층별 길이 (줄인 층)
+    if s0 < a - tol or s1 > b + tol:
         return False
     from config.station_cut import floor_holes
     holes = floor_holes(cfg, floor_n)
@@ -337,8 +338,8 @@ def clear_contains_rect(cfg, floor_n: int, rect, tol: float = 1e-6) -> bool:
 
 def on_inner_face(cfg, floor_n: int, a: tuple, b: tuple, tol: float = 1e-6) -> bool:
     """선분 a–b (정거장 로컬 (s, t)) 가 그 층 내공면(확폭 포함) 위인가 — 단부 내공면(s = 0, L)도 포함"""
-    L = cfg.station.length
-    if abs(a[0] - b[0]) < tol and (abs(a[0]) < tol or abs(a[0] - L) < tol):
+    e0, e1 = cfg.station.s_clear(floor_n)                # 단부 내공면 (층별 길이로 줄인 층은 그 층 끝)
+    if abs(a[0] - b[0]) < tol and (abs(a[0] - e0) < tol or abs(a[0] - e1) < tol):
         return True
     st = cfg.station
     pad = st.max_wall_t + 1.0

@@ -1,4 +1,5 @@
 from config.master_config import StationProjectConfig
+from config.floor_trim import clip_s, exposed, trimmed
 from config.station_cut import cut_parts, has_cut
 from config.widening import outer_at, side_wall_traps, specs_for, widened
 from helper import prism_member as PM
@@ -49,16 +50,17 @@ class WallEngine:
         확폭(cfg.widenings)이 단부까지 이어지면 마감벽은 그 단부의 넓어진 바깥면까지. 측벽 범위는 확폭이 없을 때의 값
         (확폭이 있으면 측벽은 사다리꼴 조각으로 나뉨 — _widen_sides)"""
         p = self.sp
-        hw, wt, L = p.width / 2.0, p.wall_t_at(floor_n), p.length
-        o_s = (-outer_at(self.cfg, floor_n, -1, 0.0), outer_at(self.cfg, floor_n, 1, 0.0)) if widened(self.cfg) \
+        hw, wt = p.width / 2.0, p.wall_t_at(floor_n)
+        a, e = p.s_clear(floor_n)                          # 층별 길이: 줄인 층은 단부 벽이 그 층 끝에
+        o_s = (-outer_at(self.cfg, floor_n, -1, a), outer_at(self.cfg, floor_n, 1, a)) if widened(self.cfg) \
             else (-hw - wt, hw + wt)
-        o_e = (-outer_at(self.cfg, floor_n, -1, L), outer_at(self.cfg, floor_n, 1, L)) if widened(self.cfg) \
+        o_e = (-outer_at(self.cfg, floor_n, -1, e), outer_at(self.cfg, floor_n, 1, e)) if widened(self.cfg) \
             else (-hw - wt, hw + wt)
         return [
-            ("START", WallRole.START, "콘크리트-마감벽", -wt, 0.0, *o_s),
-            ("L", WallRole.LEFT, "콘크리트-외벽", 0.0, L, -hw - wt, -hw),
-            ("R", WallRole.RIGHT, "콘크리트-외벽", 0.0, L, hw, hw + wt),
-            ("END", WallRole.END, "콘크리트-마감벽", L, L + wt, *o_e),
+            ("START", WallRole.START, "콘크리트-마감벽", a - wt, a, *o_s),
+            ("L", WallRole.LEFT, "콘크리트-외벽", a, e, -hw - wt, -hw),
+            ("R", WallRole.RIGHT, "콘크리트-외벽", a, e, hw, hw + wt),
+            ("END", WallRole.END, "콘크리트-마감벽", e, e + wt, *o_e),
         ]
 
     def _widen_sides(self, package, floor_n: int, z_lo: float, z_hi: float):
@@ -68,7 +70,10 @@ class WallEngine:
                 continue
             wall = next(w for w in package.walls if w.role == role)
             pieces = []
-            for k, (s0, s1, i0, o0, i1, o1) in enumerate(side_wall_traps(self.cfg, floor_n, side), start=1):
+            traps = side_wall_traps(self.cfg, floor_n, side)
+            if trimmed(self.cfg):                                   # 층별 길이: 그 층 내공 s 범위만 (+t 쪽 좌표로 잘라 되돌림)
+                traps = clip_s(traps, *self.sp.s_clear(floor_n))
+            for k, (s0, s1, i0, o0, i1, o1) in enumerate(traps, start=1):
                 t0a, t1a, t0b, t1b = (i0, o0, i1, o1) if side > 0 else (-o0, -i0, -o1, -i1)
                 dims = self._piece_dims(s0, s1, (t0a + t0b) / 2.0, (t1a + t1b) / 2.0, z_lo, z_hi)
                 rect = abs(t0a - t0b) < 1e-9 and abs(t1a - t1b) < 1e-9
@@ -111,6 +116,8 @@ class WallEngine:
             self._widen_sides(package, floor_n, z_lo, z_hi)
             self.wall_packages.append(package)
         self._cut_openings()
+        if trimmed(self.cfg):
+            self._trim_tops()
         if has_cut(self.cfg):
             self._cut_by_stations()
 
@@ -119,6 +126,44 @@ class WallEngine:
         dims = self._piece_dims(s0, s1, (t0a + t0b) / 2.0, (t1a + t1b) / 2.0, z0, z1)
         rect = abs(t0a - t0b) < 1e-9 and abs(t1a - t1b) < 1e-9
         return SlabPiece(name=name, trap=None if rect else (t0a, t1a, t0b, t1b), **dims)
+
+    @staticmethod
+    def _base_trap(m) -> tuple:
+        from helper import trap_region as TR
+        s0, s1 = PM.s_range(m)
+        tr = getattr(m, "trap", None)
+        return (s0, s1, *tr) if tr else TR.rect(s0, s1, *PM.t_range(m))
+
+    def _trim_tops(self):
+        """층별 길이 (config.floor_trim): 위층이 없는 s 구간(exposed)의 벽은 천장 두께 슬래브 하면(= 중간 슬래브 하면)까지"""
+        p = self.sp
+        for floor_n, package in enumerate(self.wall_packages, start=1):
+            spans = exposed(self.cfg, floor_n)
+            if not spans:
+                continue
+            top = p.floor_level(floor_n + 1) - p.mid_t
+            for wall in package.walls:
+                new, hit = [], False
+                for m in wall.members:
+                    ms0, ms1 = PM.s_range(m)
+                    if not any(a < ms1 - 1e-9 and ms0 < b - 1e-9 for a, b in spans):
+                        new.append(m)
+                        continue
+                    hit = True
+                    base = self._base_trap(m)
+                    zb = PM.z_off(self.cfg, m)
+                    cuts = sorted({ms0, ms1, *[x for a, b in spans for x in (a, b) if ms0 < x < ms1]})
+                    for a, b in zip(cuts, cuts[1:]):
+                        zt = zb + m.shape.height
+                        if any(x - 1e-9 <= (a + b) / 2.0 <= y + 1e-9 for x, y in spans):
+                            zt = min(zt, top)
+                        if zt - zb <= 1e-6:
+                            continue
+                        new += [self._trap_wall_piece("", t, zb, zt) for t in clip_s([base], a, b) if t[1] - t[0] > 1e-6]
+                if hit:
+                    for k, m in enumerate(new, start=1):
+                        m.name = f"{wall.name}_P{k}"
+                    wall.pieces = new
 
     def _cut_by_stations(self):
         """관통 절단 (config.station_cut): 벽마다 앞 정거장 외곽 + 새 벽 자리를 자르는 높이 위에서 빼고,
@@ -174,6 +219,10 @@ class WallEngine:
             package = next(pk for pk in self.wall_packages if pk.level == level)
             role = WallRole.RIGHT if side > 0 else WallRole.LEFT          # 벽체 코드 R 이 t 큰 쪽 (_wall_defs)
             wall = next(w for w in package.walls if w.role == role)
+            ws0, ws1 = PM.s_range(wall)
+            if s0 < ws0 - 1e-6 or s1 > ws1 + 1e-6:
+                raise ValueError(f"{kind.label} {name}: 측벽 개구부 s {s0:.3f} ~ {s1:.3f} 이(가) {level} 측벽 범위"
+                                 f"({ws0:g} ~ {ws1:g}m — 층별 길이) 밖입니다")
             if any(decompose.overlap_area((s0, s1, z0, z1), (*o.s_range, *o.t_range)) > 1e-9 for o in wall.openings):
                 raise ValueError(f"{kind.label} {name}: {wall.name} 의 다른 통로·환기구·외부 EV·연결 오프닝과 겹칩니다")
             t0, t1 = PM.t_range(wall)
@@ -199,8 +248,10 @@ class WallEngine:
                     if not hit:
                         new.append(b)
                         continue
+                    bz0 = PM.z_off(self.cfg, b) if b is not wall else z_lo
+                    bz1 = bz0 + b.shape.height if b is not wall else z_hi
                     new += [SlabPiece(name="", **self._piece_dims(a, c, t0, t1, zl, zh))
-                            for a, c, zl, zh in decompose.subtract_rects((bs0, bs1, z_lo, z_hi), hit)]
+                            for a, c, zl, zh in decompose.subtract_rects((bs0, bs1, bz0, bz1), hit)]
                 for k, m in enumerate(new, start=1):
                     m.name = f"{wall.name}_P{k}"
                 wall.pieces = new
@@ -243,7 +294,7 @@ class WallEngine:
         items = []
         for package in self.wall_packages:
             for w in package.walls:
-                parts = w.pieces if (w.pieces and (widened(self.cfg) or has_cut(self.cfg))) else [w]   # 확폭·관통 절단 벽은 조각별
+                parts = w.pieces if (w.pieces and (widened(self.cfg) or has_cut(self.cfg) or trimmed(self.cfg))) else [w]   # 확폭·관통 절단 벽은 조각별
                 for m in parts:
                     if PM.cut_by_centerline(m, t_cut):
                         items.append(PM.profile_view(self.cfg, m, "PROF_CONCRETE", hatch_layer="PROF_HATCH", merge=True))
@@ -252,7 +303,7 @@ class WallEngine:
     def plan_items(self, cut_h, floor=1):
         """평면도: 본체 바닥 슬래브 상면(FL=0) + cut_h 높이에서 절단되는 벽체의 바깥/안쪽 윤곽 (층은 높이로 정해짐).
         확폭 사다리꼴 조각이 있으면 조각마다 다각형"""
-        if widened(self.cfg) or has_cut(self.cfg):
+        if widened(self.cfg) or has_cut(self.cfg) or trimmed(self.cfg):
             out = []
             for pk in self.wall_packages:
                 for w in pk.walls:

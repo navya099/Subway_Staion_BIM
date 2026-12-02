@@ -69,8 +69,7 @@ def _base(cfg, s):
 def outline(X, n: int) -> list:
     """X 층 n 바깥 외곽 (단부 벽 포함, 확폭 포함)"""
     from config.widening import outline_traps
-    w = X.station.wall_t_at(n)
-    return outline_traps(X, n, -w, X.station.length + w)
+    return outline_traps(X, n, *X.station.s_outer(n))       # 층별 길이: 그 층 외곽 s 범위
 
 
 def make_cut(E, X, name: str):
@@ -147,9 +146,11 @@ def cut_floor(cfg, n: int) -> bool:
 
 
 def floor_holes(cfg, n: int) -> list:
-    """층 n 에서 빼는 자리 (foot ∪ 새 벽 띠) — 잘리지 않는 층은 빈 목록"""
+    """층 n 에서 빼는 자리 (foot ∪ 새 벽 띠) — 잘리지 않는 층은 빈 목록.
+    층별 길이(config.floor_trim)로 줄인 시점·종점 쪽도 (내공에서 빠짐)"""
+    from config.floor_trim import trim_holes
     from helper import trap_region as TR
-    out = []
+    out = list(trim_holes(cfg, n)) if cfg.station.trimmed else []
     for c in getattr(cfg, "cuts", ()):
         if n in c.bands:
             out += c.foot + c.bands[n]

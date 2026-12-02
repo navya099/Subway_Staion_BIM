@@ -108,19 +108,28 @@ def passage_solids(lay) -> list:
 
 
 def station_solids(cfg) -> list:
-    """본체: 층마다 바깥면까지의 상자 (바닥 슬래브 하면 ~ 천장 슬래브 상면, 단부 벽 포함)"""
+    """본체: 층마다 바깥면까지의 상자 (바닥 슬래브 하면 ~ 천장 슬래브 상면, 단부 벽 포함).
+    층별 길이(config.floor_trim)면 그 층 외곽 s 범위, 위층이 없는 구간은 천장 두께 슬래브 윗면까지, 아래층이 없는 구간은 바닥 두께 슬래브 하면부터"""
+    from config.floor_trim import exposed, overhang
     from config.widening import outer_at
     st = cfg.station
     out = []
     for n in range(1, st.floors + 1):
         w = st.wall_t_at(n)
-        z0 = -st.floor_t if n == 1 else st.floor_level(n)
-        z1 = st.floor_level(n + 1)
-        ss = cfg.sample_s(-w, st.length + w)
+        s_lo, s_hi = st.s_outer(n)
+        ex, ov = exposed(cfg, n), overhang(cfg, n)
+        ss = cfg.sample_s(s_lo, s_hi)
         if cfg.widenings:
-            k = max(1, int((st.length + 2 * w) // 2.0))
-            ss = sorted(set(ss) | {-w + (st.length + 2 * w) * i / k for i in range(k + 1)})
+            k = max(1, int((s_hi - s_lo) // 2.0))
+            ss = sorted(set(ss) | {s_lo + (s_hi - s_lo) * i / k for i in range(k + 1)})
+        if ex or ov:
+            ss = sorted(set(ss) | {x for a, b in ex + ov for x in (a, b)})
         for a, b in zip(ss, ss[1:]):
+            m = (a + b) / 2.0
+            z0 = -st.floor_t if n == 1 else st.floor_level(n) - (st.floor_t if any(x <= m <= y for x, y in ov) else 0.0)
+            z1 = st.floor_level(n + 1)
+            if any(x <= m <= y for x, y in ex):
+                z1 = max(z1, z1 - st.mid_t + st.roof_t)
             lim = {}
             for sd in (1, -1):
                 lim[sd] = max(outer_at(cfg, n, sd, s) for s in (a, b)) if cfg.widenings else st.width / 2.0 + w

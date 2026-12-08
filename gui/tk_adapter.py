@@ -71,6 +71,17 @@ class TkAdapter:
     """TK변수 콜렉터"""
 
     @staticmethod
+    def _collect_section(entries) -> dict:
+        """본체 단면: 콤보가 '터널 …' 이면 section = tunnel + 아치 제원 (입력칸이 없으면 개착 박스)"""
+        if "section" not in entries or not _text(entries, "section").startswith("터널"):
+            return {}
+        from config.station_config import TunnelParams
+        return {"section": "tunnel", "tunnel": TunnelParams(
+            R1=_float(entries, "tun_R1", "터널 위 원호 반경 R1"), top_angle=_float(entries, "tun_top_angle", "터널 위 원호 각"),
+            R2=_float(entries, "tun_R2", "터널 옆 원호 반경 R2"), r2_angle=_float(entries, "tun_r2_angle", "터널 옆 원호 각"),
+            ts=_float(entries, "tun_ts", "터널 라이닝 두께"))}
+
+    @staticmethod
     def collect_entries(entries, validate: bool = True, name: str = "", linked=None) -> StationProjectConfig:
         """모든 탭의 데이터를 수집하여 Master Config 객체로 포장하고 제원을 검증.
         name = 정거장 이름, linked = 붙은 정거장 목록 (다중 정거장 — 기준 정거장 검증이 함께 검사), validate = False 면 검증 안 함"""
@@ -100,7 +111,8 @@ class TkAdapter:
             trims=trims,
             floor_t=_float(entries, "floor_t"),
             mid_t=_float(entries, "mid_t"),
-            roof_t=_float(entries, "roof_t")
+            roof_t=_float(entries, "roof_t"),
+            **TkAdapter._collect_section(entries),
         )
         platform_p = PlatformParameters(
             track_spacing=_float(entries, "track_spacing"),

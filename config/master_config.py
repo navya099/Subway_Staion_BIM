@@ -22,6 +22,7 @@ from ventilations.vent_check import check_vent_layouts, layout_vents
 from tactiles.tactile_layout import check_tactile
 from tactiles.tactile_spec import TactileSettings
 from config.widening import check_widenings
+from tunnels.tunnel_layout import check_tunnel, is_tunnel, tunnel_section
 from props.prop_spec import check_props
 from psds.psd_layout import check_psd
 from signs.sign_layout import check_signs
@@ -116,6 +117,8 @@ class StationProjectConfig:
         if not a.is_straight:
             # 곡선 안쪽 가장자리가 곡률 중심을 넘지 않도록: |곡률| * 반폭 < 0.5 (곡선반경 > 정거장 폭)
             half_w = st.width / 2.0 + st.max_wall_t + max((w.amount for w in self.widenings), default=0.0)   # 가장 바깥 외곽 기준
+            if is_tunnel(self):
+                half_w = tunnel_section(self).outer_half
             k_max = max(abs(self.curvature_at(s)) for s in self.sample_s(0.0, st.length, 2.0))
             if k_max * half_w >= 0.5:
                 raise ValueError(f"곡선반경({1.0 / k_max:.1f}m)이 정거장 외곽 폭({2 * half_w:g}m)에 비해 너무 작아 "
@@ -123,6 +126,8 @@ class StationProjectConfig:
         # 실 경계가 내공면에서 경계 벽 두께 이내면 내공면에 붙임 (입력 정규화: 이후 엔진·도면·마감은 붙인 값을 씀).
         # 계단·에스컬레이터 자동 오프닝이 아래층 천장 높이를 실 배치에서 찾으므로 그 전에
         check_widenings(self)
+        if is_tunnel(self):
+            check_tunnel(self)                                                  # 아치 제원·내공 박스가 아치 안·미지원 기능
         self.rooms = [r for r in self.rooms if not getattr(r, "auto", "")]      # 자동 실(계단 옆 벽체)은 아래에서 다시 만듦
         self.rooms = snap_rooms_to_clear(self.rooms, self.station, self.room_settings, self)
         from config.layout_cache import ATTR

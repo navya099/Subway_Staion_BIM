@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk
 from dataclasses import dataclass
+from types import SimpleNamespace
 from tkinter import filedialog, messagebox
 
 from config.alignment import Alignment
@@ -32,6 +33,9 @@ from gui.widen_draft import SIDES as WIDEN_SIDES
 from gui.widen_draft import WidenDraft, WidenDrafts
 from gui.pick_fill import num
 from preview.pick import LINE, PickRequest
+
+SECTION_LABELS = ("개착 박스", "터널 (1-아치)")    # 본체 단면 콤보 (tk_adapter 가 "터널" 로 시작하면 tunnel)
+
 
 class StationTab:
     def __init__(self, parent, entries_dict, on_floors_changed_callback):
@@ -123,7 +127,61 @@ class StationTab:
             if key in ("mid_t", "roof_t", "width"):   # 슬래브 두께/정거장 폭이 바뀌면 내공 표시를 갱신
                 var.trace_add("write", lambda *a: self.refresh_heights())
         self.refresh_heights()
+        self._build_section()
         self._build_widenings()
+
+    # ------------------------------------------------------------------ 본체 단면 (개착 박스 | 터널 1-아치)
+    def _build_section(self):
+        """본체 단면 종류 + 터널 아치 제원 (tunnels/tunnel_layout.py — 아치 중심 = 선형 중심, 내공 바닥선 = FL)"""
+        from config.station_config import TunnelParams
+        TP = TunnelParams()
+        font = ("Malgun Gothic", 9)
+        box = tk.LabelFrame(self.parent, text=" 본체 단면 ", font=("Malgun Gothic", 9, "bold"), padx=6, pady=3)
+        box.pack(fill="x", padx=15, pady=(8, 2))
+        row = tk.Frame(box)
+        row.pack(fill="x")
+        tk.Label(row, text="단면:", font=font).pack(side="left")
+        self._section_var = tk.StringVar(value=SECTION_LABELS[0])
+        combo = ttk.Combobox(row, values=SECTION_LABELS, state="readonly", width=14, font=font, textvariable=self._section_var)
+        combo.pack(side="left", padx=4)
+        self.entries["section"] = combo
+        self._section_info = tk.StringVar()
+        tk.Label(row, textvariable=self._section_info, font=font, fg="#555555").pack(side="left", padx=6)
+        arch = tk.Frame(box)
+        arch.pack(fill="x", pady=(2, 0))
+        for k, (key, lbl, val) in enumerate((("tun_R1", "위 원호 R1", TP.R1), ("tun_top_angle", "위 원호 각(°)", TP.top_angle),
+                                              ("tun_R2", "옆 원호 R2", TP.R2), ("tun_r2_angle", "옆 원호 각(°)", TP.r2_angle),
+                                              ("tun_ts", "라이닝 두께", TP.ts))):
+            tk.Label(arch, text=lbl, font=font).grid(row=k // 3, column=(k % 3) * 2, sticky="w")
+            var = tk.StringVar(value=f"{val:g}")
+            self._field_vars[key] = var
+            e = tk.Entry(arch, width=7, font=font, textvariable=var)
+            e.grid(row=k // 3, column=(k % 3) * 2 + 1, padx=(2, 10), sticky="w")
+            self.entries[key] = e
+            var.trace_add("write", lambda *a: self.refresh_section())
+        self._section_var.trace_add("write", lambda *a: self.refresh_section())
+        for key in ("width", "floor_t"):
+            if key in self._field_vars:
+                self._field_vars[key].trace_add("write", lambda *a: self.refresh_section())
+        self.refresh_section()
+
+    def refresh_section(self):
+        """터널이면 아치 내공 바닥 폭·꼭대기 높이 안내"""
+        if not hasattr(self, "_section_info"):
+            return
+        if not self._section_var.get().startswith("터널"):
+            self._section_info.set("측벽·천장 슬래브 (개착식)")
+            return
+        try:
+            from config.station_config import StationParameters, TunnelParams
+            from tunnels.tunnel_layout import tunnel_section
+            f = lambda k: float(self.entries[k].get())
+            tp = TunnelParams(R1=f("tun_R1"), top_angle=f("tun_top_angle"), R2=f("tun_R2"), r2_angle=f("tun_r2_angle"), ts=f("tun_ts"))
+            st = StationParameters(section="tunnel", tunnel=tp, floor_t=f("floor_t"))
+            sec = tunnel_section(SimpleNamespace(station=st))
+            self._section_info.set(f"내공 바닥 폭 {2 * sec.half:.2f} m · 외곽 폭 {2 * sec.outer_half:.2f} m · 꼭대기 FL+{sec.top:.2f} m")
+        except Exception:
+            self._section_info.set("→ 아치 제원을 확인하세요")
 
     # ------------------------------------------------------------------ 구조물 확폭
     def _build_widenings(self):

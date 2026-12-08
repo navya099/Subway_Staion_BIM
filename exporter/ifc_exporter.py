@@ -977,6 +977,26 @@ class IFCExporter:
             for el in els:
                 self._assign_material(el, material)
 
+    def export_tunnel(self, tunnel_engine):
+        """터널 단면 본체: 라이닝·단부 막이 = IfcWall(USERDEFINED TUNNEL_LINING / BULKHEAD), 중간 슬래브 날개 = IfcSlab(FLOOR) — 면 집합"""
+        by_level = {}
+        for x in getattr(tunnel_engine, "elements", []):
+            faces = [w.faces(self.config) for w in x.sweeps]
+            rep = self._product_shape([self._face_set(f) for f in faces], "Tessellation")
+            gid = ifcopenshell.guid.compress(uuid.UUID(x.guid).hex)
+            if x.kind == "WING":
+                el = self.file.create_entity("IfcSlab", GlobalId=gid, Name=x.name, Description=x.family_name, ObjectType=x.type_name,
+                                             ObjectPlacement=self._placement(), Representation=rep, PredefinedType="FLOOR")
+            else:
+                el = self.file.create_entity("IfcWall", GlobalId=gid, Name=x.name, Description=x.family_name,
+                                             ObjectType="TUNNEL_LINING" if x.kind == "LINING" else "BULKHEAD",
+                                             ObjectPlacement=self._placement(), Representation=rep, PredefinedType="USERDEFINED")
+            self._assign_material(el, x.material)
+            by_level.setdefault(x.level, []).append(el)
+        for level, els in by_level.items():
+            self.file.create_entity("IfcRelContainedInSpatialStructure", GlobalId=ifcopenshell.guid.new(),
+                                    RelatingStructure=self.storeys[level], RelatedElements=els)
+
     def export_shared_fills(self, fills):
         """공유 슬래브 채움 (교차부: 아래 정거장 천장 상면 ~ 위 정거장 FL) → IfcSlab USERDEFINED SHARED_FILL, 위 정거장 최하층 storey"""
         els = []

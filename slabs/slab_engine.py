@@ -1,4 +1,5 @@
 from columns.circle_column import CircleColumn
+from tunnels.tunnel_layout import end_t, is_tunnel, tunnel_section
 from config.floor_trim import clip_s, exposed, overhang, trimmed
 from config.widening import mid_slab_traps, outline_traps, widened
 from config.master_config import StationProjectConfig
@@ -52,6 +53,10 @@ class SlabEngine:
         defs = [(SlabKind.FLOOR, 1, -p.floor_t, p.floor_t, -w1, L + w1, -hw - w1, hw + w1)]          # 최하층 외곽
         for i in range(1, p.floors):              # 중간층 바닥 슬래브: 상면이 윗층 바닥 높이, 내공 영역 전체
             defs.append((SlabKind.MID, i + 1, p.floor_level(i + 1) - p.mid_t, p.mid_t, 0.0, L, -hw, hw))
+        if is_tunnel(self.cfg):           # 터널 단면: 바닥 = 아치 내공 바닥 폭 × 단부 막이까지, 천장 슬래브 없음 (그 위는 라이닝)
+            a, w = tunnel_section(self.cfg).half, end_t(self.cfg)
+            defs[0] = (SlabKind.FLOOR, 1, -p.floor_t, p.floor_t, -w, L + w, -a, a)
+            return defs
         defs.append((SlabKind.ROOF, p.floors, p.height - p.roof_t, p.roof_t, -wn, L + wn, -hw - wn, hw + wn))   # 최상층 외곽
         return defs
 

@@ -1,4 +1,5 @@
 from config.master_config import StationProjectConfig
+from tunnels.tunnel_layout import is_tunnel
 from config.floor_trim import clip_s, exposed, trimmed
 from config.station_cut import cut_parts, has_cut
 from config.widening import outer_at, side_wall_traps, specs_for, widened
@@ -85,6 +86,8 @@ class WallEngine:
         p = self.sp
         if any(wt <= 0 for wt in p.wall_ts):
             raise ValueError("외벽 두께는 0보다 커야 합니다.")
+        if is_tunnel(self.cfg):                                  # 터널 단면: 측벽·마감벽 대신 라이닝·단부 막이 (tunnels/tunnel_engine)
+            return
 
         for floor_n in range(1, p.floors + 1):
             level = self.level_name(floor_n)

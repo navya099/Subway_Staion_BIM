@@ -12,6 +12,19 @@ def _positive(value, label):
 
 
 @dataclasses.dataclass
+class TunnelParams:
+    """대단면 터널 정거장 단면 (1-아치, NATM 3심 아치 — tunnels/section_geom). 아치 중심 = 선형 중심, 내공 바닥선 = FL
+
+    R1 / top_angle: 위 원호 반경 (m) / 중심각 (도), R2 / r2_angle: 옆 원호 반경 / 중심각, ts: 라이닝 두께 (m)
+    (바닥 = 본체 바닥 슬래브 두께 floor_t — 라이닝 바닥도 같은 높이)"""
+    R1: float = 14.0
+    top_angle: float = 90.0
+    R2: float = 10.0
+    r2_angle: float = 69.0
+    ts: float = 0.8
+
+
+@dataclasses.dataclass
 class StationParameters:
     """정거장 제원 데이터 클래스 (GUI 초기값도 이 기본값을 그대로 사용)
 
@@ -53,10 +66,14 @@ class StationParameters:
     ground_el: Optional[float] = None   # 지표면 절대 표고 (m), None = 지표 없음
     level_names: Optional[list] = None  # 층 이름 (최하층부터, None = B?F 자동) — 부속 박스가 본체 층 이름을 씀
     trims: list = dataclasses.field(default_factory=list)    # 층별 (시점 줄임, 종점 줄임) m, 최하층부터 — 비우면 모두 0
+    section: str = "box"           # 본체 단면: box = 개착 박스 | tunnel = 1-아치 터널 (tunnels/tunnel_layout.py)
+    tunnel: Optional[TunnelParams] = None   # 터널 단면 제원 (section = tunnel 일 때, None 이면 기본값)
 
     def __post_init__(self):
         if not self.wall_ts:                    # 층별 외벽 두께를 주지 않으면 모든 층 기본 두께
             self.wall_ts = [DEFAULT_WALL_T] * len(self.floor_heights)
+        if self.section == "tunnel" and self.tunnel is None:
+            self.tunnel = TunnelParams()
 
     # ---------- 층 구성 (모든 엔진/내보내기가 이 메서드로만 높이를 계산한다) ----------
     @property
@@ -134,6 +151,8 @@ class StationParameters:
                          ("중간층 바닥 슬래브 두께", self.mid_t), ("본체 천장 슬래브 두께", self.roof_t),
                          ("측점 표기 간격", self.sta_tick)):
             _positive(v, label)
+        if self.section not in ("box", "tunnel"):
+            raise ValueError(f"본체 단면 종류를 알 수 없습니다 ({self.section!r} — box | tunnel)")
         if not isinstance(self.floor_heights, (list, tuple)) or len(self.floor_heights) < 1:
             raise ValueError("층별 높이가 비어 있습니다. 층수는 1 이상이어야 합니다")
         for n, h in enumerate(self.floor_heights, start=1):

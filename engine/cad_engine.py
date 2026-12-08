@@ -2,6 +2,8 @@ import math
 import os
 import ezdxf
 
+from tunnels.tunnel_engine import TunnelEngine
+from tunnels.tunnel_layout import tunnel_section
 from columns.column_engine import ColumnEngine
 from config.cadconfig import LAYER_DEFINITIONS
 from config.master_config import StationProjectConfig
@@ -37,7 +39,7 @@ from walls.wall_engine import WallEngine
 
 
 
-MESH_HOOKS = ("add_platform_mesh", "add_slab_mesh", "add_wall_mesh", "add_column_mesh", "add_stair_mesh", "add_escalator_mesh", "add_passage_mesh", "add_vent_mesh", "add_elevator_mesh", "add_partition_mesh", "add_finish_mesh", "add_entrance_mesh", "add_ext_ev_mesh", "add_tactile_mesh", "add_psd_mesh", "add_sign_mesh", "add_railing_mesh", "add_smoke_mesh", "add_passage_finish_mesh", "add_fixture_mesh", "add_prop_mesh", "add_annex_mesh", "add_linked_mesh")
+MESH_HOOKS = ("add_platform_mesh", "add_slab_mesh", "add_wall_mesh", "add_column_mesh", "add_stair_mesh", "add_escalator_mesh", "add_passage_mesh", "add_vent_mesh", "add_elevator_mesh", "add_partition_mesh", "add_finish_mesh", "add_entrance_mesh", "add_ext_ev_mesh", "add_tactile_mesh", "add_psd_mesh", "add_sign_mesh", "add_railing_mesh", "add_smoke_mesh", "add_passage_finish_mesh", "add_fixture_mesh", "add_prop_mesh", "add_annex_mesh", "add_linked_mesh", "add_tunnel_mesh")
 
 
 def add_engine_mesh(engine, msp):
@@ -75,6 +77,7 @@ class StationCADEngine:
         self.passage_finishes = PassageFinishEngine(config)
         self.corridor_fixtures = CorridorFixtureEngine(config, self.passage_finishes, self.entrances)
         self.annexes = AnnexEngine(config) if config.annexes else None
+        self.tunnel = TunnelEngine(config)                       # 터널 단면 본체 (라이닝·단부 막이·슬래브 날개 — 개착 박스면 빈 엔진)
         self.props = PropEngine(config, self)
         self.slabs.check_columns(self.columns)
         self.stairs.check_columns(self.columns)
@@ -82,6 +85,8 @@ class StationCADEngine:
         self.sub_engines = [self.platform, self.slabs, self.walls, self.columns, self.stairs, self.escalators, self.elevators,
                             self.passages, self.entrances, self.ext_evs, self.vents, self.rooms, self.finishes, self.tactiles, self.psds, self.signs,
                             self.railings, self.smokes, self.passage_finishes, self.fixtures, self.corridor_fixtures, self.props]
+        if self.tunnel.elements:
+            self.sub_engines.insert(3, self.tunnel)
         if self.annexes is not None:
             self.sub_engines.append(self.annexes)
         self.linked = LinkedEngine(config) if config.linked else None     # 다중 정거장 (환승 — 붙은 정거장)
@@ -163,14 +168,18 @@ class StationCADEngine:
         doc, msp = self._init_doc()
         p = self.cfg.station
         half_w = p.width / 2.0 + p.max_wall_t                    # 가장 바깥 외곽 기준 (내공 + 가장 두꺼운 벽)
-        drawing_spacing = (p.width + 2 * p.max_wall_t) * 2.5
+        top_h = p.height
+        if p.section == "tunnel":                                 # 터널 단면: 라이닝 외곽
+            sec = tunnel_section(self.cfg)
+            half_w, top_h = sec.outer_half, sec.top
+        drawing_spacing = 2 * half_w * 2.5
         for idx, sta in enumerate(sta_list):
             x_offset = idx * drawing_spacing
             align_lv = self.cfg.lv(sta)
 
             floor_top_z = align_lv - p.offset
             floor_bot_z = floor_top_z - p.floor_t
-            roof_top_z = floor_top_z + p.height
+            roof_top_z = floor_top_z + top_h
 
             # 주석 및 중심선
             msp.add_text(f"SECTION STA. {self._fmt_sta(sta)} (SLOPE {self.cfg.grade_permil(sta):.2f}‰)", dxfattribs={'height': 1.0, 'layer': 'SEC_TEXT'}).set_placement((x_offset, roof_top_z + 3.0))
@@ -373,6 +382,7 @@ class StationCADEngine:
         exporter.export_platforms(self.platform)
         exporter.export_slabs(self.slabs)
         exporter.export_walls(self.walls)
+        exporter.export_tunnel(self.tunnel)
         exporter.export_columns(self.columns)
         exporter.export_stairs(self.stairs)
         exporter.export_escalators(self.escalators)

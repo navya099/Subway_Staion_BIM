@@ -548,6 +548,8 @@ class StationBIMApp:
         for k, v in st.fields.items():
             if not k.startswith(FLOOR_KEYS) and isinstance(self.entries.get(k), tk.Entry):
                 self._set_entry(self.entries[k], v)
+        if "section" not in st.fields and isinstance(self.entries.get("section"), tk.Entry):
+            self._set_entry(self.entries["section"], "개착 박스")   # 옛 파일 = 개착 박스
         self._on_floors_changed()                # 층수에 맞게 층별 입력칸·탭을 다시 구성
         for k in [k for k in self.entries if k.startswith(("trim_s_", "trim_e_"))]:
             self._set_entry(self.entries[k], "")          # 옛 파일에는 줄임이 없음 (= 0)

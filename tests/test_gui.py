@@ -1,5 +1,5 @@
 """열별 기둥 입력 UI 테스트 (tkinter + 디스플레이 필요. Linux CI 에서는 xvfb-run -a pytest 로 실행, 없으면 건너뜀)"""
-import os, sys
+import copy, os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import ifcopenshell
@@ -2427,3 +2427,26 @@ def test_preview_browser_3d_live(app, monkeypatch):
         assert pv.live_label.cget("text") == f"브라우저 3D v1 · {lv.url}"
     finally:
         lv.stop()
+
+
+def test_tunnel_section_gui(app):
+    """1.선형 탭 '본체 단면' = 터널 → 아치 제원으로 터널 정거장, 프로젝트 상태 저장·복원 (옛 파일 = 개착 박스)"""
+    tab = app.station_tab
+    assert app.entries["section"].get() == "개착 박스"
+    assert TkAdapter.collect_entries(app.entries, validate=False).station.section == "box"
+    tab._section_var.set("터널 (1-아치)")
+    app.entries["tun_R1"].delete(0, "end")
+    app.entries["tun_R1"].insert(0, "15")
+    app.root.update()
+    assert "내공 바닥 폭" in tab._section_info.get()
+    st = TkAdapter.collect_entries(app.entries, validate=False).station
+    assert st.section == "tunnel" and st.tunnel.R1 == 15.0
+    state = app.collect_state()
+    assert state.fields["section"] == "터널 (1-아치)" and state.fields["tun_R1"] == "15"
+    tab._section_var.set("개착 박스")
+    app.apply_state(state)
+    assert app.entries["section"].get() == "터널 (1-아치)"
+    old = copy.deepcopy(state)
+    del old.fields["section"]
+    app.apply_state(old)
+    assert app.entries["section"].get() == "개착 박스"

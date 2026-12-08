@@ -96,6 +96,8 @@ class ColumnEngine:
         for floor_n in cp.target_floors:
             if not 1 <= floor_n <= p.floors:
                 raise ValueError(f"기둥 설정의 층 번호 {floor_n} 이(가) 층수 {p.floors} 범위를 벗어났습니다.")
+            if floor_n == p.floors and p.section == "tunnel":       # 터널 단면 최상층: 위는 아치 (받칠 천장 슬래브 없음) — 기둥 없음
+                continue
             level = self.level_name(floor_n)
             package = ColumnPackage(level=level, package_id=f"PKG_{level}_COLUMNS")
             from config.station_cut import floor_holes

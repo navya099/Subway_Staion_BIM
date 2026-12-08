@@ -210,14 +210,42 @@ class WallEngine:
                     type_name=f"{int(round(p.wall_t_at(floor_n) * 1000))}mm", level=package.level, role=WallRole.CUT,
                     rotation=0.0, material="Concrete_C24", shape_type=WallShapeType.RECTANGLE, pieces=pieces, **dims))
 
+    def _cut_end_openings(self):
+        """경사갱 위 끝 단부벽 개구부 (cfg.induced_end = [(이름, 층, 'START'|'END', t0, t1, z0, z1)]): 단부벽을 t–z 면에서 조각으로"""
+        ops = getattr(self.cfg, "induced_end", None) or []
+        for name, floor_n, end, t0, t1, z0, z1 in ops:
+            level = self.level_name(floor_n)
+            package = next(pk for pk in self.wall_packages if pk.level == level)
+            wall = next(w for w in package.walls if w.role == (WallRole.START if end == "START" else WallRole.END))
+            if wall.pieces:
+                raise ValueError(f"경사갱 {name}: {wall.name} 에 다른 개구부·확폭 조각이 있어 단부벽 개구부를 낼 수 없습니다")
+            s0, s1 = PM.s_range(wall)
+            wt0, wt1 = PM.t_range(wall)
+            if t0 < wt0 - 1e-6 or t1 > wt1 + 1e-6:
+                raise ValueError(f"경사갱 {name}: 단부벽 개구부 t {t0:.3f} ~ {t1:.3f} 이(가) {wall.name} 범위 밖입니다")
+            z_lo, z_hi = self.z_offsets(floor_n)
+            if z1 > z_hi + 1e-6:
+                raise ValueError(f"경사갱 {name}: 단부벽 개구부 높이가 {level} 벽 높이보다 큽니다")
+            wall.openings.append(OpeningData(
+                name=f"OPEN_{name}_{wall.name}", family_name="단부벽 오프닝", type_name=OpeningKind.INCLINE.label, level=level,
+                kind=OpeningKind.INCLINE, slab_name=wall.name, s_range=(s0, s1), t_range=(t0, t1),
+                **self._piece_dims(s0, s1, t0, t1, z0, z1)))
+            new = [SlabPiece(name="", **self._piece_dims(s0, s1, a, b, zl, zh))
+                   for a, b, zl, zh in decompose.subtract_rects((wt0, wt1, z_lo, z_hi), [(t0, t1, z0, z1)])]
+            for k, m in enumerate(new, start=1):
+                m.name = f"{wall.name}_P{k}"
+            wall.pieces = new
+
     def _cut_openings(self):
         """출구통로 접합부: 그 층 측벽을 s–z 면에서 오프닝만큼 조각으로 나누고 오프닝 객체를 만든다"""
+        self._cut_end_openings()
         openings = self.cfg.wall_openings()
         if not openings:
             return
         p = self.sp
         for name, floor_n, side, s0, s1, z0, z1, code in openings:
-            kind = {"VENT_DUCT": OpeningKind.VENT_DUCT, "ELEVATOR": OpeningKind.ELEVATOR, "LINK": OpeningKind.STATION_LINK}.get(code, OpeningKind.PASSAGE)
+            kind = {"VENT_DUCT": OpeningKind.VENT_DUCT, "ELEVATOR": OpeningKind.ELEVATOR, "LINK": OpeningKind.STATION_LINK,
+                    "INCLINE": OpeningKind.INCLINE}.get(code, OpeningKind.PASSAGE)
             level = self.level_name(floor_n)
             package = next(pk for pk in self.wall_packages if pk.level == level)
             role = WallRole.RIGHT if side > 0 else WallRole.LEFT          # 벽체 코드 R 이 t 큰 쪽 (_wall_defs)
@@ -235,7 +263,7 @@ class WallEngine:
                 **self._piece_dims(s0, s1, t0, t1, z0, z1)))
         for package in self.wall_packages:
             for wall in package.walls:
-                if not wall.openings:
+                if not wall.openings or wall.role in (WallRole.START, WallRole.END):   # 단부벽 개구부는 _cut_end_openings
                     continue
                 floor_n = next(n for n in range(1, p.floors + 1) if self.level_name(n) == package.level)
                 z_lo, z_hi = self.z_offsets(floor_n)

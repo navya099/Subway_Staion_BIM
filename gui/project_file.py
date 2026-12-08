@@ -29,6 +29,7 @@ from gui.smoke_draft import SmokeDraft
 from gui.opening_draft import OpeningDraft, OpeningDrafts
 from gui.passage_draft import PassageDraft, PassageDrafts, StairSegDraft, VertexDraft
 from gui.transfer_draft import TransferDraft, TransferDrafts
+from gui.incline_draft import InclineDraft, InclineDrafts
 from gui.print_draft import PrintDraft
 from gui.room_draft import DoorDraft, RoomDraft, RoomDrafts, RoomSettingsDraft
 from gui.stair_draft import StairDraft, StairDrafts
@@ -62,7 +63,7 @@ LIST_DRAFTS = {"opening_drafts": (OpeningDrafts, OpeningDraft), "stair_drafts": 
                "tactile_drafts": (TactileDrafts, TactilePathDraft), "widen_drafts": (WidenDrafts, WidenDraft),
                "prop_drafts": (PropDrafts, PropDraft), "prop_models": (ModelDrafts, ModelDraft),
                "annex_drafts": (AnnexDrafts, AnnexDraft), "link_drafts": (LinkDrafts, LinkDraft),
-               "transfer_drafts": (TransferDrafts, TransferDraft)}
+               "transfer_drafts": (TransferDrafts, TransferDraft), "incline_drafts": (InclineDrafts, InclineDraft)}
 
 
 # ====================================================================== 초안 dataclass ↔ JSON
@@ -252,6 +253,7 @@ class ProjectState:
     annex_drafts: list = field(default_factory=list)                             # 부속 박스 (AnnexDraft)
     link_drafts: list = field(default_factory=list)                              # 정거장 연결 측벽 개구부 (LinkDraft)
     transfer_drafts: list = field(default_factory=list)                          # 환승통로 (TransferDraft)
+    incline_drafts: list = field(default_factory=list)                           # 경사갱 (InclineDraft)
     prop_models: list = field(default_factory=list)                              # 비품 외부 모델 (ModelDraft, 파일 경로만)
     prop_model_limit: str = field(default_factory=lambda: ModelDrafts().limit)   # DXF·IFC 면 한도
     alignment: Optional[EmbeddedAlignment] = None

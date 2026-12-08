@@ -1,0 +1,144 @@
+import tkinter as tk
+from tkinter import ttk
+
+from gui.incline_draft import SIDE_LABELS, InclineDraft, InclineDrafts, preview
+from gui.passage_draft import floor_label
+
+FONT = ("Malgun Gothic", 9)
+FONT_B = ("Malgun Gothic", 9, "bold")
+NONE = "(고르세요)"
+ROW1 = [("sta", "상대 STA", 9), ("target_floor", "상대 층", 3)]
+ROW2 = [("inner_width", "내공 폭", 5), ("wall_h", "벽 높이", 5), ("arch_r", "아치 반경(비우면 반원)", 5),
+        ("lining_t", "라이닝", 4), ("floor_t", "바닥", 4)]
+ROW3 = [("esc_count", "에스컬레이터 대수", 3), ("esc_angle", "경사각°", 4), ("lower_margin", "하부 여유", 4),
+        ("top_margin", "상부 여유", 4)]
+
+
+class InclineTab:
+    """탭 20: 경사갱 — 이 (개착) 정거장 벽에서 깊은 터널 정거장 라이닝 옆면까지 에스컬레이터 경사 터널.
+    상대 정거장 목록은 entries['station_names']() (편집 중이 아닌 정거장 — 터널 단면이어야 함, 검사가 알림)"""
+
+    def __init__(self, parent, entries_dict):
+        self.parent = parent
+        self.entries = entries_dict
+        self.drafts = InclineDrafts()
+        self.entries['incline_drafts'] = self.drafts
+        self.floor_count = 0
+        self._vars, self._combos, self._infos = {}, {}, []
+
+    def build(self):
+        tk.Label(self.parent, text="[ 경사갱 ]", font=("Malgun Gothic", 10, "bold"), fg="#283593").pack(anchor="w", padx=15, pady=(12, 2))
+        tk.Label(self.parent, justify="left", fg="#555555", font=("Malgun Gothic", 8), wraplength=640,
+                 text="• 깊은 터널 정거장(창 위 '정거장' 에서 추가, 1.선형 탭 본체 단면 = 터널)의 라이닝 옆면 ~ 이 정거장 벽을 잇는 "
+                      "에스컬레이터 경사 터널 (단면 = 연직 벽 + 상부 아치 + 평평한 바닥)\n"
+                      "• 경사갱 축 = 상대 STA 에서 상대 선형에 직각(바깥쪽), 위 끝 = 축이 처음 닿는 이 정거장 측벽 또는 단부벽 (자동, 벽에 직각이어야 함)\n"
+                      "• 아래 끝 = 상대 층 FL, 위 끝 = 이 정거장 층 FL — 두 벽에 경사갱 내공 크기의 개구부가 자동으로 뚫림").pack(anchor="w", padx=15)
+        bar = tk.Frame(self.parent)
+        bar.pack(fill="x", padx=15, pady=(6, 2))
+        tk.Button(bar, text="+ 경사갱 추가", font=FONT, command=self.add).pack(side="left")
+        self.body = tk.Frame(self.parent)
+        self.body.pack(fill="both", expand=True, padx=(10, 8), pady=(0, 6))
+        self.update_floor_ui()
+
+    def station_names(self) -> list:
+        fn = self.entries.get("station_names")
+        return list(fn()) if callable(fn) else []
+
+    def _read_floor_count(self):
+        try:
+            n = int(self.entries['floors'].get().strip())
+        except (KeyError, ValueError):
+            return None
+        return n if 1 <= n <= 20 else None
+
+    def update_floor_ui(self):
+        if not hasattr(self, 'body'):
+            return
+        n = self._read_floor_count() or self.floor_count or 1
+        if n == self.floor_count:
+            return
+        self.drafts.ensure_floors(n)
+        self.floor_count = n
+        self.render()
+
+    def add(self):
+        names = self.station_names()
+        self.drafts.items.append(InclineDraft(target=names[0] if names else "", floor=max(1, self.floor_count)))
+        self.render()
+
+    def remove(self, i):
+        del self.drafts.items[i]
+        self.render()
+
+    def set_attr(self, i, attr, value):
+        setattr(self.drafts.items[i], attr, value)
+        self.refresh_info()
+
+    def render(self):
+        if not hasattr(self, "body"):
+            return
+        for w in self.body.winfo_children():
+            w.destroy()
+        self._vars.clear()
+        self._combos.clear()
+        self._infos = []
+        if not self.drafts.items:
+            tk.Label(self.body, text="경사갱 없음", fg="#888888", font=FONT).pack(anchor="w", padx=8, pady=6)
+        for i, it in enumerate(self.drafts.items):
+            self._build(i, it)
+        self.refresh_info()
+
+    def _entry(self, parent, i, attr, width):
+        var = tk.StringVar(value=getattr(self.drafts.items[i], attr))
+        self._vars[(i, attr)] = var
+        var.trace_add("write", lambda *_: self.set_attr(i, attr, var.get()))
+        return tk.Entry(parent, textvariable=var, width=width, font=FONT)
+
+    def _fields(self, box, i, fields):
+        row = tk.Frame(box)
+        row.pack(fill="x", pady=(4, 0))
+        for attr, label, w in fields:
+            tk.Label(row, text=label, font=FONT).pack(side="left")
+            self._entry(row, i, attr, w).pack(side="left", padx=(2, 8))
+        return row
+
+    def _build(self, i, it):
+        box = tk.LabelFrame(self.body, text=f" 경사갱 {i + 1} ", font=FONT_B, fg="#283593", padx=6, pady=4)
+        box.pack(fill="x", padx=(5, 0), pady=4)
+        row = tk.Frame(box)
+        row.pack(fill="x")
+        tk.Label(row, text="이름", font=FONT).pack(side="left")
+        self._entry(row, i, "name", 7).pack(side="left", padx=(2, 6))
+        tk.Label(row, text="이 정거장 층", font=FONT).pack(side="left")
+        floors = [floor_label(self.floor_count, k) for k in range(1, self.floor_count + 1)]
+        f = ttk.Combobox(row, values=floors, state="readonly", width=5, font=FONT)
+        f.current(min(it.floor, len(floors)) - 1)
+        f.bind("<<ComboboxSelected>>", lambda e: self.set_attr(i, "floor", f.current() + 1))
+        f.pack(side="left", padx=(2, 6))
+        self._combos[(i, "floor")] = f
+        tk.Label(row, text="상대", font=FONT).pack(side="left")
+        names = self.station_names()
+        if it.target and it.target not in names:
+            names = names + [it.target]                          # 지금 없는 이름도 그대로 보임 (검사가 알림)
+        values = [NONE] + names
+        t = ttk.Combobox(row, values=values, state="readonly", width=14, font=FONT)
+        t.set(it.target if it.target in values else NONE)
+        t.bind("<<ComboboxSelected>>", lambda e: self.set_attr(i, "target", "" if t.get() == NONE else t.get()))
+        t.pack(side="left", padx=(2, 6))
+        self._combos[(i, "target")] = t
+        c = ttk.Combobox(row, values=list(SIDE_LABELS), state="readonly", width=10, font=FONT)
+        c.set(it.side)
+        c.bind("<<ComboboxSelected>>", lambda e: self.set_attr(i, "side", c.get()))
+        c.pack(side="left", padx=(0, 6))
+        self._combos[(i, "side")] = c
+        tk.Button(row, text="삭제", font=FONT, command=lambda: self.remove(i)).pack(side="right")
+        self._fields(box, i, ROW1)
+        self._fields(box, i, ROW2)
+        self._fields(box, i, ROW3)
+        info = tk.StringVar(value="")
+        self._infos.append((info, it))
+        tk.Label(box, textvariable=info, font=FONT, fg="#1565C0", anchor="w", justify="left", wraplength=620).pack(fill="x", pady=(2, 0))
+
+    def refresh_info(self):
+        for var, it in self._infos:
+            var.set(preview(it))

@@ -24,9 +24,10 @@ class StationCut:
 
 def world_box(cfg, pad: float = 0.0) -> tuple:
     """본체 외곽(외벽 최대 두께)의 세계 평면 상자 (x0, y0, x1, y1) + pad — 멀리 떨어진 정거장 짝을 빨리 거름 (to_station 이 느림)"""
+    from tunnels.tunnel_layout import is_tunnel, tunnel_section
     st = cfg.station
     w = st.max_wall_t
-    T = st.width / 2.0 + w
+    T = tunnel_section(cfg).outer_half if is_tunnel(cfg) else st.width / 2.0 + w
     pts = [cfg.to_world(s, t) for s in cfg.sample_s(-w, st.length + w) for t in (-T, T)]
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
     return min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad
@@ -109,6 +110,7 @@ def make_cut(E, X, name: str):
 
 def apply_cuts(root, label):
     """시공 순서(붙은 정거장 목록 순서, 신규 = 마지막)대로 앞 정거장이 뒤 정거장을 자름 → 정거장마다 cuts, root._cut"""
+    from tunnels.tunnel_layout import is_tunnel
     order = [ls.cfg for ls in root.linked] + [root]
     pos = {id(c): k for k, c in enumerate(order)}
     order.sort(key=lambda c: getattr(c, "_rank", pos[id(c)]))   # GUI 미리보기는 편집 중 정거장이 기준이라 정거장 목록 순번(_rank)으로
@@ -116,6 +118,8 @@ def apply_cuts(root, label):
     for i, E in enumerate(order):
         for X in order[i + 1:]:
             if (id(E), id(X)) in shared or (id(X), id(E)) in shared:
+                continue
+            if is_tunnel(E) or is_tunnel(X):                  # 터널 단면 정거장은 관통 절단 없음 (겹치면 겹침 검사가 알림)
                 continue
             c = make_cut(E, X, label(E))
             if c is not None:

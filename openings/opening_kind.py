@@ -10,6 +10,7 @@ class OpeningKind(Enum):
     PASSAGE = ("PASSAGE", "출구통로")       # 본체 측벽 오프닝 (출구통로 접합부, 직접 입력 대상 아님)
     VENT_DUCT = ("VENT_DUCT", "환기구")     # 본체 측벽 오프닝 (환기구 칸마다, 직접 입력 대상 아님)
     STATION_LINK = ("LINK", "정거장 연결")   # 맞붙은 정거장 연결 개구부 (측벽: 정거장 연결 탭, 상대 슬래브: 자동 — 직접 입력 대상 아님)
+    INCLINE = ("INCLINE", "경사갱")          # 경사갱 위 끝 개구부 (개착 측벽·단부벽, 자동 — 직접 입력 대상 아님)
 
     @property
     def code(self) -> str:

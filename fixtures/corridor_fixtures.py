@@ -24,11 +24,10 @@ class CorridorFixtureEngine:
                 box = lambda d0, d1, f=f, seg=seg, cb=cb: BoxPiece(
                     seg.x, seg.y, seg.ux, seg.uy, f[1], f[2], _rect(f[3], f[4], cb + d0, cb + d1), seg.z + seg.slope * f[1], seg.slope)
                 self._add(lay.name, lay.floor, base, f, box, seg.z + seg.slope * f[1] + cb, seg.slope)
-        floors = {p.name: p.floor for p in config.passage_layouts()}
         for ent in entrances.entrances:
             lay = ent.layout
             fr = lay.frame
-            floor = floors[lay.passage]
+            floor = ent.floor
             for f in lay.fixtures:
                 box = lambda d0, d1, f=f, fr=fr: BoxPiece(fr.px, fr.py, fr.ux, fr.uy, f[1], f[2], _rect(f[3], f[4], d0, d1), f[6], f[7])
                 self._add(lay.name, floor, st.level_name(floor), f, box, f[6], f[7])

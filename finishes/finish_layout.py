@@ -461,6 +461,9 @@ def layout_room_finishes(cfg, settings, floors: list, room_specs: dict, columns:
                                 if kind == "station" and axis == "s":    # 본체 측벽 오프닝 (출구통로·환기구)
                                     side = 1 if c > 0 else -1
                                     holes += [x for o in wall_ops if o[1] == n and o[2] == side for x in room_wall_holes(cfg, o, w.skirt)]
+                                if kind == "station" and axis == "t":    # 단부벽 개구부 (경사갱 위 끝)
+                                    end = "START" if c < L / 2.0 else "END"
+                                    holes += [(o[3], o[4], o[5], o[6]) for o in getattr(cfg, "induced_end", []) if o[1] == n and o[2] == end]
                                 lo_, hi_ = (zz[0], zz[1]) if axis == "s" else (zz[2], zz[3])
                                 top = part_top(axis, c, lo_, hi_, wall_top) if kind == "wall" else wall_top
                                 if w.z1 is not None:

@@ -20,6 +20,7 @@ from gui.project_file import FILETYPES, LIST_DRAFTS, SUFFIX, ProjectState, Recen
 from gui.annex_tab import AnnexTab
 from gui.link_tab import LinkTab
 from gui.transfer_tab import TransferTab
+from gui.incline_tab import InclineTab
 from gui.prop_tab import PropTab
 from gui.sign_tab import SignTab
 from gui.stair_tab import StairTab
@@ -35,7 +36,7 @@ APP_TITLE = "지하철 개착정거장 자동 설계 (BIM Engine)"
 FLOOR_KEYS = ("floor_height_", "wall_t_", "trim_s_", "trim_e_")       # 층수에 따라 다시 만들어지는 입력칸
 BOX_TABS = (0, 13)                               # 외곽만 정거장에서 쓰는 탭 (1.선형, 14.출력)
 DRAFT_TABS = ("column_tab", "room_tab", "opening_tab", "stair_tab", "escalator_tab", "elevator_tab", "passage_tab", "entrance_tab",
-              "vent_tab", "tactile_tab", "prop_tab", "annex_tab", "link_tab", "transfer_tab")
+              "vent_tab", "tactile_tab", "prop_tab", "annex_tab", "link_tab", "transfer_tab", "incline_tab")
 
 
 class StationBIMApp:
@@ -44,7 +45,7 @@ class StationBIMApp:
         self.floor_col_frame = None
         self.entries = {}
         self.root = root
-        self.root.geometry("880x1024")
+        self.root.geometry("930x1024")
         self.root.resizable(False, True)
         # 콤보박스 위에서 휠을 굴리면 ttk 기본 동작이 값을 바꾸고 <<ComboboxSelected>> 까지 보냄 — 스크롤하다가 분기·층 같은
         # 선택이 몰래 바뀌던 문제. 휠은 탭 스크롤(bind_all)에만 쓰도록 콤보박스 클래스 바인딩을 지움
@@ -71,7 +72,7 @@ class StationBIMApp:
             self._watch()
 
     def _build_ui(self):
-        # 전체 메인 탭 노트북 생성 (탭 19개가 창 폭 880 안에 다 보이도록 제목은 짧게, 좌우 여백은 작게)
+        # 전체 메인 탭 노트북 생성 (탭 20개가 창 폭 930 안에 다 보이도록 제목은 짧게, 좌우 여백은 작게)
         ttk.Style(self.root).configure("TNotebook.Tab", padding=(1, 2), font=("Malgun Gothic", 8))
         self._build_station_bar()
         notebook = ttk.Notebook(self.root)
@@ -196,6 +197,12 @@ class StationBIMApp:
         self.transfer_tab = TransferTab(tab_transfer, self.entries)
         self.transfer_tab.build()
 
+        # 탭 20: 경사갱 (깊은 터널 정거장 라이닝 옆면까지 에스컬레이터 경사 터널 — 양 끝 개구부 자동)
+        tab_incline = ttk.Frame(notebook)
+        notebook.add(tab_incline, text="20.경사갱")
+        self.incline_tab = InclineTab(tab_incline, self.entries)
+        self.incline_tab.build()
+
         # 하단 공통 실행 버튼 패널 (어떤 탭에 있든 항상 실행 가능)
         btn_frame = tk.Frame(self.root, bg="#ECEFF1", relief="groove", bd=1)
         btn_frame.pack(fill="x", padx=10, pady=(0, 10))
@@ -249,6 +256,8 @@ class StationBIMApp:
         self.station_down_btn.configure(state="normal" if 0 < self.cur < len(self.slots) - 1 else "disabled")
         if hasattr(self, "transfer_tab"):
             self.transfer_tab.render()                            # 환승통로 상대 정거장 목록
+        if hasattr(self, "incline_tab"):
+            self.incline_tab.render()                             # 경사갱 상대 정거장 목록
         if hasattr(self, "notebook"):
             box = sl.kind == "box"
             for i in range(len(self.notebook.tabs())):
@@ -363,6 +372,8 @@ class StationBIMApp:
             self.link_tab.update_floor_ui()
         if hasattr(self, 'transfer_tab'):
             self.transfer_tab.update_floor_ui()
+        if hasattr(self, 'incline_tab'):
+            self.incline_tab.update_floor_ui()
         if hasattr(self, 'print_tab'):
             self.print_tab.update_floor_ui()
             self.print_tab.refresh_info()
@@ -397,6 +408,8 @@ class StationBIMApp:
             self.link_tab.update_floor_ui()
         if hasattr(self, 'transfer_tab'):
             self.transfer_tab.update_floor_ui()
+        if hasattr(self, 'incline_tab'):
+            self.incline_tab.update_floor_ui()
         if hasattr(self, 'print_tab'):
             self.print_tab.update_floor_ui()
 

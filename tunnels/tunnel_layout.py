@@ -125,7 +125,68 @@ def _inside(poly, p, tol=1e-6) -> bool:
 
 
 UNSUPPORTED = (("widenings", "구조물 확폭"), ("passages", "출구통로"), ("vents", "환기구"), ("annexes", "부속 박스"),
-               ("link_openings", "정거장 연결 개구부"), ("transfers", "환승통로"), ("linked", "붙은 정거장"))
+               ("link_openings", "정거장 연결 개구부"), ("transfers", "환승통로"), ("inclines", "경사갱(개착 정거장에 넣으세요)"))
+
+
+def clip_half(poly, a: float, b: float, c: float) -> list:
+    """a·t + b·z ≤ c 쪽만 남긴 다각형 (Sutherland–Hodgman — 결과가 이어진 한 덩어리일 때 정확), 비면 []"""
+    out = []
+    n = len(poly)
+    for i in range(n):
+        p, q = poly[i], poly[(i + 1) % n]
+        fp, fq = a * p[0] + b * p[1] - c, a * q[0] + b * q[1] - c
+        if fp <= 0.0:
+            out.append(p)
+        if (fp < 0.0 < fq) or (fq < 0.0 < fp):
+            r = fp / (fp - fq)
+            out.append((p[0] + (q[0] - p[0]) * r, p[1] + (q[1] - p[1]) * r))
+    out = _dedupe(out)
+    return out if len(out) >= 3 and S.area(out) > 1e-9 else []
+
+
+def lining_cut_polys(lining, side: int, zf: float, ztop: float) -> list:
+    """경사갱이 지나는 측점 조각의 라이닝 단면: 그 쪽(side·t ≥ 0)에서 높이 zf ~ ztop 띠를 뺀 나머지 (반대쪽 반 + 아래 + 위)"""
+    far = clip_half(lining, side, 0.0, 0.0)
+    near = clip_half(lining, -side, 0.0, 0.0)
+    return [p for p in (far, clip_half(near, 0.0, 1.0, zf), clip_half(near, 0.0, -1.0, -ztop)) if p]
+
+
+def lining_sweeps(cfg) -> list:
+    """라이닝 단면 스윕 덩어리 — 경사갱 개구부(cfg.lining_cuts = [(이름, 쪽, [(s0, s1, zf, ztop)])])가 있으면 그 측점 조각만 띠를 뺌"""
+    from helper.section_sweep import SectionSweep
+    sec = tunnel_section(cfg)
+    L, w = cfg.station.length, end_t(cfg)
+    slices = sorted((s0, s1, side, zf, zt, name) for name, side, sl in getattr(cfg, "lining_cuts", []) for s0, s1, zf, zt in sl)
+    for x, y in zip(slices, slices[1:]):
+        if y[0] < x[1] - 1e-6:
+            raise ValueError(f"터널 라이닝 개구부가 겹칩니다: 경사갱 {x[5]} · {y[5]} (s {y[0]:.3f} < {x[1]:.3f})")
+    if not slices:
+        return [SectionSweep("TUNNEL_LINING", sec.lining, -w, L + w)]
+    out, cur = [], -w
+    for s0, s1, side, zf, zt, _ in slices:
+        if s0 > cur + 1e-9:
+            out.append(SectionSweep(f"TUNNEL_LINING_{len(out) + 1}", sec.lining, cur, s0))
+        for poly in lining_cut_polys(sec.lining, side, zf, zt):
+            out.append(SectionSweep(f"TUNNEL_LINING_{len(out) + 1}", poly, s0, s1))
+        cur = max(cur, s1)
+    if L + w > cur + 1e-9:
+        out.append(SectionSweep(f"TUNNEL_LINING_{len(out) + 1}", sec.lining, cur, L + w))
+    return out
+
+
+def outer_poly(cfg) -> list:
+    """라이닝 외곽 (볼록: 바깥 아치 + 바닥선 −floor_t) — 정거장끼리 겹침 검사 본체"""
+    from helper.box_piece import _convex_hull
+    return _convex_hull(tunnel_section(cfg).lining)
+
+
+def inner_chord(cfg, z: float) -> float:
+    """높이 z(FL 기준)의 아치 내공 반폭 (FL 아래 = 인버트 끝 A, 내공 꼭대기 위 = 0)"""
+    sec = tunnel_section(cfg)
+    if z <= 0.0:
+        return sec.half
+    c = S.chord_at(sec.inner, z)
+    return max(abs(c[0]), abs(c[1])) if c else 0.0
 
 
 def check_tunnel(cfg):
@@ -154,6 +215,10 @@ def check_tunnel(cfg):
         raise ValueError("터널 단면 정거장은 아직 본체 측벽 옆 외부 엘리베이터를 지원하지 않습니다 (다음 단계)")
     if st.trimmed:
         raise ValueError("터널 단면 정거장은 아직 층별 길이(시점·종점 줄임)를 지원하지 않습니다")
+    if getattr(cfg, "induced_wall", None):
+        raise ValueError(f"터널 단면 정거장에는 측벽이 없어 연결 개구부·환승통로를 붙일 수 없습니다 ({cfg.induced_wall[0][0]}) — 경사갱을 쓰세요")
+    if getattr(cfg, "cuts", None):
+        raise ValueError("터널 단면 정거장은 아직 관통 절단(다른 정거장과 겹침)을 지원하지 않습니다")
     hw = st.width / 2.0
     if hw > sec.half + _EPS:
         raise ValueError(f"터널 단면: 내공 폭 W({st.width:g}m)가 아치 내공 바닥 폭({2 * sec.half:.3f}m)보다 넓습니다")

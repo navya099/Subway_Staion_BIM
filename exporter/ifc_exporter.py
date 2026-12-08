@@ -21,6 +21,7 @@ from escalators.escalator_engine import EscalatorEngine
 from escalators.escalator_type import EscalatorPartKind
 from helper.strip_member import Strip, StripShape, _fan, part_faces, strip_faces
 from helper.taper_piece import TaperPiece
+from helper.shear_piece import ShearPiece
 from entrances.entrance_layout import EntranceFrame
 from passages.passage_engine import PassageEngine
 from passages.passage_type import PassagePartKind
@@ -502,13 +503,14 @@ class IFCExporter:
             asm = self.file.create_entity(
                 "IfcElementAssembly", GlobalId=ifcopenshell.guid.compress(uuid.UUID(ent.guid).hex), Name=ent.name,
                 Description=f"{ent.level} {ent.family_name} (통로 {ent.passage})",
-                ObjectType="PASSAGE_STAIR" if getattr(ent.layout, "stair_segment", False) else "ENTRANCE",
+                ObjectType="INCLINE_SHAFT" if getattr(ent.layout, "incline", False) else
+                ("PASSAGE_STAIR" if getattr(ent.layout, "stair_segment", False) else "ENTRANCE"),
                 ObjectPlacement=self._frame_placement(ent.frame), PredefinedType="USERDEFINED")
             members = []
             for e in ent.elements:
                 rep = "SweptSolid"
                 local = [dataclasses.replace(p, ox=0.0, oy=0.0, ux=1.0, uy=0.0) for p in e.pieces]
-                if any(isinstance(p, TaperPiece) for p in e.pieces):    # 바깥면 사선 전이 쐐기: 부재 전체를 면 집합 (출입구 좌표)
+                if any(isinstance(p, (TaperPiece, ShearPiece)) for p in e.pieces):    # 사선 전이 쐐기·경사갱 아치: 부재 전체를 면 집합 (출입구 좌표)
                     rep = "Tessellation"
                     t0, t1 = e.t_range
                     items = [self._face_set(strip_faces(self._LOCAL_FRAME, st, t0, t1)) for st in e.shape.strips] + \

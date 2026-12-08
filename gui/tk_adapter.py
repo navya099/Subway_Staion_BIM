@@ -15,6 +15,7 @@ from gui.room_draft import RoomDrafts
 from gui.tactile_draft import TactileDrafts
 from gui.annex_draft import AnnexDrafts
 from gui.link_draft import LinkDrafts
+from gui.incline_draft import InclineDrafts
 from gui.transfer_draft import TransferDrafts
 from gui.prop_draft import ModelDrafts, PropDrafts
 from gui.psd_draft import PsdDraft
@@ -155,7 +156,8 @@ class TkAdapter:
                                                                                                      station_p.floors),
                                    name=name, linked=list(linked or []),
                                    link_openings=(entries.get("link_drafts") or LinkDrafts()).to_specs(station_p.start_station),
-                                   transfers=(entries.get("transfer_drafts") or TransferDrafts()).to_specs(station_p.start_station))
+                                   transfers=(entries.get("transfer_drafts") or TransferDrafts()).to_specs(station_p.start_station),
+                                   inclines=(entries.get("incline_drafts") or InclineDrafts()).to_specs())
         if validate:
             cfg.validate()
         return cfg

@@ -110,6 +110,24 @@ class SectionSweep:
         out += [(rs[0][c], rs[0][b], rs[0][a]) for a, b, c in self.tris]          # s0 끝 = −s 쪽: 뒤집음
         return out
 
+    def convex_chunks(self, cfg, step: float = 0.0) -> list:
+        """볼록 조각 면 목록 (단면 삼각형 × 측점 표본 사이, step > 0 이면 조각 길이 ≤ step) — 붙은 정거장 2D 절단용"""
+        import math
+        ss = cfg.sample_s(self.s0, self.s1)
+        if step > 0:
+            fine = []
+            for a, b in zip(ss, ss[1:]):
+                k = max(1, int(math.ceil((b - a) / step - 1e-9)))
+                fine += [a + (b - a) * i / k for i in range(k)]
+            ss = fine + [ss[-1]]
+        rs = [self._ring(cfg, s) for s in ss]
+        out = []
+        for r0, r1 in zip(rs, rs[1:]):
+            for a, b, c in self.tris:
+                out.append([(r0[a], r0[b], r1[b], r1[a]), (r0[b], r0[c], r1[c], r1[b]), (r0[c], r0[a], r1[a], r1[c]),
+                            (r1[a], r1[b], r1[c]), (r0[c], r0[b], r0[a])])
+        return out
+
     # ---------- 2D ----------
     def section_item(self, cfg, sta, layer="SEC_CONCRETE", hatch="SEC_HATCH"):
         """측점 sta 횡단면 (t, 절대 표고) 다각형 또는 None"""

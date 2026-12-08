@@ -71,6 +71,7 @@ def _attached(cfg) -> list:
     out += [(f"환기구 {v.name}", [Convex("덕트", q.faces()) for q in v.pieces()]) for v in cfg.vent_layouts()]
     out += [(f"외부 엘리베이터 {x.name}", ev_solids(x)) for x in cfg.ext_ev_layouts()]
     out += [(f"부속 박스 {a.name}", [Convex("박스", box_faces(a))]) for a in cfg.annex_layouts()]
+    out += [(f"경사갱 {x.name}", entrance_solids(x)) for x in getattr(cfg, "incline_layouts", [])]
     return out
 
 
@@ -120,10 +121,13 @@ def check_station_overlaps(cfg):
                 raise ValueError(f"정거장 {na} ({hit[0]}) 와(과) 정거장 {nb} ({hit[1]}) 의 본체가 겹칩니다 — 맞붙는 정거장은 외벽 면이 맞닿게 놓으세요")
     grade = {id(c): _grade_tol(c) for _, c in sts}
     targets = {(id(ca), p.name): p for _, ca in sts for p in ca.passage_layouts() if p.transfer}
+    inclines = {(id(ca), x.name): x.target for _, ca in sts for x in getattr(ca, "incline_layouts", [])}
     for na, ca, ba, ta in bodies:
         for what, solids in _attached(ca):
             for nb, cb, bb, tb in bodies:
                 if cb is ca:
+                    continue
+                if what.startswith("경사갱") and inclines.get((id(ca), what.split(" ", 1)[-1])) == nb:   # 경사갱 아래 끝 = 터널 라이닝 개구부
                     continue
                 tol = TOL + tb
                 lay = targets.get((id(ca), what.split(" ", 1)[-1])) if what.startswith("환승통로") else None

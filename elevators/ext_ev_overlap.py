@@ -112,8 +112,21 @@ def station_solids(cfg) -> list:
     층별 길이(config.floor_trim)면 그 층 외곽 s 범위, 위층이 없는 구간은 천장 두께 슬래브 윗면까지, 아래층이 없는 구간은 바닥 두께 슬래브 하면부터"""
     from config.floor_trim import exposed, overhang
     from config.widening import outer_at
+    from tunnels.tunnel_layout import end_t, is_tunnel, outer_poly
     st = cfg.station
     out = []
+    if is_tunnel(cfg):                                             # 터널 단면: 라이닝 외곽 (볼록) × 측점 표본 사이
+        poly, w = outer_poly(cfg), end_t(cfg)
+        ss = cfg.sample_s(-w, st.length + w)
+        for a, b in zip(ss, ss[1:]):
+            rs = []
+            for s in (a, b):
+                base = cfg.lv(s) - st.offset
+                rs.append([(*cfg.to_world(s, t), base + z) for t, z in poly])
+            n = len(poly)
+            faces = [(rs[0][i], rs[0][(i + 1) % n], rs[1][(i + 1) % n], rs[1][i]) for i in range(n)]
+            out.append(Convex("터널", faces + [tuple(rs[1]), tuple(reversed(rs[0]))]))
+        return out
     for n in range(1, st.floors + 1):
         w = st.wall_t_at(n)
         s_lo, s_hi = st.s_outer(n)

@@ -140,6 +140,10 @@ def _objects(engine) -> list:
     cfg, out = engine.cfg, []
     by_name = {p.name: p for p in cfg.passage_layouts()}
     for ent in engine.entrances.entrances:
+        if getattr(ent.layout, "incline", False):           # 경사갱: 붙은 층 = 위 끝 (절단 = 위 끝 바닥 + 절단 높이)
+            lay = ent.layout
+            out.append((f"{ent.name} INCLINE", entrance_solids(ent), ent.floor, lay.ground, lay.ground, lay.host_s))
+            continue
         s0 = by_name[ent.passage].vertices[0].s if ent.passage in by_name else 0.0
         out.append((f"{ent.name} ENTRANCE", entrance_solids(ent), ent.floor, ent.layout.z_floor, ent.layout.ground, s0))
     for x in engine.ext_evs.ext_evs:
@@ -338,7 +342,10 @@ def profile_outer_items(engine, sides: str = OUTER_BOTH) -> list:
         mem += [(c.name, f) for c in ent.canopy if c.kind != "CP_SIGN" for f in _strips(ent.frame, c)]
         mem += [(p.name, f) for esc in ent.escalators for p in esc.parts if p.kind == K.TRUSS for f in _strips(ent.frame, p)]
         mem += [(p.name, f) for p in (ent.stair.parts if ent.stair is not None else []) for f in _strips(ent.frame, p)]
-        groups.append((f"{ent.name} ENTRANCE", side_of(by_name[ent.passage].vertices[0].t), mem))
+        if getattr(ent.layout, "incline", False):
+            groups.append((f"{ent.name} INCLINE", ent.layout.attach_side, mem))
+        else:
+            groups.append((f"{ent.name} ENTRANCE", side_of(by_name[ent.passage].vertices[0].t), mem))
     for x in engine.ext_evs.ext_evs:
         c = x.layout.outer
         t = cfg.to_station(*x.frame.to_world((c[0] + c[1]) / 2.0, (c[2] + c[3]) / 2.0))[1]

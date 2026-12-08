@@ -74,7 +74,10 @@ def _base(cfg, s) -> float:
 def _wall_target(A, B, op):
     """A 의 측벽 개구부 op 가 닿는 B 측벽의 개구부 목록 [(이름, 층, 쪽, s0, s1, z0, z1, 'LINK')] (닿지 않으면 None)"""
     from config.widening import outer_at
+    from tunnels.tunnel_layout import is_tunnel
     name, n, sd, s0, s1, z0, z1, _ = op
+    if is_tunnel(B):
+        return None
     pts = []
     for s in (s0, s1):
         x, y = A.to_world(s, sd * outer_at(A, n, sd, s))
@@ -104,8 +107,11 @@ def _wall_target(A, B, op):
 
 def _slab_targets(A, B, sp, name):
     """A 의 슬래브 오프닝 sp(직접 입력)가 닿는 B 슬래브 [(이름, 슬래브 번호, 다각형 (s, t))]"""
+    from tunnels.tunnel_layout import is_tunnel
     ast, bst = A.station, B.station
     out = []
+    if is_tunnel(A) or is_tunnel(B):                          # 터널 단면 정거장: 슬래브 맞닿음 전달 없음
+        return out
     corners = [(sp.s_start, sp.t_lo), (sp.s_end, sp.t_lo), (sp.s_end, sp.t_hi), (sp.s_start, sp.t_hi)]
     cs, ct = (sp.s_start + sp.s_end) / 2.0, (sp.t_lo + sp.t_hi) / 2.0
     for no in sp.slabs:
@@ -162,7 +168,8 @@ def _shared(root, U, D, label):
     from helper import trap_region as TR
     from openings.opening_spec import resolve_names
     from config.station_cut import boxes_meet, world_box
-    if not boxes_meet(world_box(U, 1.0), world_box(D, 1.0)):
+    from tunnels.tunnel_layout import is_tunnel
+    if is_tunnel(U) or is_tunnel(D) or not boxes_meet(world_box(U, 1.0), world_box(D, 1.0)):
         return
     ust = U.station
     w = ust.wall_t_at(1)
@@ -216,7 +223,9 @@ def apply_links(root):
     from config.station_cut import apply_cuts
     apply_cuts(root, label)
     from config.station_transfer import resolve_transfers
-    resolve_transfers(stations, label)                      # 환승통로: 끝 꼭짓점 자동 + 상대 측벽 개구부                                 # 관통 절단 (앞 정거장 외곽만큼 뒤 정거장을 자름)
+    resolve_transfers(stations, label)                      # 환승통로: 끝 꼭짓점 자동 + 상대 측벽 개구부
+    from inclines.incline_layout import resolve_inclines
+    resolve_inclines(stations, label)                       # 경사갱: 개착 벽 개구부 + 터널 라이닝 절단                                 # 관통 절단 (앞 정거장 외곽만큼 뒤 정거장을 자름)
     for A in stations:
         check_link_openings(A)
         for op in own_wall_openings(A):

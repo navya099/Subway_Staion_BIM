@@ -41,9 +41,10 @@ class EntranceEngine:
     def _build(self):
         floors = {p.name: p.floor for p in self.cfg.passage_layouts()}
         seg_stairs = [s for p in self.cfg.passage_layouts() for s in p.stairs]   # 통로 계단 구간 (출입구 모양 배치)
-        for lay in list(self.cfg.entrance_layouts()) + seg_stairs:
+        inclines = list(getattr(self.cfg, "incline_layouts", []))   # 경사갱 (inclines/ — 출입구 모양 배치, 붙는 층 = 위 끝 층)
+        for lay in list(self.cfg.entrance_layouts()) + seg_stairs + inclines:
             spec = lay.spec
-            floor = floors[lay.passage]
+            floor = lay.floor if getattr(lay, "incline", False) else floors[lay.passage]
             level = self.sp.level_name(floor)
             elements = []
             for p in lay.box_parts:
@@ -51,7 +52,7 @@ class EntranceEngine:
                 elements.append(EntranceElementData(
                     name=f"{lay.name}_{p.code}", family_name=_FAMILY[p.kind],
                     type_name=f"{int(round((p.thick if p.thick is not None else spec.wall_t) * 1000))}mm",
-                    level=level, pos_z=min(min(s.zb0, s.zb1) for s in p.strips),
+                    level=level, pos_z=min([min(s.zb0, s.zb1) for s in p.strips] + [min(r[2] for r in pc.rings()[0]) for pc in p.pieces]),
                     material={"LEAN": "Lean_Concrete", "PAVE": spec.fc_material, "LANDFIN": spec.top_material,
                               "ARCH": spec.arch_material}.get(p.kind, "Concrete_C24"),
                     kind=p.kind, code=p.code, t_range=p.t_range, shape=StripShape(strips=p.strips, width=t1 - t0),
@@ -79,7 +80,8 @@ class EntranceEngine:
             escalators = [self._escalator(lay, level, e, k, n_esc) for k, e in enumerate(lay.escalators)]
             kinds = (["계단"] if lay.stair is not None else []) + ([f"ESC×{n_esc}" if n_esc > 1 else "ESC"] if n_esc else [])
             self.entrances.append(EntranceData(
-                name=lay.name, family_name="통로 계단 구간" if getattr(lay, "stair_segment", False) else "출입구", type_name=f"W{spec.inner_width:g} " + "+".join(kinds),
+                name=lay.name, family_name="경사갱" if getattr(lay, "incline", False) else
+                ("통로 계단 구간" if getattr(lay, "stair_segment", False) else "출입구"), type_name=f"W{spec.inner_width:g} " + "+".join(kinds),
                 level=level, pos_x=lay.frame.px, pos_y=lay.frame.py, pos_z=lay.z_floor, passage=lay.passage, floor=floor,
                 frame=lay.frame, layout=lay, elements=elements, stair=stair, escalator=escalators[0] if escalators else None,
                 escalators=escalators, finishes=finishes, canopy=canopy, exit_number=number))

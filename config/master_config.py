@@ -77,6 +77,10 @@ class StationProjectConfig:
     shared_fills: list = dataclasses.field(default_factory=list)  # 공유 슬래브 채움 (기준 설정만: upper·lower 설정 + U 좌표 사다리꼴)
     transfers: list = dataclasses.field(default_factory=list)     # list[TransferSpec]: 환승통로 (다른 정거장 측벽까지 — config.station_transfer)
     transfer_passages: list = dataclasses.field(default_factory=list)  # 환승통로가 만든 통로 (끝 꼭짓점 자동, apply_links 가 채움 — 입력 아님)
+    inclines: list = dataclasses.field(default_factory=list)      # list[InclineSpec]: 경사갱 (개착 → 터널 정거장, inclines/)
+    incline_layouts: list = dataclasses.field(default_factory=list)   # 경사갱 배치 (apply_links 가 채움 — 입력 아님)
+    induced_end: list = dataclasses.field(default_factory=list)   # 단부벽 개구부 [(이름, 층, 'START'|'END', t0, t1, z0, z1)] (경사갱 위 끝)
+    lining_cuts: list = dataclasses.field(default_factory=list)   # 터널 라이닝 경사갱 개구부 [(이름, 쪽, [(s0, s1, zf, ztop)])]
     cuts: list = dataclasses.field(default_factory=list)          # 관통 절단: 앞(먼저 시공) 정거장이 이 정거장을 자르는 자리 [StationCut] (config.station_cut)
 
     def __post_init__(self):
@@ -98,6 +102,8 @@ class StationProjectConfig:
             check_link_openings(self)
         if self.transfers and not getattr(self, "_transfers_ok", False):
             raise ValueError("환승통로: 이을 다른 정거장이 없습니다 (정거장 줄에서 기존 정거장을 붙이세요)")
+        if self.inclines and not getattr(self, "_inclines_ok", False):
+            raise ValueError("경사갱: 이을 터널 정거장이 없습니다 (정거장 줄에서 터널 단면 정거장을 붙이세요)")
         try:
             self._validate()
         except Exception:

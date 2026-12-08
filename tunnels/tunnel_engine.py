@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 from bim_data.common_bim_data import CommonBIMData
 from helper.section_sweep import SectionSweep
-from tunnels.tunnel_layout import end_t, is_tunnel, mid_wings, tunnel_section
+from tunnels.tunnel_layout import end_t, is_tunnel, lining_sweeps, mid_wings, tunnel_section
 
 LAYER = {"LINING": "STRUCT_WALL", "BULKHEAD": "STRUCT_WALL", "WING": "STRUCT_SLAB"}
 
@@ -40,7 +40,7 @@ class TunnelEngine:
                                                    pos_x=L / 2.0))
 
         add("TUNNEL_LINING", "LINING", "콘크리트-터널 라이닝", f"{int(round(t.ts * 1000))}mm", lv1, 1,
-            [SectionSweep("TUNNEL_LINING", sec.lining, -w, L + w)])
+            lining_sweeps(config))
         add("TUNNEL_BULKHEAD_START", "BULKHEAD", "콘크리트-단부 막이", f"{int(round(w * 1000))}mm", lv1, 1,
             [SectionSweep("TUNNEL_BULKHEAD_START", sec.inner, -w, 0.0)])
         add("TUNNEL_BULKHEAD_END", "BULKHEAD", "콘크리트-단부 막이", f"{int(round(w * 1000))}mm", lv1, 1,

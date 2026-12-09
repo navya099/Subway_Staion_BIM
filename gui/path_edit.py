@@ -13,9 +13,10 @@ from dataclasses import dataclass, field
 from gui.passage_draft import MODE_WORLD
 from gui.pick_fill import num
 
-PASSAGE, VENT, TACTILE, TRANSFER = "passage", "vent", "tactile", "transfer"
-KIND_LABEL = {PASSAGE: "출구통로", VENT: "환기구", TACTILE: "점자 유도 경로", TRANSFER: "환승통로"}
-_DRAFTS = {PASSAGE: "passage_drafts", VENT: "vent_drafts", TACTILE: "tactile_drafts", TRANSFER: "transfer_drafts"}
+PASSAGE, VENT, TACTILE, TRANSFER, INCLINE = "passage", "vent", "tactile", "transfer", "incline"
+KIND_LABEL = {PASSAGE: "출구통로", VENT: "환기구", TACTILE: "점자 유도 경로", TRANSFER: "환승통로", INCLINE: "경사갱"}
+_DRAFTS = {PASSAGE: "passage_drafts", VENT: "vent_drafts", TACTILE: "tactile_drafts", TRANSFER: "transfer_drafts",
+           INCLINE: "incline_drafts"}
 _SAME = 1e-3                     # 평면 위치가 같은 꼭짓점 (수직 구간)
 
 FREE, ALONG_S, FIXED = "free", "along_s", "fixed"   # 꼭짓점 움직임: 자유 / 벽을 따라 s 방향만 / 고정
@@ -82,6 +83,17 @@ def collect_paths(cfg, entries) -> list:
             moves = [FREE] * len(pts)
             moves[0] = FIXED if getattr(lay, "parent", "") else ALONG_S
             out.append(EditPath(kind, i, lay.name, lay.floor, pts, moves))
+    drafts = _drafts(entries, INCLINE)                       # 경사갱 경로 방식: 꺾임점만 (양 끝은 자동 직각)
+    lays = list(getattr(cfg, "incline_layouts", []) or [])
+    if len(drafts) == len(lays):
+        for i, (lay, d) in enumerate(zip(lays, drafts)):
+            if not getattr(d, "is_path", False) or len(lay.route) - 2 != len(d.vertices):
+                continue
+            try:
+                pts = [cfg.to_station(*p, extend=True) for p in lay.route[1:-1]]
+            except ValueError:
+                continue
+            out.append(EditPath(INCLINE, i, lay.name, lay.floor, pts, [FREE] * len(pts)))
     ts = getattr(cfg, "tactile_settings", None)
     drafts = _drafts(entries, TACTILE)
     if ts is not None and ts.enabled and len(drafts) == len(ts.paths):
@@ -172,8 +184,8 @@ def delete(entries, path: EditPath, k: int) -> None:
     """꼭짓점 k 삭제 (꼭짓점은 2개 이상 남아야 하고, 벽에 붙은 첫 꼭짓점은 지울 수 없음)"""
     if path.moves[k] != FREE:
         raise ValueError(f"{path.label}: 벽에 붙은 첫 꼭짓점은 지울 수 없습니다")
-    if len(path.points) <= 2:
-        raise ValueError(f"{path.label}: 꼭짓점은 2개 이상이어야 합니다")
+    if len(path.points) <= (1 if path.kind == INCLINE else 2):
+        raise ValueError(f"{path.label}: 꼭짓점은 {1 if path.kind == INCLINE else 2}개 이상이어야 합니다")
     d = _drafts(entries, path.kind)[path.index]
     del d.vertices[k]
     del path.points[k]

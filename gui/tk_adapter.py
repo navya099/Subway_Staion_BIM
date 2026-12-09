@@ -157,7 +157,7 @@ class TkAdapter:
                                    name=name, linked=list(linked or []),
                                    link_openings=(entries.get("link_drafts") or LinkDrafts()).to_specs(station_p.start_station),
                                    transfers=(entries.get("transfer_drafts") or TransferDrafts()).to_specs(station_p.start_station),
-                                   inclines=(entries.get("incline_drafts") or InclineDrafts()).to_specs())
+                                   inclines=(entries.get("incline_drafts") or InclineDrafts()).to_specs(station_p.start_station))
         if validate:
             cfg.validate()
         return cfg

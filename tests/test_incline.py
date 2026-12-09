@@ -364,3 +364,179 @@ def test_incline_tab_gui(app, tmp_path):
     assert app.on_open(path)
     got = app.incline_tab.drafts.items[0]
     assert got.target == "깊은역" and got.sta == "120" and got.inner_width == "6"
+
+
+# ====================================================================== 경로 방식 (꺾임점, 양 끝 자동 직각)
+def path_scene(points, esc_segment=0, off=120.0, mode="station"):
+    """터널 정거장(개착 −t 쪽 off m)에서 꺾여 올라오는 경사갱 — points = 꺾임점 (개착 정거장 s, t)"""
+    from passages.passage_spec import PathVertex
+    cfg = side_scene(off=off)
+    sp = cfg.inclines[0]
+    if mode == "world":
+        sp.path = [PathVertex("world", *cfg.to_world(s, t)) for s, t in points]
+    else:
+        sp.path = [PathVertex("station", s, t) for s, t in points]
+    sp.esc_segment = esc_segment
+    sp.s = -999.0                                                   # 경로 방식은 측점·쪽을 쓰지 않음
+    return cfg
+
+
+ZIG = [(100.0, -105.0), (115.0, -90.0)]                             # 왼쪽 45° → 오른쪽 45°
+ZIG0 = [(100.0, -40.0), (115.0, -25.0)]
+
+
+@pytest.mark.parametrize("pts,j", [(ZIG, 2), (ZIG0, 0)])
+def test_path_route(pts, j):
+    cfg = path_scene(pts, j)
+    cfg.validate()
+    lay = cfg.incline_layouts[0]
+    route = [cfg.to_station(*p) for p in lay.route]
+    assert route[0] == pytest.approx((100.0, -120.0), abs=1e-6)       # 첫 꺾임점에서 터널 선형에 내린 수선의 발
+    assert route[1:3] == [pytest.approx(p, abs=1e-6) for p in pts]
+    half = cfg.station.width / 2 + cfg.station.wall_t_at(1)
+    assert route[3] == pytest.approx((115.0, -half), abs=1e-6)        # 마지막 꺾임점에서 측벽에 직각
+    assert lay.attach == "SIDE" and lay.attach_side == -1 and lay.host_s == pytest.approx(115.0)
+    L = sum(math.dist(p, q) for p, q in zip(lay.route, lay.route[1:]))
+    assert lay.u["end"] == pytest.approx(L)
+    op = cfg.induced_wall[0]
+    assert op[3] == pytest.approx(115.0 - 2.5) and op[4] == pytest.approx(115.0 + 2.5)
+    B = cfg.linked[0].cfg
+    name, side, slices = B.lining_cuts[0]
+    assert side == 1 and min(s0 for s0, *_ in slices) == pytest.approx(100.0 - 3.1)
+    fr = lay.frame                                                  # 출입구 좌표 = 에스컬레이터 구간 (u = 펼친 거리)
+    seg = (lay.route[j], lay.route[j + 1])
+    d = (seg[1][0] - seg[0][0], seg[1][1] - seg[0][1])
+    assert (fr.ux, fr.uy) == pytest.approx(tuple(c / math.hypot(*d) for c in d))
+    U = sum(math.dist(p, q) for p, q in zip(lay.route[:j + 1], lay.route[1:j + 1]))
+    assert fr.to_world(U, 0.0) == pytest.approx(seg[0])
+    assert U < lay.u["truss_lo"] and lay.u["truss_hi"] < U + math.dist(*seg)
+
+
+def test_path_world_vertices_same():
+    a = path_scene(ZIG, 2)
+    b = path_scene(ZIG, 2, mode="world")
+    a.validate()
+    b.validate()
+    assert a.incline_layouts[0].route == [pytest.approx(p) for p in b.incline_layouts[0].route]
+
+
+def test_path_mitre_faces_meet():
+    """꺾임부 연귀: 앞 구간 끝 단면 = 뒤 구간 시작 단면 (같은 세계 꼭짓점)"""
+    cfg = path_scene(ZIG, 2)
+    cfg.validate()
+    e = StationCADEngine(cfg)
+    ent = next(x for x in e.entrances.entrances if x.name == "IS1")
+    lay = ent.layout
+    bends = [sum(math.dist(p, q) for p, q in zip(lay.route[:i + 1], lay.route[1:i + 1])) for i in (1, 2)]
+    for el in ent.elements:
+        for U in bends:
+            ends = sorted(tuple(tuple(round(c, 6) for c in q) for q in p.rings()[1]) for p in el.pieces if abs(p.u1 - U) < 1e-9)
+            starts = sorted(tuple(tuple(round(c, 6) for c in q) for q in p.rings()[0]) for p in el.pieces if abs(p.u0 - U) < 1e-9)
+            assert ends and ends == starts, (el.name, U)
+
+
+def test_path_no_overlap_random_points():
+    cfg = path_scene(ZIG, 2)
+    cfg.validate()
+    e = StationCADEngine(cfg)
+    ent, members = _members(cfg, e)
+    lay = ent.layout
+    rng = np.random.default_rng(11)
+    out = []
+    for (x0, y0), (x1, y1) in zip(lay.route, lay.route[1:]):
+        n = 25000
+        f = rng.uniform(-0.1, 1.1, n)
+        v = rng.uniform(-4.5, 4.5, n)
+        L = math.hypot(x1 - x0, y1 - y0)
+        ux, uy = (x1 - x0) / L, (y1 - y0) / L
+        zc = lay.z_floor if (x0, y0) == lay.route[0] else lay.ground
+        z = zc + rng.uniform(-2.0, 8.0, n)
+        out.append(np.column_stack([x0 + f * (x1 - x0) - v * uy, y0 + f * (y1 - y0) + v * ux, z]))
+    P = np.vstack(out)
+    owner, bad = _overlaps(members, P)
+    assert not bad, bad[:5]
+    hit = {members[k][0] for k in set(owner.tolist()) if k >= 0}
+    assert {"IS1_FLOOR", "IS1_WALL_L", "IS1_WALL_R", "IS1_ROOF_ARCH"} <= hit
+
+
+def test_path_volume_formula_mesh_ifc(tmp_path):
+    """연귀 조각 체적 = 메쉬 = IFC (조각마다 자기 구간 좌표계 — IFC 는 출입구 좌표로 옮김), 아치 = 고리 × 펼친 길이 (대칭 단면)"""
+    cfg = path_scene(ZIG, 2)
+    cfg.validate()
+    e = StationCADEngine(cfg)
+    ent = next(x for x in e.entrances.entrances if x.name == "IS1")
+    lay = ent.layout
+    ring = sum(S.area(p) for p in arch_section(cfg.inclines[0]).pieces)
+    arch = next(x for x in ent.elements if x.code == "ROOF_ARCH")
+    assert sum(p.volume for p in arch.pieces) == pytest.approx(ring * (lay.u["end"] - lay.u["arch"]), rel=1e-9)
+    wl, wr = (next(x for x in ent.elements if x.code == c) for c in ("WALL_L", "WALL_R"))
+    assert sum(p.volume for p in wl.pieces) == pytest.approx(sum(p.volume for p in wr.pieces), rel=1e-9)   # 왼·오른 꺾임이 상쇄
+    path = str(tmp_path / "p.ifc")
+    e.generate_ifc(path)
+    f, iv = _ifc(path)
+    for x in ent.elements:
+        formula = sum(p.volume for p in x.pieces)
+        assert PM.mesh_volume([f for p in x.pieces for f in p.faces()]) == pytest.approx(formula, rel=1e-9)
+        assert iv[x.name] == pytest.approx(formula, rel=1e-6)
+
+
+def test_path_errors():
+    with pytest.raises(ValueError, match="꺾임각"):
+        path_scene([(100.0, -105.0), (85.0, -110.0)], 2).validate()       # 108° 꺾임
+    with pytest.raises(ValueError, match="외곽 안"):
+        path_scene([(100.0, -105.0), (100.0, -5.0)], 0).validate()
+    with pytest.raises(ValueError, match="에스컬레이터 구간 2"):
+        path_scene(ZIG, 1).validate()                                  # 가운데 짧은 구간
+    with pytest.raises(ValueError, match="라이닝 안"):
+        path_scene([(100.0, -118.0)], 1).validate()
+    with pytest.raises(ValueError, match="구간 4"):
+        path_scene(ZIG, 3).validate()
+    with pytest.raises(ValueError, match="첫 구간"):
+        path_scene([(100.0, -106.0), (115.0, -91.0)], 2).validate()
+
+
+def test_path_draft_and_tab(app, tmp_path):
+    """경로 방식 초안 → PathVertex(STA → s), 탭: 방식 콤보·꺾임점 표, 저장·열기"""
+    from gui.incline_draft import METHOD_PATH, InclineDraft
+    from gui.passage_draft import VertexDraft
+    d = InclineDraft(target="터널", method=METHOD_PATH, vertices=[VertexDraft("1100", "-105"), VertexDraft("1115", "-90")], esc_seg="3")
+    sp = d.to_spec("경사갱 1", 1000.0)
+    assert [(v.x, v.y) for v in sp.path] == [(100.0, -105.0), (115.0, -90.0)] and sp.esc_segment == 2 and sp.sta is None
+    with pytest.raises(ValueError, match="꼭짓점"):
+        InclineDraft(target="터널", method=METHOD_PATH).to_spec("경사갱 1")
+    app.add_station()
+    app.switch_station(0)
+    tab = app.incline_tab
+    tab.add()
+    tab.set_method(0, METHOD_PATH)
+    assert (0, "side") not in tab._combos and (0, "sta") not in tab._vars
+    tab.add_vertex(0)
+    tab.add_vertex(0)
+    tab._vars[(0, "v0_x")].set("1100")
+    tab._vars[(0, "v1_y")].set("-90")
+    it = tab.drafts.items[0]
+    assert it.vertices[0].x == "1100" and it.vertices[1].y == "-90"
+    tab.remove_vertex(0, 1)
+    assert len(it.vertices) == 1
+    path = str(tmp_path / "p.ssbim")
+    assert app._save_to(path)
+    app.on_new()
+    assert app.on_open(path)
+    got = app.incline_tab.drafts.items[0]
+    assert got.is_path and got.vertices[0].x == "1100" and isinstance(got.vertices[0], VertexDraft)
+
+
+def test_path_edit_collect():
+    """미리보기 경로 편집: 경사갱 꺾임점 (양 끝 자동 제외), 옮기면 초안 STA·t 가 바뀜"""
+    from gui import path_edit as PE
+    from gui.incline_draft import METHOD_PATH, InclineDraft, InclineDrafts
+    from gui.passage_draft import VertexDraft
+    cfg = path_scene(ZIG, 2)
+    cfg.validate()
+    base = cfg.station.start_station
+    d = InclineDrafts()
+    d.items = [InclineDraft(target="터널", method=METHOD_PATH, vertices=[VertexDraft(str(base + s), str(t)) for s, t in ZIG])]
+    paths = [p for p in PE.collect_paths(cfg, {"incline_drafts": d}) if p.kind == PE.INCLINE]
+    assert len(paths) == 1 and paths[0].points == [pytest.approx(p, abs=1e-6) for p in ZIG]
+    PE.move({"incline_drafts": d}, paths[0], 1, 118.0, -88.0, base, None)
+    assert float(d.items[0].vertices[1].x) == pytest.approx(base + 118.0) and d.items[0].vertices[1].y == "-88"

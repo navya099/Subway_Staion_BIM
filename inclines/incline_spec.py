@@ -3,9 +3,12 @@
 사용자 지정: 정거장 두 개 + 연결 (환승통로처럼 — 개착 정거장에 넣고 상대 = 터널 정거장), 단면 = 상부 아치 + 연직 벽(직각) + 평평한
 바닥, 안 = 에스컬레이터만, 아래 끝 = 터널 라이닝 옆면 개구부, 위 끝 = 개착 정거장 측벽 또는 단부벽 (경사갱 축이 처음 닿는 벽, 자동),
 아치 기본 = 반원 (반경 = 내공 폭 / 2, 더 크게 주면 낮은 아치).
+입력 방식 두 가지 (사용자 지정): 측점 직각(상대 측점 s/sta + 쪽 → 그 측점 직각으로 곧게) | 경로(path = 평면 꺾임점, 양 끝 자동 직각 —
+아래 끝 = 첫 꺾임점에서 터널 선형에 내린 수선의 발, 위 끝 = 마지막 꺾임점에서 이 정거장 벽으로 직각, 꺾임은 수평 구간에서 연귀,
+에스컬레이터는 esc_segment 구간 하나).
 """
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 
@@ -33,6 +36,8 @@ class InclineSpec:
     lower_margin: float = 1.0
     top_margin: float = 1.0
     sta: Optional[float] = None          # 상대 측점을 절대 STA 로 (주면 s 대신 — GUI 입력, 상대 정거장 시점 STA 로 바꿈)
+    path: list = field(default_factory=list)   # 경로 방식: 꺾임점 [PathVertex(STATION = 이 정거장 (s, t) | WORLD = (X, Y))], 비우면 측점 직각
+    esc_segment: int = 0                 # 경로 방식: 에스컬레이터가 놓이는 구간 (0 = 터널 쪽 첫 구간 … len(path) = 이 정거장 쪽 마지막)
 
     @property
     def radius(self) -> float:
@@ -64,3 +69,12 @@ def check_incline_spec(sp, what: str):
         raise ValueError(f"{what}: 에스컬레이터 대수는 1 ~ 6 이어야 합니다 ({sp.escalator_count!r})")
     if not 10.0 <= sp.esc_angle_deg <= 35.0:
         raise ValueError(f"{what}: 경사각은 10 ~ 35° 이어야 합니다 ({sp.esc_angle_deg:g})")
+    if sp.path:
+        from passages.passage_spec import STATION, WORLD, PathVertex
+        for i, v in enumerate(sp.path, start=1):
+            if not isinstance(v, PathVertex) or v.mode not in (STATION, WORLD) or not all(
+                    isinstance(x, (int, float)) and math.isfinite(x) for x in (v.x, v.y)):
+                raise ValueError(f"{what}: 경로 꼭짓점 {i} 이(가) 올바르지 않습니다 ({v!r})")
+        if not isinstance(sp.esc_segment, int) or not 0 <= sp.esc_segment <= len(sp.path):
+            raise ValueError(f"{what}: 에스컬레이터 구간 {sp.esc_segment + 1 if isinstance(sp.esc_segment, int) else sp.esc_segment} 이(가) "
+                             f"경로 구간(1 ~ {len(sp.path) + 1}) 밖입니다")

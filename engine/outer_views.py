@@ -79,6 +79,8 @@ def entrance_solids(ent) -> list:
         out += [Solid(e.name, layer, f, beyond=not roof) for f in _strips(fr, e)]
         if not roof:
             out += [Solid(e.name, layer, p.faces()) for p in e.pieces]
+        elif getattr(ent.layout, "incline", False) and e.code.startswith("FLOOR"):   # 경사갱 바닥 = 연귀 조각 (띠 대신)
+            out += [Solid(e.name, layer, p.faces(), beyond=False) for p in e.pieces]
     st = ent.stair
     if st is not None:
         treads = [f for f in st.finishes if f.code in ("TREAD", "STONE")] or [f for f in st.finishes if f.code == "FILL"]

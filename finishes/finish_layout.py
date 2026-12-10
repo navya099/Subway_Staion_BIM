@@ -65,6 +65,9 @@ def room_wall_hole(cfg, op):
 def room_wall_holes(cfg, op, skirt: bool) -> list:
     """본체 측벽 오프닝 → 실 벽 마감(패널 또는 걸레받이)에서 비울 자리 목록"""
     from passages.passage_finish import room_wall_skirt_hole
+    if op[-1] == "INCLINE":                                      # 경사갱 위 끝: 경사갱 마감 개구부만 (incline_finish)
+        from inclines.incline_finish import incline_wall_holes
+        return incline_wall_holes(cfg, op[0], op[3], op[4], op[5], op[6], skirt)
     own = getattr(cfg, "annex_holes", {}).get(op[0]) if op[-1] == "ANNEX" else None
     if own:                                                       # 부속 박스(작은 정거장)의 통로 쪽 개구부: 통로 마감 개구부만 (패널, 걸레받이)
         return own[:1] + (own[1:] if skirt else [])
@@ -463,7 +466,9 @@ def layout_room_finishes(cfg, settings, floors: list, room_specs: dict, columns:
                                     holes += [x for o in wall_ops if o[1] == n and o[2] == side for x in room_wall_holes(cfg, o, w.skirt)]
                                 if kind == "station" and axis == "t":    # 단부벽 개구부 (경사갱 위 끝)
                                     end = "START" if c < L / 2.0 else "END"
-                                    holes += [(o[3], o[4], o[5], o[6]) for o in getattr(cfg, "induced_end", []) if o[1] == n and o[2] == end]
+                                    from inclines.incline_finish import incline_wall_holes
+                                    holes += [x for o in getattr(cfg, "induced_end", []) if o[1] == n and o[2] == end
+                                              for x in incline_wall_holes(cfg, o[0], o[3], o[4], o[5], o[6], w.skirt)]
                                 lo_, hi_ = (zz[0], zz[1]) if axis == "s" else (zz[2], zz[3])
                                 top = part_top(axis, c, lo_, hi_, wall_top) if kind == "wall" else wall_top
                                 if w.z1 is not None:

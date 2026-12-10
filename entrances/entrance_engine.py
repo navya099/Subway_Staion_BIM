@@ -67,6 +67,15 @@ class EntranceEngine:
                     type_name=f"{lay.finish_type.name} {fin_labels[kind]}", level=level,
                     pos_z=min(min(s.zb0, s.zb1) for s in strips), material=mat, kind=kind, code=code, t_range=t_rng,
                     shape=StripShape(strips=strips, width=ft1 - ft0)))
+            if getattr(lay, "incline", False):           # 경사갱 실내 마감 (구간 조각 — 꺾임부 연귀, 위 끝은 이 정거장 실 마감까지)
+                from inclines.incline_finish import layout_incline_finish
+                parts, lay.fixtures = layout_incline_finish(lay, self.cfg)
+                for code, kind, mat, t_rng, pieces in parts:
+                    finishes.append(EntranceFinishData(
+                        name=f"{lay.name}_{code}", family_name="경사갱 마감",
+                        type_name=f"{lay.finish_type.name} {fin_labels[kind]}", level=level,
+                        pos_z=min(r[2] for pc in pieces for r in pc.rings()[0]), material=mat, kind=kind, code=code,
+                        t_range=t_rng, shape=StripShape(strips=[], width=t_rng[1] - t_rng[0]), pieces=pieces))
             canopy = []
             for p in lay.canopy:
                 fam, mat = _CANOPY[p.kind]

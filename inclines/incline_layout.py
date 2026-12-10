@@ -166,6 +166,13 @@ def layout_incline(A, by_name: dict, sp, name: str, what: str, owner=None) -> tu
                       SimpleNamespace(name=name, inner_width=sp.inner_width, wall_t=lt, finish=""), what)
     if sp.wall_h < E.esc_headroom - 1e-9:
         raise ValueError(f"{what}: 벽 높이({sp.wall_h:g}m)가 에스컬레이터 머리 높이({E.esc_headroom:g}m)보다 낮습니다")
+    from inclines.incline_finish import ceiling_drop, incline_finish_type
+    fty = incline_finish_type(A, sp, what)                 # 실내 마감 (마감 끔 = None)
+    ffl = fty.ffl if fty is not None else 0.0                # 걷는 면 = 구조 바닥 + 바닥 마감 높이 (에스컬레이터도 마감면 기준)
+    drop = ceiling_drop(fty)                               # 아치 시작선 ~ 천장판 하면
+    if sp.wall_h - drop < E.esc_headroom - 1e-9:
+        raise ValueError(f"{what}: 벽 높이({sp.wall_h:g}m) − 천장판·천장틀({drop:.3f}m)이 에스컬레이터 머리 높이({E.esc_headroom:g}m)보다 "
+                         "낮습니다 — 벽 높이를 키우세요")
 
     # ---------- 경로 (꼭짓점 W0 = 터널 선형 위, 꺾임점, 위 끝 = 이 정거장 층 외곽 다각형과 반직선 교차)
     W0 = B.to_world(sc, 0.0)
@@ -248,7 +255,8 @@ def layout_incline(A, by_name: dict, sp, name: str, what: str, owner=None) -> tu
                              f"(필요 {truss_hi + E.top_margin + ledge:.2f}m 이상 — 두 정거장 거리를 늘리거나 경사각을 키우세요)")
         raise ValueError(f"{what}: 에스컬레이터 구간 {j + 1} 길이({lens[j]:.2f}m)가 에스컬레이터에 비해 짧습니다 "
                          f"(필요 {need:.2f}m 이상 — 꼭짓점을 옮기거나 경사각을 키우세요)")
-    nl = NoseLine(zl, run_e, tan, lambda x: zl, lambda x: zu, E.esc_lower_radius, E.esc_upper_radius)
+    zlf, zuf = zl + ffl, zu + ffl                          # 바닥 마감면 (마감 끔 = 구조 바닥)
+    nl = NoseLine(zlf, run_e, tan, lambda x: zlf, lambda x: zuf, E.esc_lower_radius, E.esc_upper_radius)
     nose_bps = [u_wp + x for x in nl.breakpoints()]
 
     def nose(u):
@@ -258,11 +266,11 @@ def layout_incline(A, by_name: dict, sp, name: str, what: str, owner=None) -> tu
         xs = sorted({a0, a1, *(x for x in nose_bps if a0 < x < a1)})
         return [(x0, x1, nose(x0) + dz, nose(x1) + dz) for x0, x1 in zip(xs, xs[1:])]
 
-    def walk(u):                                           # 걷는 면 직선 (아래 수평 → 경사 → 위 수평)
-        return min(max(zl + (u - u_wp) * tan, zl), zu)
+    def walk(u):                                           # 걷는 면 직선 (아래 수평 → 경사 → 위 수평, 마감면)
+        return min(max(zlf + (u - u_wp) * tan, zlf), zuf)
     us = [truss_lo + (truss_hi - truss_lo) * i / 400.0 for i in range(401)] + nose_bps
     rise = max(0.0, max(nose(u) - walk(u) for u in us))   # 하부 오목 전이가 직선보다 높은 만큼
-    H = sp.wall_h + rise                                  # 걷는 면 직선 ~ 아치 시작선
+    H = sp.wall_h + rise + ffl                            # 구조 걷는 면 직선 ~ 아치 시작선 (마감면 위 벽 높이)
     sec_a = arch_section(sp)
     z0r = bst.floor_level(k)
     top_in = max(p[1] for p in sec.inner)
@@ -293,6 +301,8 @@ def layout_incline(A, by_name: dict, sp, name: str, what: str, owner=None) -> tu
         """펼친 구간 u0 ~ u1 → 구간마다 (좌표계, a, b, 시작 연귀, 끝 연귀)"""
         for i in range(len(lens)):
             a_, b_ = max(u0, U[i]), min(u1, U[i + 1])
+            if i == len(lens) - 1:
+                b_ = u1                                    # 마지막 구간은 위 끝 벽 너머까지 (마감 끝 연장)
             if b_ - a_ > 1e-9:
                 yield (frames[i], a_, b_, kk[i] if a_ <= U[i] + 1e-9 else 0.0, -kk[i + 1] if b_ >= U[i + 1] - 1e-9 else 0.0)
 
@@ -333,10 +343,10 @@ def layout_incline(A, by_name: dict, sp, name: str, what: str, owner=None) -> tu
         reach = esp.newel_ext + esp.newel_radius
         if s_lo - reach < -esp.lower_ext - 1e-6 or s_hi + reach > run_e + esp.upper_ext + 1e-6:
             raise ValueError(f"{what}: 에스컬레이터 스텝과 끝 뉴얼이 트러스보다 깁니다")
-        eparts, _, _ = escalator_part_strips(esp, nl, zl, run_e, lambda x: u_wp + x, lambda *_: 1.0,
+        eparts, _, _ = escalator_part_strips(esp, nl, zlf, run_e, lambda x: u_wp + x, lambda *_: 1.0,
                                              extra_us=nl.breakpoints(), steps_range=(s_lo, s_hi))
         escalators.append(SimpleNamespace(parts=eparts, run=run_e, rise=zu - zl, spec=esp, steps=layout_steps(esp, nl),
-                                          nose=nl, u_wp=u_wp, finish_levels=(zl, zu)))
+                                          nose=nl, u_wp=u_wp, finish_levels=(zlf, zuf)))
     frame = EntranceFrame(*frames[j])                     # 출입구 좌표 = 에스컬레이터 구간 (u = 펼친 거리)
     lay = EntranceLayout(
         name=name, spec=E, passage=name, frame=frame, z_floor=zl, ground=zu, top_level=zu,
@@ -355,6 +365,11 @@ def layout_incline(A, by_name: dict, sp, name: str, what: str, owner=None) -> tu
     lay.ledge = ledge
     lay.route = [W0] + pts + [(hx, hy)]                    # 경사갱 중심선 평면 꼭짓점 (터널 선형 ~ 꺾임점 ~ 이 정거장 벽)
     lay.inner_pieces = band(strips_between(e_top, spring, u_wall, L), -a, a)   # 속 공간 (겹침 검사)
+    lay.finish_type, lay.ffl, lay.ceiling_drop = fty, ffl, drop
+    lay.finish_ctx = SimpleNamespace(                      # 실내 마감 배치 재료 (inclines.incline_finish — 엔진 때, 실 마감이 정해진 뒤)
+        band=band, frames=frames, U=U, kk=kk, lens=lens, L=L, a=a, zl=zl, zu=zu, zlf=zlf, zuf=zuf, nose=nose, nose_bps=nose_bps,
+        spring=spring, truss_lo=truss_lo, truss_hi=truss_hi, u_floor=u_floor, u_wall=u_wall, u_arch=u_arch, ledge=ledge,
+        kind=kind, side=lay.attach_side, s_hit=s_hit, t_hit=t_hit, s_ref=s_ref, floor=kA, radius=sp.radius)
 
     # ---------- 상대 라이닝 절단 (경사갱 외곽 폭의 측점 조각마다 그 쪽 zf ~ 외곽 꼭대기)
     vs = sorted({-ao, ao, *(v for v in sec_a.ring_v if -ao < v < ao)})

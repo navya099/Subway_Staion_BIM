@@ -512,11 +512,7 @@ class IFCExporter:
                 local = [dataclasses.replace(p, ox=0.0, oy=0.0, ux=1.0, uy=0.0) for p in e.pieces]
                 if any(isinstance(p, (TaperPiece, ShearPiece)) for p in e.pieces):    # 사선 전이 쐐기·경사갱 아치: 부재 전체를 면 집합 (출입구 좌표)
                     rep = "Tessellation"
-                    t0, t1 = e.t_range
-                    fr = ent.frame                             # 조각은 자기 좌표계(꺾인 경사갱 구간)일 수 있어 세계 면을 출입구 좌표로
-                    items = [self._face_set(strip_faces(self._LOCAL_FRAME, st, t0, t1)) for st in e.shape.strips] + \
-                        [self._face_set([[((x - fr.px) * fr.ux + (y - fr.py) * fr.uy, (y - fr.py) * fr.ux - (x - fr.px) * fr.uy, z)
-                                          for x, y, z in f] for f in p.faces()]) for p in e.pieces]
+                    items = self._local_face_sets(ent.frame, e)
                 else:
                     items = self._frame_strip_solids(e, "EntranceProfile") + \
                         [self._box_piece_solid(p, "EntranceHaunchProfile") for p in local]
@@ -539,12 +535,16 @@ class IFCExporter:
             for esc in ent.escalators:
                 self._entrance_escalator(ent, esc, members)
             for fe in ent.finishes:                            # 내부 마감: IfcCovering (바닥·벽·천장) / 천장틀 IfcMember
-                items = self._frame_strip_solids(fe, "EntranceFinishProfile")
+                rep = "SweptSolid"
+                if fe.pieces:                                  # 경사갱 마감: 구간 조각 면 집합 (출입구 좌표)
+                    rep, items = "Tessellation", self._local_face_sets(ent.frame, fe)
+                else:
+                    items = self._frame_strip_solids(fe, "EntranceFinishProfile")
                 if fe.kind == "FRAME":
-                    members.append(self._frame_element("IfcMember", fe, ent.frame, items, PredefinedType="USERDEFINED"))
+                    members.append(self._frame_element("IfcMember", fe, ent.frame, items, PredefinedType="USERDEFINED", rep=rep))
                 else:
                     pre = {"FLOOR": "FLOORING", "FILL": "FLOORING", "WALL": "CLADDING", "SKIRT": "SKIRTINGBOARD", "CEILING": "CEILING"}[fe.kind]
-                    members.append(self._frame_element("IfcCovering", fe, ent.frame, items, PredefinedType=pre))
+                    members.append(self._frame_element("IfcCovering", fe, ent.frame, items, PredefinedType=pre, rep=rep))
             for ce in ent.canopy:                              # 캐노피: 기둥 IfcColumn · 보 IfcBeam · 유리 IfcPlate · 출구 사인
                 items = self._frame_strip_solids(ce, "EntranceCanopyProfile")
                 if ce.kind == "CP_POST":
@@ -664,6 +664,13 @@ class IFCExporter:
             pts = [q for i, q in enumerate(pts) if abs(q[0] - pts[i - 1][0]) + abs(q[1] - pts[i - 1][1]) > 1e-9]   # 높이 0 끝: 삼각형
             out.append(self._profile_solid(pts, t1 - t0, profile_name, origin=(st.s0, t0, zmin)))
         return out
+
+    def _local_face_sets(self, fr, m) -> list:
+        """띠 + 조각 부재 → 출입구 좌표 면 집합 (조각은 자기 좌표계(꺾인 경사갱 구간)일 수 있어 세계 면을 출입구 좌표로)"""
+        t0, t1 = m.t_range
+        return [self._face_set(strip_faces(self._LOCAL_FRAME, st, t0, t1)) for st in m.shape.strips] + \
+            [self._face_set([[((x - fr.px) * fr.ux + (y - fr.py) * fr.uy, (y - fr.py) * fr.ux - (x - fr.px) * fr.uy, z)
+                              for x, y, z in f] for f in p.faces()]) for p in m.pieces]
 
     def _frame_element(self, entity, m, frame, items, rep="SweptSolid", **attrs):
         el = self.file.create_entity(

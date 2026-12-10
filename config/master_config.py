@@ -79,6 +79,7 @@ class StationProjectConfig:
     transfer_passages: list = dataclasses.field(default_factory=list)  # 환승통로가 만든 통로 (끝 꼭짓점 자동, apply_links 가 채움 — 입력 아님)
     inclines: list = dataclasses.field(default_factory=list)      # list[InclineSpec]: 경사갱 (개착 → 터널 정거장, inclines/)
     incline_layouts: list = dataclasses.field(default_factory=list)   # 경사갱 배치 (apply_links 가 채움 — 입력 아님)
+    incline_own: list = dataclasses.field(default_factory=list)   # 이 정거장에 입력한 경사갱 배치 (터널 쪽 입력이면 상대 개착 정거장 배치)
     induced_end: list = dataclasses.field(default_factory=list)   # 단부벽 개구부 [(이름, 층, 'START'|'END', t0, t1, z0, z1)] (경사갱 위 끝)
     lining_cuts: list = dataclasses.field(default_factory=list)   # 터널 라이닝 경사갱 개구부 [(이름, 쪽, [(s0, s1, zf, ztop)])]
     cuts: list = dataclasses.field(default_factory=list)          # 관통 절단: 앞(먼저 시공) 정거장이 이 정거장을 자르는 자리 [StationCut] (config.station_cut)

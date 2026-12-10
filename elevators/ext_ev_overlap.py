@@ -87,6 +87,7 @@ def entrance_solids(lay) -> list:
         if p.code.startswith("WALL_L"):                            # 속 공간 (+t 측벽 안쪽 면 ~ 대칭)
             a = p.t_range[0]
             out += [_strip("내부", lay.frame, st, -a, a) for st in p.strips]
+    out += [Convex("내부", q.faces()) for q in getattr(lay, "inner_pieces", [])]   # 경사갱 속 공간
     return out + [Convex("HAUNCH", h.faces()) for h in lay.haunches]
 
 

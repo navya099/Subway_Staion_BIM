@@ -735,7 +735,7 @@ class PreviewWindow:
             self._say(f"[{sess.request.title}] 반영했지만 모델 오류: {self.last_error}", error=True)
 
     # ------------------------------------------------------------ 경로 객체 표시·편집 (출구통로·환기구·점자 유도 경로)
-    _PATH_COLOR = {PE.PASSAGE: "#00E5FF", PE.VENT: "#76FF03", PE.TACTILE: "#FFD600", PE.TRANSFER: "#FF80AB"}
+    _PATH_COLOR = {PE.PASSAGE: "#00E5FF", PE.VENT: "#76FF03", PE.TACTILE: "#FFD600", PE.TRANSFER: "#FF80AB", PE.INCLINE: "#FF9100"}
 
     def _plan_floor_no(self) -> int:
         return dict(R.plan_choices(self.cfg)).get(self.plan_floor.get(), 1) if self.cfg is not None else 1
@@ -745,6 +745,16 @@ class PreviewWindow:
             return []
         n = self._plan_floor_no()
         return [p for p in self.paths if p.floor == n]
+
+    def _targets(self) -> list:
+        """경사갱 상대 정거장 외곽 (모델마다 한 번 계산)"""
+        if getattr(self, "_targets_memo", (None,))[0] is not self.cfg:
+            try:
+                got = PE.incline_targets(self.cfg)
+            except Exception:
+                got = []
+            self._targets_memo = (self.cfg, got)
+        return self._targets_memo[1]
 
     def _selected(self):
         """고른 꼭짓점 → (경로, k) 또는 None"""
@@ -774,6 +784,17 @@ class PreviewWindow:
             return
         ax = self.plan.ax
         sel = self._selected()
+        if self._vars["paths"].get():                        # 경사갱 상대 정거장 외곽 (층과 관계없이 안내 점선)
+            c = self._PATH_COLOR[PE.INCLINE]
+            for name, ring, center in self._targets():
+                xs, ys = self._line_xy(ring)
+                self._path_artists += ax.plot(xs, ys, ":", color=c, linewidth=1.0, alpha=0.8)
+                if len(center) >= 2:
+                    xs, ys = self._line_xy(center)
+                    self._path_artists += ax.plot(xs, ys, "-.", color=c, linewidth=0.6, alpha=0.6)
+                x, y = self.to_xy(*ring[0])
+                self._path_artists.append(ax.annotate(f"{name} (경사갱 상대)", (x, y), xytext=(4, 4), textcoords="offset points",
+                                                      color=c, fontsize=8, fontname="Malgun Gothic", alpha=0.9))
         for p in self._visible_paths():
             c = self._PATH_COLOR[p.kind]
             xs, ys = self._line_xy(p.points)

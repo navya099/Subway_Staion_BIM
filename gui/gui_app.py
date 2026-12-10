@@ -439,7 +439,8 @@ class StationBIMApp:
 
     def _ensure_preview(self):
         if self.preview is None or not self.preview.alive:
-            tabs = {"passage": self.passage_tab, "vent": self.vent_tab, "tactile": self.tactile_tab, "transfer": self.transfer_tab}
+            tabs = {"passage": self.passage_tab, "vent": self.vent_tab, "tactile": self.tactile_tab, "transfer": self.transfer_tab,
+                    "incline": self.incline_tab}
             self.preview = PreviewWindow(self.root, lambda: self.build_config(preview=True),
                                          print_draft=self.entries.get("print_draft"), entries=self.entries,
                                          on_path_edit=lambda kind: tabs[kind].render())

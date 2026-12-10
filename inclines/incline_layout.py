@@ -22,6 +22,7 @@ from inclines.incline_spec import check_incline_spec, incline_names
 
 ARC_STEP = 6.0           # 아치 고리 조각 각 (도)
 ANGLE_TOL = 2.0          # 위 끝 벽과 직각 허용 (도)
+MAX_TURN = 90.0          # 경로 꺾임각 상한 (도)
 _EPS = 1e-9
 
 
@@ -50,6 +51,37 @@ def _max_chord(B, z0: float, z1: float, n: int = 48) -> float:
     from tunnels.tunnel_layout import inner_chord, tunnel_section
     zs = {z0 + (z1 - z0) * k / n for k in range(n + 1)} | {p[1] for p in tunnel_section(B).inner if z0 <= p[1] <= z1}
     return max(inner_chord(B, z) for z in zs)
+
+
+def _unit(x: float, y: float) -> tuple[float, float]:
+    n = math.hypot(x, y)
+    return x / n, y / n
+
+
+def _vertex_world(A, v) -> tuple[float, float]:
+    from passages.passage_spec import WORLD
+    return (float(v.x), float(v.y)) if v.mode == WORLD else A.to_world(float(v.x), float(v.y))
+
+
+def _wall_dir(A, k: int, q, what: str) -> tuple[float, float]:
+    """경로 마지막 꼭짓점 q 에서 이 정거장 층 k 벽으로 직각인 방향 (측벽: 선형 중심 쪽, 시점·종점 밖: 선형 접선)"""
+    from config.station_transfer import _face
+    st = A.station
+    try:
+        s, t = A.to_station(*q, extend=True)
+    except ValueError:
+        raise ValueError(f"{what}: 경로 마지막 꼭짓점에서 이 정거장 선형에 수선의 발을 내릴 수 없습니다") from None
+    a, e = st.s_clear(k)
+    s_lo, s_hi = st.s_outer(k)
+    if a <= s <= e:
+        if abs(t) < _face(A, k, 1 if t >= 0 else -1, s) + 1e-6:
+            raise ValueError(f"{what}: 경로 마지막 꼭짓점이 이 정거장 {st.level_name(k)} 외곽 안입니다")
+        c = A.to_world(s, 0.0)
+        return _unit(c[0] - q[0], c[1] - q[1])
+    if s_lo - 1e-6 < s < s_hi + 1e-6:
+        raise ValueError(f"{what}: 경로 마지막 꼭짓점이 이 정거장 {st.level_name(k)} 단부벽 안입니다")
+    p0, p1 = A.to_world(s, t), A.to_world(s + (1.0 if s < a else -1.0), t)
+    return _unit(p1[0] - p0[0], p1[1] - p0[1])
 
 
 def _outline(A, k: int) -> list:
@@ -87,8 +119,9 @@ def _ray_hit(o, d, edges):
     return best
 
 
-def layout_incline(A, by_name: dict, sp, name: str, what: str) -> tuple:
-    """경사갱 1개 → (배치, 상대 정거장, 상대 라이닝 절단 (이름, 쪽, 조각), 위 끝 개구부 ('SIDE'|'END', 튜플))"""
+def layout_incline(A, by_name: dict, sp, name: str, what: str, owner=None) -> tuple:
+    """경사갱 1개 → (배치, 상대 정거장, 상대 라이닝 절단 (이름, 쪽, 조각), 위 끝 개구부 ('SIDE'|'END', 튜플)).
+    owner = 입력한 정거장 (경로 방식 선형 상대 꼭짓점의 좌표 — 비우면 A)"""
     from entrances.entrance_layout import PL, EntranceFrame, EntranceLayout, EntrancePartLayout, _const, strips_between
     from escalators.escalator_geom import NoseLine, layout_steps, step_range
     from escalators.escalator_layout import escalator_part_strips
@@ -113,34 +146,69 @@ def layout_incline(A, by_name: dict, sp, name: str, what: str) -> tuple:
         raise ValueError(f"{what}: 층 {kA} 이(가) 층수(1 ~ {ast.floors}) 밖입니다")
     a, lt, ft = sp.inner_width / 2.0, sp.lining_t, sp.floor_t
     ao = a + lt
-    sc, side = (float(sp.s) if sp.sta is None else float(sp.sta) - bst.start_station), sp.side
+    sec = tunnel_section(B)
+    pts = [_vertex_world(owner or A, v) for v in sp.path]   # 경로 방식 꺾임점 (세계 평면, 입력한 정거장 좌표)
+    if pts:
+        try:
+            sc, tb = B.to_station(*pts[0], extend=True)
+        except ValueError:
+            raise ValueError(f"{what}: 경로 첫 꼭짓점에서 정거장 {tgt} 선형에 수선의 발을 내릴 수 없습니다") from None
+        side = 1 if tb >= 0 else -1
+        if abs(tb) < sec.outer_half + 1e-6:
+            raise ValueError(f"{what}: 경로 첫 꼭짓점이 정거장 {tgt} 터널 라이닝 안입니다 (선형에서 {abs(tb):.2f}m, 라이닝 바깥 반폭 "
+                             f"{sec.outer_half:.2f}m)")
+    else:
+        sc, side = (float(sp.s) if sp.sta is None else float(sp.sta) - bst.start_station), sp.side
     if sc - ao < -1e-6 or sc + ao > bst.length + 1e-6:
         raise ValueError(f"{what}: 터널 라이닝 개구부 s {sc - ao:.3f} ~ {sc + ao:.3f} 이(가) 정거장 {tgt} 내공 길이(0 ~ {bst.length:g}m) 밖입니다")
-    sec = tunnel_section(B)
     E = entrance_spec(StairSegmentSpec(stair=False, escalator=True, escalator_count=sp.escalator_count, esc_angle_deg=sp.esc_angle_deg,
                                        lower_margin=sp.lower_margin, top_margin=sp.top_margin),
                       SimpleNamespace(name=name, inner_width=sp.inner_width, wall_t=lt, finish=""), what)
     if sp.wall_h < E.esc_headroom - 1e-9:
         raise ValueError(f"{what}: 벽 높이({sp.wall_h:g}m)가 에스컬레이터 머리 높이({E.esc_headroom:g}m)보다 낮습니다")
 
-    # ---------- 축·위 끝 (개착 정거장 층 외곽 다각형과 반직선 교차)
-    px, py = B.to_world(sc, 0.0)
-    qx, qy = B.to_world(sc, float(side))
-    ln = math.hypot(qx - px, qy - py)
-    ux, uy = (qx - px) / ln, (qy - py) / ln
-    frame = EntranceFrame(px, py, ux, uy)
+    # ---------- 경로 (꼭짓점 W0 = 터널 선형 위, 꺾임점, 위 끝 = 이 정거장 층 외곽 다각형과 반직선 교차)
+    W0 = B.to_world(sc, 0.0)
+    if pts:
+        d0 = _unit(pts[0][0] - W0[0], pts[0][1] - W0[1])
+        d_last = _wall_dir(A, kA, pts[-1], what)
+    else:
+        q = B.to_world(sc, float(side))
+        d0 = d_last = _unit(q[0] - W0[0], q[1] - W0[1])
+    verts = [W0] + pts
+    dirs = [d0] + [_unit(q[0] - p[0], q[1] - p[1]) for p, q in zip(pts, pts[1:])] + ([d_last] if pts else [])
+    for i, (p, q) in enumerate(zip(verts, verts[1:]), start=1):
+        if math.hypot(q[0] - p[0], q[1] - p[1]) < 1e-3:
+            raise ValueError(f"{what}: 경로 꼭짓점 {i - 1 if i > 1 else 1} 과(와) {i} 이(가) 같은 위치입니다")
+    px, py = verts[-1]
+    ux, uy = dirs[-1]
     hit = _ray_hit((px, py), (ux, uy), _outline(A, kA))
     if hit is None:
-        raise ValueError(f"{what}: 경사갱 축(정거장 {tgt} s {sc:g} 에서 {'+' if side > 0 else '-'}t 쪽 직각)이 이 정거장 "
-                         f"{ast.level_name(kA)} 외곽에 닿지 않습니다")
-    L, (p0, q0, kind, sA) = hit
+        raise ValueError(f"{what}: 경사갱 축(" + ("경로 마지막 꼭짓점에서 이 정거장 쪽 직각" if pts else
+                         f"정거장 {tgt} s {sc:g} 에서 {'+' if side > 0 else '-'}t 쪽 직각") + f")이 이 정거장 {ast.level_name(kA)} 외곽에 닿지 않습니다")
+    L_last, (p0, q0, kind, sA) = hit
     ex, ey = q0[0] - p0[0], q0[1] - p0[1]
     el = math.hypot(ex, ey)
     cos = abs(ux * ex + uy * ey) / el                    # 벽 방향과 축 — 직각이면 0
     if cos > math.sin(math.radians(ANGLE_TOL)):
         raise ValueError(f"{what}: 경사갱 축이 이 정거장 {'측벽' if kind == 'SIDE' else '단부벽'}과 직각이 아닙니다 "
                          f"(벗어난 각 {math.degrees(math.asin(min(cos, 1.0))):.1f}°, 허용 {ANGLE_TOL:g}°) — 두 정거장 배치나 측점을 조정하세요")
-    hx, hy = px + L * ux, py + L * uy
+    hx, hy = px + L_last * ux, py + L_last * uy
+    lens = [math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(verts, verts[1:])] + [L_last]
+    U = [sum(lens[:i]) for i in range(len(lens) + 1)]     # 펼친 거리: 꼭짓점 i 위치 (U[-1] = 전체 길이)
+    L = U[-1]
+    kk = [0.0]                                             # 꼭짓점 i 연귀 tan(δ/2) (δ = 왼쪽 + 회전각)
+    for i in range(1, len(dirs)):
+        (ax, ay), (bx, by) = dirs[i - 1], dirs[i]
+        dl = math.atan2(ax * by - ay * bx, ax * bx + ay * by)
+        if abs(dl) > math.radians(MAX_TURN) + 1e-9:
+            raise ValueError(f"{what}: 경로 꼭짓점 {i} 꺾임각 {math.degrees(abs(dl)):.1f}° 이(가) {MAX_TURN:g}° 보다 큽니다")
+        kk.append(math.tan(dl / 2.0))
+    kk.append(0.0)
+    ext = [ao * abs(k) for k in kk]                        # 꼭짓점 i 연귀가 차지하는 펼친 거리 (±)
+    for i in range(1, len(lens) - 1):
+        if lens[i] < ext[i] + ext[i + 1] + 0.1:
+            raise ValueError(f"{what}: 경로 구간 {i + 1} 길이({lens[i]:.2f}m)가 양 끝 연귀({ext[i] + ext[i + 1]:.2f}m)에 비해 짧습니다")
     s_hit, t_hit = A.to_station(hx, hy)
     fl = ast.floor_level(kA)
     a_c, e_c = ast.s_clear(kA)
@@ -165,14 +233,21 @@ def layout_incline(A, by_name: dict, sp, name: str, what: str) -> tuple:
     # ---------- 에스컬레이터 (통로 계단 구간과 같은 상세 형상)
     tan = math.tan(math.radians(E.esc_angle_deg))
     D = E.esc_truss_depth
-    truss_lo = sec.outer_half + ft + sp.lower_margin       # 하부 피트가 터널 라이닝 밖
+    j = sp.esc_segment if pts else 0                       # 에스컬레이터 구간
+    last = len(lens) - 1
+    truss_lo = (sec.outer_half if j == 0 else U[j] + ext[j]) + ft + sp.lower_margin   # 하부 피트가 터널 라이닝(꺾임 연귀) 밖
     u_wp = truss_lo + E.esc_lower_ext
     run_e = (zu - zl) / tan
     u_up = u_wp + run_e
     truss_hi = u_up + E.esc_upper_ext
-    if truss_hi + E.top_margin + ledge > L + 1e-6:
-        raise ValueError(f"{what}: 경사갱 길이({L:.2f}m — 터널 중심 ~ 이 정거장 벽)가 에스컬레이터에 비해 짧습니다 "
-                         f"(필요 {truss_hi + E.top_margin + ledge:.2f}m 이상 — 두 정거장 거리를 늘리거나 경사각을 키우세요)")
+    seg_hi = L - ledge if j == last else U[j + 1] - ext[j + 1] - ft
+    if truss_hi + E.top_margin > seg_hi + 1e-6:
+        need = truss_hi + E.top_margin - seg_hi + lens[j]
+        if not pts:
+            raise ValueError(f"{what}: 경사갱 길이({L:.2f}m — 터널 중심 ~ 이 정거장 벽)가 에스컬레이터에 비해 짧습니다 "
+                             f"(필요 {truss_hi + E.top_margin + ledge:.2f}m 이상 — 두 정거장 거리를 늘리거나 경사각을 키우세요)")
+        raise ValueError(f"{what}: 에스컬레이터 구간 {j + 1} 길이({lens[j]:.2f}m)가 에스컬레이터에 비해 짧습니다 "
+                         f"(필요 {need:.2f}m 이상 — 꼭짓점을 옮기거나 경사각을 키우세요)")
     nl = NoseLine(zl, run_e, tan, lambda x: zl, lambda x: zu, E.esc_lower_radius, E.esc_upper_radius)
     nose_bps = [u_wp + x for x in nl.breakpoints()]
 
@@ -206,25 +281,50 @@ def layout_incline(A, by_name: dict, sp, name: str, what: str) -> tuple:
     u_floor = _max_chord(B, z0r - ft - g, z0r + g)
     u_wall = _max_chord(B, z0r - g, z0r + H + g)
     u_arch = _max_chord(B, z0r + H - g, z0r + H + sec_a.crown_out + g)
-    if max(u_floor, u_wall, u_arch) > truss_lo - ft - 1e-6:
+    if j == 0 and max(u_floor, u_wall, u_arch) > truss_lo - ft - 1e-6:
         raise ValueError(f"{what}: 하부 여유가 부족합니다")
+    if len(lens) > 1 and max(u_floor, u_wall, u_arch) > U[1] - ext[1] - 0.1:
+        raise ValueError(f"{what}: 경로 첫 구간(터널 선형 ~ 첫 꼭짓점 {lens[0]:.2f}m)이 짧습니다 — 라이닝 쪽 끝과 연귀가 겹칩니다")
+    if lens[-1] < ext[-2] + ledge + 0.1:
+        raise ValueError(f"{what}: 경로 마지막 구간(마지막 꼭짓점 ~ 이 정거장 벽 {lens[-1]:.2f}m)이 연귀에 비해 짧습니다")
+    frames = [(x - U[i] * dx, y - U[i] * dy, dx, dy) for i, ((x, y), (dx, dy)) in enumerate(zip(verts, dirs))]
+
+    def split(u0, u1):
+        """펼친 구간 u0 ~ u1 → 구간마다 (좌표계, a, b, 시작 연귀, 끝 연귀)"""
+        for i in range(len(lens)):
+            a_, b_ = max(u0, U[i]), min(u1, U[i + 1])
+            if b_ - a_ > 1e-9:
+                yield (frames[i], a_, b_, kk[i] if a_ <= U[i] + 1e-9 else 0.0, -kk[i + 1] if b_ >= U[i + 1] - 1e-9 else 0.0)
+
+    def band(strips, v0, v1):
+        """띠(u 구간 × 하면·상면 직선) → 구간마다 사각 단면 조각 (단면 높이가 u 따라 바뀜)"""
+        out = []
+        for st in strips:
+            for fr, a_, b_, k0, k1 in split(st.s0, st.s1):
+                zb = [st._lerp(st.zb0, st.zb1, x) for x in (a_, b_)]
+                zt = [st._lerp(st.zt, st.zt_end, x) for x in (a_, b_)]
+                out.append(ShearPiece(*fr, a_, b_, zb[0], zb[1], ((v0, 0.0), (v1, 0.0), (v1, zt[0] - zb[0]), (v0, zt[0] - zb[0])),
+                                      k0, k1, ((v0, 0.0), (v1, 0.0), (v1, zt[1] - zb[1]), (v0, zt[1] - zb[1]))))
+        return out
 
     e_top = PL([_const(0.0, truss_lo, zl)] + nose_pl(truss_lo, truss_hi, -D) + [_const(truss_hi, L, zu)])
     struct_top = PL([_const(0.0, truss_lo - ft, zl), _const(truss_lo - ft, u_wp, zl - D), (u_wp, u_up, zl - D, zu - D),
                      _const(u_up, truss_hi + ft, zu - D), _const(truss_hi + ft, L, zu)])
     bottom = struct_top.offset(-ft)
     spring = PL([_const(0.0, u_wp, zl + H), (u_wp, u_up, zl + H, zu + H), _const(u_up, L, zu + H)])
-    parts = [EntrancePartLayout("FLOOR", "FLOOR", (-ao, ao), strips_between(bottom, e_top, u_floor, L - ledge), ft)]
-    parts += [EntrancePartLayout(code, "WALL", (a, ao) if sg > 0 else (-ao, -a), strips_between(e_top, spring, u_wall, L), lt)
+    parts = [EntrancePartLayout("FLOOR", "FLOOR", (-ao, ao), [], ft, band(strips_between(bottom, e_top, u_floor, L - ledge), -ao, ao))]
+    parts += [EntrancePartLayout(code, "WALL", (a, ao) if sg > 0 else (-ao, -a), [], lt,
+                                 band(strips_between(e_top, spring, u_wall, L), *((a, ao) if sg > 0 else (-ao, -a))))
               for code, sg in (("WALL_L", 1), ("WALL_R", -1))]
     arch = []
     for s0, s1, z0, z1 in spring.segs:
         b0, b1 = max(s0, u_arch), min(s1, L)
         if b1 - b0 <= 1e-9:
             continue
-        za = z0 + (z1 - z0) * (b0 - s0) / (s1 - s0)
-        zb = z0 + (z1 - z0) * (b1 - s0) / (s1 - s0)
-        arch += [ShearPiece(px, py, ux, uy, b0, b1, za, zb, tuple(q)) for q in sec_a.pieces]
+        for fr, c0, c1, k0, k1 in split(b0, b1):
+            za = z0 + (z1 - z0) * (c0 - s0) / (s1 - s0)
+            zb = z0 + (z1 - z0) * (c1 - s0) / (s1 - s0)
+            arch += [ShearPiece(*fr, c0, c1, za, zb, tuple(q), k0, k1) for q in sec_a.pieces]
     parts.append(EntrancePartLayout("ROOF_ARCH", "ROOF", (-ao, ao), [], lt, arch))
 
     escalators = []
@@ -237,6 +337,7 @@ def layout_incline(A, by_name: dict, sp, name: str, what: str) -> tuple:
                                              extra_us=nl.breakpoints(), steps_range=(s_lo, s_hi))
         escalators.append(SimpleNamespace(parts=eparts, run=run_e, rise=zu - zl, spec=esp, steps=layout_steps(esp, nl),
                                           nose=nl, u_wp=u_wp, finish_levels=(zl, zu)))
+    frame = EntranceFrame(*frames[j])                     # 출입구 좌표 = 에스컬레이터 구간 (u = 펼친 거리)
     lay = EntranceLayout(
         name=name, spec=E, passage=name, frame=frame, z_floor=zl, ground=zu, top_level=zu,
         u=dict(wp_lo=u_wp, wp_hi=u_up, truss_lo=truss_lo, truss_hi=truss_hi, cross=truss_lo, stair0=truss_lo, arrive=0.0,
@@ -252,6 +353,8 @@ def layout_incline(A, by_name: dict, sp, name: str, what: str) -> tuple:
     lay.wall_h = H
     lay.section = sec_a
     lay.ledge = ledge
+    lay.route = [W0] + pts + [(hx, hy)]                    # 경사갱 중심선 평면 꼭짓점 (터널 선형 ~ 꺾임점 ~ 이 정거장 벽)
+    lay.inner_pieces = band(strips_between(e_top, spring, u_wall, L), -a, a)   # 속 공간 (겹침 검사)
 
     # ---------- 상대 라이닝 절단 (경사갱 외곽 폭의 측점 조각마다 그 쪽 zf ~ 외곽 꼭대기)
     vs = sorted({-ao, ao, *(v for v in sec_a.ring_v if -ao < v < ao)})
@@ -278,20 +381,48 @@ def _face_diff(A, k: int, side: int, s: float) -> float:
 
 
 def resolve_inclines(stations: list, label):
-    """정거장마다 incline_layouts(배치)·위 끝 개구부(induced_wall / induced_end)와 상대 터널 정거장 lining_cuts 를 채움"""
+    """정거장마다 incline_layouts(배치)·위 끝 개구부(induced_wall / induced_end)와 상대 터널 정거장 lining_cuts 를 채움.
+    경사갱은 개착 정거장에 넣어도(상대 = 터널) 터널 정거장에 넣어도(상대 = 개착) 됨 — 터널 쪽에 넣으면 역할을 바꿔
+    (층·상대 층 맞바꿈) 배치는 개착 정거장(위 끝)에 둠. incline_own = 그 정거장에 입력한 경사갱 배치 (입력 순서, 경로 편집)"""
+    import dataclasses
+    from tunnels.tunnel_layout import is_tunnel
     by_name = {label(c): c for c in stations}
     for c in stations:
-        c.incline_layouts, c.lining_cuts, c.induced_end = [], [], []
+        c.incline_layouts, c.lining_cuts, c.induced_end, c.incline_own = [], [], [], []
         c._inclines_ok = True
-    for A in stations:
-        specs = list(getattr(A, "inclines", []))
+    for H in stations:
+        specs = list(getattr(H, "inclines", []))
         names = incline_names(specs)
         for nm in names:
             if names.count(nm) > 1:
-                raise ValueError(f"정거장 {label(A)}: 경사갱 이름이 중복됩니다: {nm}")
+                raise ValueError(f"정거장 {label(H)}: 경사갱 이름이 중복됩니다: {nm}")
         for name, sp in zip(names, specs):
-            lay, B, cut, (kind, op) = layout_incline(A, by_name, sp, name, f"정거장 {label(A)} 의 경사갱 {name}")
+            what = f"정거장 {label(H)} 의 경사갱 {name}"
+            A = H
+            if is_tunnel(H):                                  # 터널 정거장에 입력: 상대(개착) 정거장이 위 끝
+                check_incline_spec(sp, what)
+                tgt = (sp.target or "").strip()
+                A = by_name.get(tgt)
+                if A is None:
+                    raise ValueError(f"{what}: 상대 정거장 '{tgt}' 이(가) 없습니다" if tgt else f"{what}: 상대(개착) 정거장을 고르세요")
+                if A is H or is_tunnel(A):
+                    raise ValueError(f"{what}: 터널 정거장에 넣은 경사갱의 상대 정거장 {tgt} 은(는) 개착 정거장이어야 합니다")
+                sp = dataclasses.replace(sp, floor=sp.target_floor, target_floor=sp.floor, target=label(H))
+            try:
+                lay, B, cut, (kind, op) = layout_incline(A, by_name, sp, name, what, owner=H)
+            except ValueError as e:                           # 터널 쪽 입력: 오류 문구의 '이 정거장' = 상대 개착 정거장
+                if A is H:
+                    raise
+                raise ValueError(str(e).replace("이 정거장", f"개착 정거장 {label(A)}")) from None
             lay.host = label(A)
+            lay.owner = label(H)
+            lay.own_floor = sp.target_floor if A is not H else sp.floor   # 입력한 정거장의 층
             A.incline_layouts.append(lay)
+            H.incline_own.append(lay)
             B.lining_cuts.append(cut)
             (A.induced_wall if kind == "SIDE" else A.induced_end).append(op)
+    for c in stations:                                      # 터널 쪽에서 넣은 경사갱과 개착 쪽 경사갱 이름
+        names = [x.name for x in c.incline_layouts]
+        for nm in names:
+            if names.count(nm) > 1:
+                raise ValueError(f"정거장 {label(c)}: 경사갱 이름이 중복됩니다 (터널 정거장에서 넣은 것 포함): {nm}")

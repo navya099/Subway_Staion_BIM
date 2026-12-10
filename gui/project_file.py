@@ -52,7 +52,7 @@ FILETYPES = [("정거장 BIM 프로젝트", "*" + SUFFIX), ("모든 파일", "*.
 # 목록 필드의 원소 형식 (dataclass 필드 형식이 그냥 list 라서 따로 둠)
 _NESTED = {(FloorDraft, "rows"): RowDraft, (RowDraft, "patterns"): PatternDraft, (PassageDraft, "vertices"): VertexDraft,
            (TransferDraft, "vertices"): VertexDraft, (PassageDraft, "stairs"): StairSegDraft, (TransferDraft, "stairs"): StairSegDraft,
-           (VentDraft, "vertices"): VertexDraft, (RoomDraft, "doors"): DoorDraft,
+           (VentDraft, "vertices"): VertexDraft, (RoomDraft, "doors"): DoorDraft, (InclineDraft, "vertices"): VertexDraft,
            (TactilePathDraft, "vertices"): TactilePointDraft, (SignDraft, "exits"): ExitDraft}
 # 목록형 탭: 상태 필드 이름 → (초안 묶음, 원소 형식)
 LIST_DRAFTS = {"opening_drafts": (OpeningDrafts, OpeningDraft), "stair_drafts": (StairDrafts, StairDraft),

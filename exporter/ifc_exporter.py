@@ -513,8 +513,10 @@ class IFCExporter:
                 if any(isinstance(p, (TaperPiece, ShearPiece)) for p in e.pieces):    # 사선 전이 쐐기·경사갱 아치: 부재 전체를 면 집합 (출입구 좌표)
                     rep = "Tessellation"
                     t0, t1 = e.t_range
+                    fr = ent.frame                             # 조각은 자기 좌표계(꺾인 경사갱 구간)일 수 있어 세계 면을 출입구 좌표로
                     items = [self._face_set(strip_faces(self._LOCAL_FRAME, st, t0, t1)) for st in e.shape.strips] + \
-                        [self._face_set(p.faces()) for p in local]
+                        [self._face_set([[((x - fr.px) * fr.ux + (y - fr.py) * fr.uy, (y - fr.py) * fr.ux - (x - fr.px) * fr.uy, z)
+                                          for x, y, z in f] for f in p.faces()]) for p in e.pieces]
                 else:
                     items = self._frame_strip_solids(e, "EntranceProfile") + \
                         [self._box_piece_solid(p, "EntranceHaunchProfile") for p in local]

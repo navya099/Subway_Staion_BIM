@@ -237,8 +237,12 @@ class LinkedEngine:
         from engine import outer_views as OV
         cfg, p0 = self.cfg, self.cfg.station
         zc = cfg.lv(p0.length / 2.0) - p0.offset + p0.floor_level(n) + cut_h
+        zp = None if n == 1 else zc - p0.floor_heights[n - 2]
+        root = cfg.name or "신규 정거장"
         out = []
         for st in self.stations:
+            if st.kind == "full" and n <= p0.floors:               # 기준 정거장에 닿는 경사갱 (터널 쪽에서 넣은 것 — 배치는 개착 정거장에)
+                out += OV.incline_cut_items(st.engine, root, zc, zp)
             hit = self.floor_at(st, zc)
             if hit is None:
                 continue
@@ -246,7 +250,7 @@ class LinkedEngine:
             e, sub = st.engine, st.cfg
             items = e._plan_items_world(e._collect("plan_items", sub.station.floor_level(k) + h, k))
             if st.kind == "full":                                  # 그 정거장의 본체 밖 구조물·부속 박스 (세계 좌표)
-                items += OV.plan_outer_items(e, k, h)
+                items += OV.plan_outer_items(e, k, h, skip_target=root)
                 if getattr(e, "annexes", None) is not None:
                     items += e.annexes.plan_world_items(k, h)
             out += items

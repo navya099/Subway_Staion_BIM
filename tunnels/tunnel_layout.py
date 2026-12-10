@@ -125,7 +125,7 @@ def _inside(poly, p, tol=1e-6) -> bool:
 
 
 UNSUPPORTED = (("widenings", "구조물 확폭"), ("passages", "출구통로"), ("vents", "환기구"), ("annexes", "부속 박스"),
-               ("link_openings", "정거장 연결 개구부"), ("transfers", "환승통로"), ("inclines", "경사갱(개착 정거장에 넣으세요)"))
+               ("link_openings", "정거장 연결 개구부"), ("transfers", "환승통로"))
 
 
 def clip_half(poly, a: float, b: float, c: float) -> list:

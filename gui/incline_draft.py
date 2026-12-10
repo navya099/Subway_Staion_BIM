@@ -43,7 +43,7 @@ class InclineDraft:
 
     def path_specs(self, where: str, base: float) -> list:
         if not self.vertices:
-            raise ValueError(f"{where}: 경로 꼭짓점을 1개 이상 넣으세요 (첫 꼭짓점에서 터널 선형에 직각, 마지막에서 이 정거장 벽에 직각)")
+            raise ValueError(f"{where}: 경로 꼭짓점을 1개 이상 넣으세요 (첫 꼭짓점에서 터널 선형에 직각, 마지막에서 개착 정거장 벽에 직각)")
         return [PathVertex(STATION, _num(v.x, where, f"꼭짓점 {k} STA") - base, _num(v.y, where, f"꼭짓점 {k} t"))
                 for k, v in enumerate(self.vertices, start=1)]
 
@@ -54,7 +54,7 @@ class InclineDraft:
         if self.side not in SIDE_LABELS:
             raise ValueError(f"{where}: 상대 라이닝 쪽이 올바르지 않습니다 ('{self.side}')")
         if not str(self.target).strip():
-            raise ValueError(f"{where}: 상대(터널) 정거장을 고르세요")
+            raise ValueError(f"{where}: 상대 정거장을 고르세요")
 
         def whole(text, label):
             v = _num(text, where, label, positive=True)
@@ -64,7 +64,7 @@ class InclineDraft:
         arch = str(self.arch_r).strip()
         return InclineSpec(name=str(self.name).strip(), target=str(self.target).strip(),
                            target_floor=whole(self.target_floor, "상대 층"), side=SIDE_LABELS[self.side],
-                           sta=None if self.is_path else _num(self.sta, where, "상대 STA"), floor=int(self.floor),
+                           sta=None if self.is_path else _num(self.sta, where, "터널 STA"), floor=int(self.floor),
                            inner_width=_num(self.inner_width, where, "내공 폭", positive=True),
                            wall_h=_num(self.wall_h, where, "벽 높이", positive=True),
                            arch_r=None if not arch else _num(arch, where, "아치 반경", positive=True),
@@ -99,7 +99,7 @@ def preview(it: InclineDraft) -> str:
             n = len(it.vertices)
             return (f"상대 {it.target or '(없음)'} {it.target_floor}층 — 꺾임점 {n}개 경로 (구간 {n + 1}개, 양 끝 직각 자동), "
                     f"내공 {w:g} × 벽 {float(it.wall_h):g} + 아치 {rise:.2f}m, 에스컬레이터 {it.esc_count}대 (구간 {it.esc_seg})")
-        return (f"상대 {it.target or '(없음)'} {it.target_floor}층 {it.side} 라이닝 STA {float(it.sta):.2f} → 이 정거장 벽(자동), "
+        return (f"상대 {it.target or '(없음)'} {it.target_floor}층 {it.side} 라이닝 STA {float(it.sta):.2f} → 개착 벽(자동), "
                 f"내공 {w:g} × 벽 {float(it.wall_h):g} + 아치 {rise:.2f}m, 에스컬레이터 {it.esc_count}대")
     except ValueError:
         return "입력 확인 필요"

@@ -216,11 +216,16 @@ def _merge(cuts) -> list:
     return out
 
 
-def plan_outer_items(engine, n: int, cut_h: float) -> list:
-    """층 n(지상 = 층수 + 1) 평면도의 본체 밖 구조물 ViewItem (pts 는 세계 평면 좌표)"""
+def plan_outer_items(engine, n: int, cut_h: float, skip_target: str = None) -> list:
+    """층 n(지상 = 층수 + 1) 평면도의 본체 밖 구조물 ViewItem (pts 는 세계 평면 좌표).
+    skip_target = 이 정거장을 상대로 하는 경사갱은 뺌 (기준 정거장 평면이 incline_cut_items 로 따로 그림)"""
     cfg, items = engine.cfg, []
     ground = n == ground_floor(cfg)
+    skip = {e.name for e in engine.entrances.entrances
+            if skip_target is not None and getattr(e.layout, "incline", False) and e.layout.target == skip_target}
     for label, solids, floor, z_floor, G, s0 in _objects(engine):
+        if label.endswith(" INCLINE") and label[:-len(" INCLINE")] in skip:
+            continue
         if n < floor:
             continue
         z = _cut_level(cfg, n, floor, z_floor, G, s0, cut_h)
@@ -239,6 +244,18 @@ def plan_outer_items(engine, n: int, cut_h: float) -> list:
                 spec = next(v for v in cfg.vent_layouts() if v.name == vt.name).spec
                 G = cfg.station.ground_el if cfg.station.ground_el is not None else top - spec.protrusion
                 items += _items(_cut_solids(sol, G - 0.3, G + cut_h), f"{vt.name} VENT")
+    return items
+
+
+def incline_cut_items(engine, target: str, z: float, prev) -> list:
+    """붙은 정거장(engine)의 경사갱 중 target 정거장(기준)에 닿는 것을 절대 표고 z 에서 자른 평면 항목 (아래 prev 까지 윤곽, 세계 좌표)
+    — 기준 정거장(터널) 층 평면에 상대 개착 정거장 쪽 경사갱을 그림"""
+    items = []
+    for ent in engine.entrances.entrances:
+        lay = ent.layout
+        if getattr(lay, "incline", False) and lay.target == target:
+            sol = [so for so in entrance_solids(ent) if not so.over]
+            items += _items(_cut_solids(sol, prev, z), f"{ent.name} INCLINE")
     return items
 
 

@@ -540,3 +540,56 @@ def test_path_edit_collect():
     assert len(paths) == 1 and paths[0].points == [pytest.approx(p, abs=1e-6) for p in ZIG]
     PE.move({"incline_drafts": d}, paths[0], 1, 118.0, -88.0, base, None)
     assert float(d.items[0].vertices[1].x) == pytest.approx(base + 118.0) and d.items[0].vertices[1].y == "-88"
+
+
+# ====================================================================== 터널 정거장 쪽 입력 (역할 바꿈)
+def reverse_scene(main):
+    """같은 배치를 터널 정거장(기준)에 입력 — 상대 = 개착 정거장, 층·상대 층 맞바꿈, 꺾임점은 터널 정거장 좌표"""
+    import dataclasses
+    from passages.passage_spec import PathVertex
+    B = main.linked[0].cfg
+    inc, main.linked, main.inclines = main.inclines, [], []
+    B.name = "터널"
+    B.linked = [LinkedStation("개착", "full", main)]
+    B.inclines = [dataclasses.replace(sp, target="개착", floor=sp.target_floor, target_floor=sp.floor,
+                                      path=[PathVertex("station", *B.to_station(*main.to_world(v.x, v.y))) for v in sp.path])
+                  for sp in inc]
+    return B
+
+
+@pytest.mark.parametrize("make", [lambda: side_scene(), lambda: path_scene(ZIG, 2)])
+def test_reverse_input_same_layout(make):
+    a = make()
+    a.validate()
+    r = reverse_scene(make())
+    r.validate()
+    A2 = r.linked[0].cfg
+    la, lb = a.incline_layouts[0], A2.incline_layouts[0]
+    assert r.incline_layouts == [] and r.incline_own == [lb] and A2.incline_own == []   # 배치는 개착 정거장, 입력은 터널
+    assert lb.owner == "터널" and lb.host == "개착" and lb.own_floor == 1
+    assert lb.route == [pytest.approx(p, abs=1e-9) for p in la.route]
+    assert A2.induced_wall == a.induced_wall and r.lining_cuts == a.linked[0].cfg.lining_cuts
+    e = StationCADEngine(r)                                        # 터널 정거장 평면(B1F)에 경사갱 아래쪽 + 개착 정거장 외곽 안내
+    names = {i.name for i in e.linked.plan_world_items(1, 2.0)}
+    assert any(n.startswith("IS1_") for n in names)
+    from gui import path_edit as PE
+    got = PE.incline_targets(r)
+    assert [g[0] for g in got] == ["개착"]
+    half = a.station.width / 2 + a.station.max_wall_t
+    ts = [t for _, t in (A2.to_station(*r.to_world(*p), extend=True) for p in got[0][1])]
+    assert max(ts) == pytest.approx(half, abs=1e-6) and min(ts) == pytest.approx(-half, abs=1e-6)
+
+
+def test_reverse_errors():
+    r = reverse_scene(side_scene())
+    r.inclines[0].target = "터널2"
+    with pytest.raises(ValueError, match="상대 정거장 '터널2'"):
+        r.validate()
+    r = reverse_scene(side_scene())
+    r.linked[0].cfg.inclines = [InclineSpec(target="터널", side=1, s=100.0, floor=1)]   # 같은 이름 IS1 이 개착 쪽에도
+    with pytest.raises(ValueError, match="이름이 중복"):
+        r.validate()
+    r = reverse_scene(side_scene())
+    r.inclines[0].side = -1                                        # 반대쪽: 개착 정거장에 닿지 않음 — '개착 정거장 개착' 문구
+    with pytest.raises(ValueError, match="개착 정거장 개착"):
+        r.validate()

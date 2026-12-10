@@ -65,6 +65,44 @@ def _drafts(entries, kind):
     return d.items if d is not None else []
 
 
+def incline_targets(cfg, step: float = 5.0) -> list:
+    """이 정거장 경사갱의 상대 정거장 외곽 (미리보기 평면 안내 — 층·높이와 관계없이)
+    → [(이름, 외곽 꺾은선 (s, t) 목록 (이 정거장 좌표, 닫힘), 선형 중심선 (s, t) 목록)]
+    외곽 = 터널은 라이닝 바깥 반폭, 개착은 최대 외벽 바깥면, s = 단부 벽 바깥면까지"""
+    from tunnels.tunnel_layout import is_tunnel, tunnel_section
+    linked = {ls.name: ls.cfg for ls in getattr(cfg, "linked", []) or []}
+    out, seen = [], set()
+    for sp in getattr(cfg, "inclines", []) or []:
+        name = (sp.target or "").strip()
+        T = linked.get(name)
+        if T is None or name in seen:
+            continue
+        seen.add(name)
+        st = T.station
+        try:
+            half = tunnel_section(T).outer_half if is_tunnel(T) else st.width / 2.0 + st.max_wall_t
+        except Exception:
+            continue
+        w = st.wall_ts[0] if is_tunnel(T) else st.max_wall_t
+        s0, s1 = -w, st.length + w
+        n = max(1, int(math.ceil((s1 - s0) / step)))
+        ss = [s0 + (s1 - s0) * k / n for k in range(n + 1)]
+
+        def here(pts):
+            res = []
+            for p in pts:
+                try:
+                    res.append(cfg.to_station(*T.to_world(*p), extend=True))
+                except ValueError:
+                    pass
+            return res
+        ring = [(x, half) for x in ss] + [(x, -half) for x in reversed(ss)]
+        ring = here(ring + ring[:1])
+        if len(ring) >= 2:
+            out.append((name, ring, here([(x, 0.0) for x in ss])))
+    return out
+
+
 def collect_paths(cfg, entries) -> list:
     """모델 cfg(이 초안으로 만든 것)의 경로 객체 → EditPath 목록 (초안 수와 배치 결과 수가 다르면 그 종류는 건너뜀)"""
     out = []
@@ -84,7 +122,7 @@ def collect_paths(cfg, entries) -> list:
             moves[0] = FIXED if getattr(lay, "parent", "") else ALONG_S
             out.append(EditPath(kind, i, lay.name, lay.floor, pts, moves))
     drafts = _drafts(entries, INCLINE)                       # 경사갱 경로 방식: 꺾임점만 (양 끝은 자동 직각)
-    lays = list(getattr(cfg, "incline_layouts", []) or [])
+    lays = list(getattr(cfg, "incline_own", []) or [])      # 이 정거장에 입력한 경사갱 (터널 쪽 입력이면 배치는 상대 개착 정거장에)
     if len(drafts) == len(lays):
         for i, (lay, d) in enumerate(zip(lays, drafts)):
             if not getattr(d, "is_path", False) or len(lay.route) - 2 != len(d.vertices):
@@ -93,7 +131,7 @@ def collect_paths(cfg, entries) -> list:
                 pts = [cfg.to_station(*p, extend=True) for p in lay.route[1:-1]]
             except ValueError:
                 continue
-            out.append(EditPath(INCLINE, i, lay.name, lay.floor, pts, [FREE] * len(pts)))
+            out.append(EditPath(INCLINE, i, lay.name, getattr(lay, "own_floor", lay.floor), pts, [FREE] * len(pts)))
     ts = getattr(cfg, "tactile_settings", None)
     drafts = _drafts(entries, TACTILE)
     if ts is not None and ts.enabled and len(drafts) == len(ts.paths):

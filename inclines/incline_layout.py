@@ -119,8 +119,9 @@ def _ray_hit(o, d, edges):
     return best
 
 
-def layout_incline(A, by_name: dict, sp, name: str, what: str) -> tuple:
-    """경사갱 1개 → (배치, 상대 정거장, 상대 라이닝 절단 (이름, 쪽, 조각), 위 끝 개구부 ('SIDE'|'END', 튜플))"""
+def layout_incline(A, by_name: dict, sp, name: str, what: str, owner=None) -> tuple:
+    """경사갱 1개 → (배치, 상대 정거장, 상대 라이닝 절단 (이름, 쪽, 조각), 위 끝 개구부 ('SIDE'|'END', 튜플)).
+    owner = 입력한 정거장 (경로 방식 선형 상대 꼭짓점의 좌표 — 비우면 A)"""
     from entrances.entrance_layout import PL, EntranceFrame, EntranceLayout, EntrancePartLayout, _const, strips_between
     from escalators.escalator_geom import NoseLine, layout_steps, step_range
     from escalators.escalator_layout import escalator_part_strips
@@ -146,7 +147,7 @@ def layout_incline(A, by_name: dict, sp, name: str, what: str) -> tuple:
     a, lt, ft = sp.inner_width / 2.0, sp.lining_t, sp.floor_t
     ao = a + lt
     sec = tunnel_section(B)
-    pts = [_vertex_world(A, v) for v in sp.path]          # 경로 방식 꺾임점 (세계 평면)
+    pts = [_vertex_world(owner or A, v) for v in sp.path]   # 경로 방식 꺾임점 (세계 평면, 입력한 정거장 좌표)
     if pts:
         try:
             sc, tb = B.to_station(*pts[0], extend=True)
@@ -380,20 +381,48 @@ def _face_diff(A, k: int, side: int, s: float) -> float:
 
 
 def resolve_inclines(stations: list, label):
-    """정거장마다 incline_layouts(배치)·위 끝 개구부(induced_wall / induced_end)와 상대 터널 정거장 lining_cuts 를 채움"""
+    """정거장마다 incline_layouts(배치)·위 끝 개구부(induced_wall / induced_end)와 상대 터널 정거장 lining_cuts 를 채움.
+    경사갱은 개착 정거장에 넣어도(상대 = 터널) 터널 정거장에 넣어도(상대 = 개착) 됨 — 터널 쪽에 넣으면 역할을 바꿔
+    (층·상대 층 맞바꿈) 배치는 개착 정거장(위 끝)에 둠. incline_own = 그 정거장에 입력한 경사갱 배치 (입력 순서, 경로 편집)"""
+    import dataclasses
+    from tunnels.tunnel_layout import is_tunnel
     by_name = {label(c): c for c in stations}
     for c in stations:
-        c.incline_layouts, c.lining_cuts, c.induced_end = [], [], []
+        c.incline_layouts, c.lining_cuts, c.induced_end, c.incline_own = [], [], [], []
         c._inclines_ok = True
-    for A in stations:
-        specs = list(getattr(A, "inclines", []))
+    for H in stations:
+        specs = list(getattr(H, "inclines", []))
         names = incline_names(specs)
         for nm in names:
             if names.count(nm) > 1:
-                raise ValueError(f"정거장 {label(A)}: 경사갱 이름이 중복됩니다: {nm}")
+                raise ValueError(f"정거장 {label(H)}: 경사갱 이름이 중복됩니다: {nm}")
         for name, sp in zip(names, specs):
-            lay, B, cut, (kind, op) = layout_incline(A, by_name, sp, name, f"정거장 {label(A)} 의 경사갱 {name}")
+            what = f"정거장 {label(H)} 의 경사갱 {name}"
+            A = H
+            if is_tunnel(H):                                  # 터널 정거장에 입력: 상대(개착) 정거장이 위 끝
+                check_incline_spec(sp, what)
+                tgt = (sp.target or "").strip()
+                A = by_name.get(tgt)
+                if A is None:
+                    raise ValueError(f"{what}: 상대 정거장 '{tgt}' 이(가) 없습니다" if tgt else f"{what}: 상대(개착) 정거장을 고르세요")
+                if A is H or is_tunnel(A):
+                    raise ValueError(f"{what}: 터널 정거장에 넣은 경사갱의 상대 정거장 {tgt} 은(는) 개착 정거장이어야 합니다")
+                sp = dataclasses.replace(sp, floor=sp.target_floor, target_floor=sp.floor, target=label(H))
+            try:
+                lay, B, cut, (kind, op) = layout_incline(A, by_name, sp, name, what, owner=H)
+            except ValueError as e:                           # 터널 쪽 입력: 오류 문구의 '이 정거장' = 상대 개착 정거장
+                if A is H:
+                    raise
+                raise ValueError(str(e).replace("이 정거장", f"개착 정거장 {label(A)}")) from None
             lay.host = label(A)
+            lay.owner = label(H)
+            lay.own_floor = sp.target_floor if A is not H else sp.floor   # 입력한 정거장의 층
             A.incline_layouts.append(lay)
+            H.incline_own.append(lay)
             B.lining_cuts.append(cut)
             (A.induced_wall if kind == "SIDE" else A.induced_end).append(op)
+    for c in stations:                                      # 터널 쪽에서 넣은 경사갱과 개착 쪽 경사갱 이름
+        names = [x.name for x in c.incline_layouts]
+        for nm in names:
+            if names.count(nm) > 1:
+                raise ValueError(f"정거장 {label(c)}: 경사갱 이름이 중복됩니다 (터널 정거장에서 넣은 것 포함): {nm}")

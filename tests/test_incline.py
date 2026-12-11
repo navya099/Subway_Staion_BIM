@@ -243,6 +243,75 @@ def test_volume_formula_mesh_ifc(tmp_path):
     assert any(o.ObjectType == "INCLINE" for o in f.by_type("IfcOpeningElement"))
 
 
+# ====================================================================== 곡선 터널 선형
+def curved_scene(R=300.0, left=True, off=80.0, depth=25.0):
+    """원곡선 터널 정거장(반경 R, s 100 에서 접선 방향 0) + 그 측점 법선 쪽 off 에 나란한 개착 정거장.
+    left = 곡선 중심이 경사갱 쪽(+t)"""
+    from config.curved_alignment import CurvedAlignment, HElement, HorizontalAlignment, VerticalProfile
+    main = StationProjectConfig()
+    zA = main.align.bp_z
+    k = (1 if left else -1) / R
+    ha = HorizontalAlignment(0.0, 0.0, 0.0, -k * 100.0, [HElement(400.0, k, k)])
+    B = _tunnel(CurvedAlignment(ha, VerticalProfile([(0, zA - depth, 0), (400, zA - depth + 0.4, 0)])), 200.0)
+    x, y = B.to_world(100.0, 0.0)
+    th = B.theta_at(100.0)
+    px, py = x - math.sin(th) * off, y + math.cos(th) * off
+    main.align = AlignmentConfig(bp_station=0.0, bp_x=px - 150 * math.cos(th), bp_y=py - 150 * math.sin(th), bp_z=zA,
+                                 ep_x=px + 250 * math.cos(th), ep_y=py + 250 * math.sin(th), ep_z=zA)
+    main.station.start_station = 50.0
+    main.linked = [LinkedStation("터널", "full", B)]
+    main.inclines = [InclineSpec(target="터널", side=1, s=100.0, floor=1)]
+    return main
+
+
+@pytest.mark.parametrize("left", [True, False])
+def test_curved_tunnel(left):
+    """곡선 터널: 아래 끝 끝면 모서리가 아치 내공 밖, 라이닝 절단 = 경사갱 외곽 선이 라이닝을 지나는 측점(두께 안 퍼짐은 2cm 안),
+    무작위 점으로 경사갱 ↔ 라이닝·인버트·개착 벽/슬래브 겹침 없음, 체적 공식 = 메쉬"""
+    from inclines.incline_layout import _edge_s, _tun
+    cfg = curved_scene(left=left)
+    cfg.validate()
+    B = cfg.linked[0].cfg
+    lay = cfg.incline_layouts[0]
+    sec = T.tunnel_section(B)
+    W0 = B.to_world(100.0, 0.0)
+    q = B.to_world(100.0, 1.0)
+    d0 = (q[0] - W0[0], q[1] - W0[1])
+    ao = 2.5 + 0.6
+    chord = max(T.inner_chord(B, z) for z in np.linspace(-0.6, 0.0, 7))
+    for u0 in (lay.u["floor"],):
+        assert min(_tun(B, W0, d0, 1, u0, v)[1] for v in np.linspace(-ao, ao, 21)) >= chord - 1e-6
+    _, side, slices = B.lining_cuts[0]
+    s_lo, s_hi = slices[0][0], slices[-1][1]
+    assert all(x[1] == pytest.approx(y[0], abs=1e-12) for x, y in zip(slices, slices[1:]))   # 이어진 조각
+    zt = lay.wall_h + lay.section.crown_out                  # 라이닝이 있는 t 범위: 경사갱 높이 띠의 아치 내공 반폭 최소 ~ 외곽
+    t_in = min(min(lay.u[k] for k in ("floor", "wall", "arch")), min(T.inner_chord(B, z) for z in np.linspace(-0.6, zt, 17)))
+    for v, end in ((ao, s_lo), (-ao, s_hi)):
+        e0, e1 = _edge_s(B, W0, d0, 1, v, t_in, sec.outer_half, n=8)
+        assert e0 >= s_lo - 1e-6 and e1 <= s_hi + 1e-6 and abs(end - (e0 if v > 0 else e1)) < 1e-6
+        assert e1 - e0 < 0.02 and e1 - e0 > 1e-4                  # 곡선: 라이닝 두께 안에서 퍼짐 (직선이면 0)
+    assert (s_hi - s_lo) - 2 * ao == pytest.approx(2 * ao * 13.0 / 300.0 * (1 if left else -1), abs=0.06)
+    e = StationCADEngine(cfg)
+    ent, members = _members(cfg, e)
+    fr = ent.frame
+    rng = np.random.default_rng(11)
+    n = 60000
+    u = rng.uniform(5.0, 22.0, n)
+    v = rng.uniform(-5.0, 5.0, n)
+    z = ent.layout.z_floor + rng.uniform(-2.5, 8.0, n)
+    P = np.column_stack([fr.px + u * fr.ux - v * fr.uy, fr.py + u * fr.uy + v * fr.ux, z])
+    owner, bad = _overlaps(members, P)
+    bad = [b for b in bad if "IS1" in b[0] or "IS1" in b[1]]   # (라이닝 ↔ 인버트 조각의 곡선 현 근사 차이는 경사갱과 무관)
+    assert not bad, bad[:5]
+    hit = {members[k][0] for k in set(owner.tolist()) if k >= 0}
+    assert {"IS1_FLOOR", "IS1_WALL_L", "IS1_WALL_R", "IS1_ROOF_ARCH"} <= hit and "TUNNEL_LINING" in hit
+    be = next(s.engine for s in e.linked.stations)
+    lin = next(x for x in be.tunnel.elements if x.kind == "LINING")
+    assert sum(PM.mesh_volume(w.faces(B)) for w in lin.sweeps) == pytest.approx(lin.volume(B), rel=1e-4)
+    for x in ent.elements:
+        assert sum(PM.mesh_volume(p.faces()) for p in x.pieces) == pytest.approx(sum(p.volume for p in x.pieces), rel=1e-9)
+
+
 def test_lining_cut_polys_area():
     cfg = side_scene()
     cfg.validate()
@@ -573,7 +642,9 @@ def test_reverse_input_same_layout(make):
     assert r.incline_layouts == [] and r.incline_own == [lb] and A2.incline_own == []   # 배치는 개착 정거장, 입력은 터널
     assert lb.owner == "터널" and lb.host == "개착" and lb.own_floor == 1
     assert lb.route == [pytest.approx(p, abs=1e-9) for p in la.route]
-    assert A2.induced_wall == a.induced_wall and r.lining_cuts == a.linked[0].cfg.lining_cuts
+    assert A2.induced_wall == a.induced_wall
+    (n1, s1, c1), (n2, s2, c2) = r.lining_cuts[0], a.linked[0].cfg.lining_cuts[0]   # 측점 = to_station 반복 (끝자리 차이)
+    assert (n1, s1) == (n2, s2) and np.allclose(c1, c2, atol=1e-9) and len(r.lining_cuts) == 1
     e = StationCADEngine(r)                                        # 터널 정거장 평면(B1F)에 경사갱 아래쪽 + 개착 정거장 외곽 안내
     names = {i.name for i in e.linked.plan_world_items(1, 2.0)}
     assert any(n.startswith("IS1_") for n in names)

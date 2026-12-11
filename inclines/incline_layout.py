@@ -10,10 +10,12 @@ z = 절대 표고. 아래 끝 걷는 면 zl = 터널 층 FL, 위 끝 zu = 개착
   벽 높이 (+ 하부 곡선 전이가 직선보다 높은 만큼) → 아치 조각 = 연직 전단 조각(helper.shear_piece), 경계 단면이 같아 꺾여도 이어짐
 - 아래 끝: 부재마다 그 높이 구간의 터널 아치 내공 반폭 최댓값에서 시작 (내공 안으로 튀어나오지 않음 — 인버트·중간 슬래브 날개와
   안 겹침), 터널 라이닝은 경사갱 외곽 폭의 측점 조각마다 그 쪽 높이 zf(바닥 하면) ~ 경사갱 외곽 꼭대기 띠를 뺌 (B.lining_cuts —
-  라이닝 내공면 ~ 부재 시작 사이는 빈 공간)
+  라이닝 내공면 ~ 부재 시작 사이는 빈 공간). 곡선 터널: 시작 u 는 끝면(v = ±외곽 반폭) 모든 점의 실제 터널 t(to_station)가 그
+  반폭 이상이 되도록 밀어냄(_start_u — 곡선 중심 쪽이면 모서리가 터널 쪽으로 휨), 절단 조각 측점 = 경사갱 외곽 선 v 가 라이닝(t 범위)을
+  지나는 실제 측점(_edge_s, ≈ sc − side·v·R/(R − t)) — 두께 안에서 퍼지는 몇 mm 는 꼭대기가 높은 조각이 덮음(겹침 없음, 대신 mm 틈)
 - 위 끝: 모든 부재가 개착 벽 바깥면에서 끝남 (아래층 벽이 더 두꺼우면 바닥은 턱만큼 앞에서), 아치는 벽(개구부 위 인방)에 맞닿음
 결과 = 출입구 배치 모양(EntranceLayout + incline 속성) → 출입구 엔진이 3D·횡단·평면·IFC·DAE·웹(ESC 애니메이션)을 그대로.
-남은 것: 내부 마감·조명, 터널 쪽 바닥 마감 접합, 계단, 곡선 평면 경사갱.
+남은 것: 터널 쪽 바닥 마감 접합, 계단, 곡선 평면 경사갱(경사갱 자체가 휨).
 """
 import math
 from types import SimpleNamespace
@@ -51,6 +53,39 @@ def _max_chord(B, z0: float, z1: float, n: int = 48) -> float:
     from tunnels.tunnel_layout import inner_chord, tunnel_section
     zs = {z0 + (z1 - z0) * k / n for k in range(n + 1)} | {p[1] for p in tunnel_section(B).inner if z0 <= p[1] <= z1}
     return max(inner_chord(B, z) for z in zs)
+
+
+def _tun(B, W0, d0, side, u: float, v: float) -> tuple[float, float]:
+    """경사갱 첫 구간 좌표 (u, v — 왼쪽 +) 점의 터널 (s, 경사갱 쪽 t)"""
+    s, t = B.to_station(W0[0] + u * d0[0] - v * d0[1], W0[1] + u * d0[1] + v * d0[0], extend=True)
+    return s, side * t
+
+
+def _start_u(B, W0, d0, side, ao: float, u0: float) -> float:
+    """아래 끝 시작 u: 경사갱 끝면(v = ±ao) 모든 점의 터널 t 가 u0(아치 내공 반폭) 이상이 되도록 — 곡선 터널은
+    끝면 모서리가 터널 쪽으로 휨 (곡선 중심이 경사갱 쪽). 직선이면 u0 그대로"""
+    u = u0
+    for _ in range(4):
+        tmin = min(_tun(B, W0, d0, side, u, ao * k / 4.0)[1] for k in range(-4, 5))
+        if tmin >= u0 - 1e-9:
+            break
+        u += u0 - tmin + 1e-6
+    return u
+
+
+def _edge_s(B, W0, d0, side, v: float, t0: float, t1: float, n: int = 4) -> tuple[float, float]:
+    """경사갱 외곽 선 v 가 터널 t0 ~ t1 을 지나는 동안의 터널 측점 범위 (최소, 최대) — 직선 터널이면 한 값"""
+    ss = []
+    u = t0
+    for k in range(n + 1):
+        tt = t0 + (t1 - t0) * k / n
+        for _ in range(6):                                # t(u) ≈ u: 몇 번이면 수렴
+            s, t = _tun(B, W0, d0, side, u, v)
+            if abs(t - tt) < 1e-7:
+                break
+            u += tt - t
+        ss.append(s)
+    return min(ss), max(ss)
 
 
 def _unit(x: float, y: float) -> tuple[float, float]:
@@ -128,7 +163,7 @@ def layout_incline(A, by_name: dict, sp, name: str, what: str, owner=None) -> tu
     from helper.shear_piece import ShearPiece
     from passages.passage_layout import lower_ledge
     from passages.passage_stair import StairSegmentSpec, entrance_spec
-    from tunnels.tunnel_layout import is_tunnel, tunnel_section
+    from tunnels.tunnel_layout import inner_chord, is_tunnel, tunnel_section
     check_incline_spec(sp, what)
     if is_tunnel(A):
         raise ValueError(f"{what}: 경사갱은 위 끝 개착 정거장에 넣으세요 (이 정거장은 터널 단면)")
@@ -286,9 +321,9 @@ def layout_incline(A, by_name: dict, sp, name: str, what: str, owner=None) -> tu
     # 아래 끝: 부재마다 그 높이 구간의 아치 내공 반폭 최댓값부터
     base_c = B.lv(sc) - bst.offset
     g = max(abs(B.lv(min(max(x, 0.0), bst.length)) - bst.offset - base_c) for x in (sc - ao, sc + ao))   # 경사갱 폭 안 터널 종단 높이차
-    u_floor = _max_chord(B, z0r - ft - g, z0r + g)
-    u_wall = _max_chord(B, z0r - g, z0r + H + g)
-    u_arch = _max_chord(B, z0r + H - g, z0r + H + sec_a.crown_out + g)
+    u_floor = _start_u(B, W0, d0, side, ao, _max_chord(B, z0r - ft - g, z0r + g))
+    u_wall = _start_u(B, W0, d0, side, ao, _max_chord(B, z0r - g, z0r + H + g))
+    u_arch = _start_u(B, W0, d0, side, ao, _max_chord(B, z0r + H - g, z0r + H + sec_a.crown_out + g))
     if j == 0 and max(u_floor, u_wall, u_arch) > truss_lo - ft - 1e-6:
         raise ValueError(f"{what}: 하부 여유가 부족합니다")
     if len(lens) > 1 and max(u_floor, u_wall, u_arch) > U[1] - ext[1] - 0.1:
@@ -378,10 +413,26 @@ def layout_incline(A, by_name: dict, sp, name: str, what: str, owner=None) -> tu
         if v1 - v0 <= 1e-9:
             continue
         vm = 0.0 if v0 < 0.0 < v1 else min(abs(v0), abs(v1))
-        s0, s1 = sorted((sc - side * v0, sc - side * v1))
+        slices.append([v0, v1, vm])
+    t_in = min(u_floor, u_wall, u_arch, *(inner_chord(B, z0r - ft + (H + ft + sec_a.crown_out) * i / 16.0) for i in range(17)))
+    edge = {v: _edge_s(B, W0, d0, side, v, t_in, sec.outer_half) for v in vs}   # 경사갱 외곽 선 v 가 라이닝을 지나는 측점 (최소, 최대)
+    lo = lambda v: edge[v][0] if side < 0 else -edge[v][1]  # noqa: E731 — 경사갱 v 가 커지는 쪽으로 정렬한 측점 (side > 0 이면 −s)
+    hi = lambda v: edge[v][1] if side < 0 else -edge[v][0]  # noqa: E731
+    bnd = []                                               # 조각 경계: 곡선 터널은 라이닝 두께 안에서 측점이 퍼짐 → 더 높은 조각이 덮음
+    for i, (v0, v1, vm) in enumerate(slices):
+        a0 = lo(v0) if i == 0 else (bnd[-1])
+        if i == len(slices) - 1:
+            a1 = hi(v1)
+        else:
+            a1 = hi(v1) if vm <= slices[i + 1][2] else lo(v1)
+        bnd.append(a1)
+        slices[i] = (a0, a1, vm)
+    out = []
+    for a0, a1, vm in slices:
+        s0, s1 = sorted((-side * a0, -side * a1)) if side > 0 else sorted((a0, a1))
         bs = [B.lv(x) - bst.offset for x in (s0, s1)]        # 터널 종단구배: 조각 양 끝 기준 높이 중 안전한 쪽 (수평 경사갱)
-        slices.append((s0, s1, zl - ft - max(bs), zl + H + sec_a.outer_top(vm) - min(bs)))
-    cut = (f"{name}", side, slices)
+        out.append((s0, s1, zl - ft - max(bs), zl + H + sec_a.outer_top(vm) - min(bs)))
+    cut = (f"{name}", side, sorted(out))
     if kind == "SIDE":
         opening = ("SIDE", (name, kA, sA, s_hit - a, s_hit + a, fl, fl + H, "INCLINE"))
     else:

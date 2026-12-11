@@ -33,15 +33,17 @@ class EntranceElementData(CommonBIMData):
 @dataclass
 class EntranceFinishData(CommonBIMData):
     """출입구 내부 마감 부재 1개 (바닥 마감재·채움 / 벽 마감·막이 / 천장판 / 천장틀). IFC: IfcCovering (FLOORING·CLADDING·CEILING) /
-    천장틀 IfcMember. kind = FLOOR / FILL / WALL / CEILING / FRAME, shape = 출입구 좌표 띠"""
+    천장틀 IfcMember. kind = FLOOR / FILL / WALL / CEILING / FRAME, shape = 출입구 좌표 띠, pieces = 띠 외 조각 (경사갱: 구간 좌표계
+    ShearPiece — 꺾임부 연귀)"""
     kind: str = "WALL"
     code: str = ""
     t_range: tuple = (0.0, 0.0)
     shape: Optional[StripShape] = None
+    pieces: list = field(default_factory=list)
 
     @property
     def volume(self) -> float:
-        return self.shape.volume if self.shape else 0.0
+        return (self.shape.volume if self.shape else 0.0) + sum(p.volume for p in self.pieces)
 
 
 @dataclass

@@ -13,7 +13,7 @@ xvfb-run -a python -m pytest -q     # 전체 테스트 (GUI 포함, 디스플레
 python -m pyflakes <소스 디렉터리>   # 소스는 경고 0 유지 (tests/ 에는 기존 미사용 import 경고가 일부 있음)
 ```
 
-- 현재 기준 **테스트 1634개 통과** (GUI 152개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
+- 현재 기준 **테스트 1641개 통과** (GUI 152개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
 - 코드 전체에서 길이 단위는 **m**, 각도 내부 단위는 rad.
 - 패키지 폴더에는 `__init__.py` 를 두지 않는다 (네임스페이스 패키지로 통일).
 
@@ -75,7 +75,7 @@ passages/                   출구통로: spec(경로 꼭짓점 입력), layout(
 ventilations/               환기구: spec(연속박스 단면·그릴 입력), layout(수직구·칸별 오프닝·그릴 조각), check(검증·간섭), data/engine
 entrances/                  출입구: spec(입력·구역 폭), layout(지표 EL 기준 자동 계산: 박스·계단·에스컬레이터 띠, EntranceFrame), check(검증), data/engine
 tunnels/                    section_geom.py(터널 단면 계산 — 같은 작성자 저장소 test/tunnel_designer core/geometry.py 의 NATM 3심 아치·2/3-Arch·라이닝·FL 맞춤을 shapely·scipy 없이 옮김), tunnel_layout.py(터널 정거장 단면: 라이닝·내공·슬래브 날개 다각형 + 검사), tunnel_engine.py(라이닝·단부 막이·날개 BIM)
-inclines/                   경사갱: incline_spec(입력 InclineSpec·검사), incline_layout(아치 단면·위 끝 벽 찾기·ESC 배치 → EntranceLayout(incline) · 라이닝 절단 · resolve_inclines)
+inclines/                   경사갱: incline_spec(입력 InclineSpec·검사), incline_layout(아치 단면·위 끝 벽 찾기·ESC 배치 → EntranceLayout(incline) · 라이닝 절단 · resolve_inclines), incline_finish(실내 마감·조명·개착 실 벽 마감 개구부)
 helper/                     prism_member.py(각기둥/스윕 기하), section_sweep.py((t, z) 단순 다각형 단면 스윕: 귀 자르기 마개·횡단/종단/평면 절단 — 터널), strip_member.py(s 방향 띠 부재: 계단·에스컬레이터 공통), box_piece.py(세계 좌표 곧은 압출 조각 + 연귀 끝단·평면 절단: 출구통로), shear_piece.py(연직 단면 볼록 다각형을 기운 선을 따라 민 조각 + 연귀 끝·끝 단면(poly1): 경사갱 아치·바닥·벽), view_item.py(2D 윤곽), geometry_helper.py, trap_region.py(사다리꼴 영역 불 연산·경계·덩어리: 확폭 실·마감)
 engine/                     linked_engine.py(붙은 정거장 엔진: 상세 = StationCADEngine, 외곽만 = BoxStationEngine, 2D 는 기준 도면 좌표로, child_engines/all_engines), face_sink.py(DXF 없이 3DFACE 모으기), outer_views.py(평면·본체 종단의 본체 밖 구조물), path_profile.py(통로 경로 종단), cad_engine.py(StationCADEngine: DXF 4종 + IFC, build_*_doc = 저장 없는 DXF 문서), bim_engine.py(BIMEngine.build)
 preview/                    preview_render.py(미리보기 작도, 화면 비의존: DXF 문서 → matplotlib 2D, 3DFACE → 3D 면·잘라 보기), pick.py(평면 위치 선택: PickRequest/PickSession·스냅·명령줄 좌표)
@@ -135,7 +135,13 @@ samples/                    예제 선형(JSON/xyz/LandXML, 실제 Civil 3D 파�
   - **터널 정거장 쪽 입력(양방향, 사용자 지정 — 김포공항 샘플: 신규 정거장 = 터널, 기존 5호선 = 개착)**: 터널 정거장의 `inclines` 도 받음 — `resolve_inclines` 가 상대(개착)를 A, 입력한 터널 정거장을 B 로 역할을 바꾸고 층·상대 층을 맞바꿈(`dataclasses.replace`), 측점 방식 STA·쪽은 원래도 터널 기준이라 그대로, 경로 꺾임점은 **입력한 정거장 좌표**(`layout_incline(owner=)`). 배치는 개착 정거장 `incline_layouts`(구조 출력은 그 정거장 엔진 — 외곽만 정거장이면 그려지지 않음, 단순화), 입력한 정거장 `incline_own`(입력 순서 — 경로 편집 `collect_paths`, `lay.owner`·`own_floor`). 오류 문구의 '이 정거장' = '개착 정거장 이름'. 상대가 터널·없음 오류, 개착 쪽 경사갱과 이름 중복 오류. 터널 미지원 목록에서 경사갱 뺌.
     - 평면: 기준 정거장 층 평면에 붙은(상세) 정거장의 경사갱 중 기준 정거장에 닿는 것을 절대 절단 표고로 자름(`outer_views.incline_cut_items`, 그 정거장 쪽 그림은 `plan_outer_items(skip_target=)` 로 뺌) → 터널 평면에 경사갱 아래쪽이 보임. **미리보기 평면 안내**: '경로 표시' 켜면 이 정거장 경사갱 상대 정거장의 외곽(터널 = 라이닝 바깥 반폭, 개착 = 최대 외벽 바깥면, 단부 벽 바깥면까지)·선형 중심을 주황 점선 + '이름 (경사갱 상대)'(`path_edit.incline_targets`, 층·높이 무관) — 예전엔 상대 정거장이 다른 높이라 경로를 찍을 때 보이지 않았음.
     - 검증(테스트): 같은 배치를 터널 쪽에 넣어도 경로·개구부·라이닝 절단이 같음(측점·경로 방식), 터널 평면에 경사갱, 안내 외곽 = 외벽 바깥면, 오류.
-  - 남은 것: 경사갱 마감(벽·아치 패널·바닥), 곡선 터널 선형(현 근사), 수직구 EV, 경사갱 위 끝 접합부 마감, 경로 방식의 비스듬한 끝·경사 구간 여러 개.
+  - **실내 마감(`inclines/incline_finish.py`, 사용자 지정: 평천장(경사) 천장판 + 천장 조명, 에스컬레이터 옆 남는 폭은 그대로)**: 마감을 켜면 — 마감 종류 = `InclineSpec.finish`(비우면 마감표 '통로', 경사갱 탭 '마감' 콤보 `(통로)`, `InclineDraft.finish`). **걷는 면 = 구조 바닥 + 바닥 마감 높이**(`lay.ffl` — 에스컬레이터 스텝 코 선 양 끝 `finish_levels`·걷는 면 직선도, 아치 시작선 = 구조 걷는 면 + 벽 높이 + ffl, 구조 바닥은 그대로). 부재 = 펼친 거리 u 의 띠(Strip, 절대 표고)를 배치의 `band`(구간 조각 ShearPiece, 꺾임부 연귀)로 — `EntranceFinishData.pieces`(출입구 엔진이 3D FIN_*·횡단 SEC_FINISH·IFC 면 집합 `_local_face_sets`·DAE·웹). 배치 재료 `lay.finish_ctx`, 마감은 엔진 때 `layout_incline_finish(lay, 개착 정거장 설정)`(실 마감이 정해진 뒤 — 위 끝 연장 때문), `split` 의 마지막 구간은 벽 너머까지.
+    - 바닥 = 아래 평탄부(바닥 시작 ~ 트러스 하단 끝) + 위 평탄부(트러스 상단 끝 ~ 개착 구조 벽 안쪽 면) 채움 + 마감재, 측벽 패널 = 구조 면에서 face, 아래 = 평탄부 마감면 + 걸레받이 · 에스컬레이터 구간 스텝 코 선, 위 = 천장판 하면 — 위 끝은 개착 실 벽 마감 표면까지, 걸레받이 = 양 끝 평탄부(위 끝은 그 실 걸레받이 뒷면까지).
+    - 천장: **천장판 하면 = 아치 시작선 − (천장판 + 천장틀)**(`lay.ceiling_drop`) → 천장틀 윗면 = 시작선(아치·벽과 안 겹침, 위 아치는 가려짐), 천장판은 위 끝 그 실 벽 마감재 뒷면까지, 천장틀은 개착 벽 바깥면까지(바는 꺾임 연귀 자리 건너뜀). 아래 끝(터널 쪽) 막이 `FIN_HEAD` = 천장판 위 ~ 아치 내공 볼록 단면 조각. 검사: 벽 높이 − 천장판·천장틀 < 에스컬레이터 머리 높이 오류, 없는 마감 종류 오류.
+    - 조명: 구간마다 곧은 천장(연귀 자리 밖)에 출입구와 같은 매입 조명(`entrance_fixtures`) → `lay.fixtures` 9번째 값 = 구간 좌표계(`CorridorFixtureEngine` 이 그 틀로 BoxPiece), 천장판·천장틀은 그 자리를 뺌(`cut_strips`). 천장판 텍스처 줄눈 맞춤(`ceiling_frames`)은 경사갱 제외.
+    - 개착 실 벽 마감 개구부: 측벽(`room_wall_holes` 종류 INCLINE)·단부벽(`induced_end`) 모두 **경사갱 마감 개구부만** 비움(`incline_wall_holes`: 경사갱 벽 마감재 뒷면 사이 × 바닥 ~ 경사갱 천장판 하면, 걸레받이 차례는 경사갱 걸레받이 앞면 사이도 — 출구통로 접합부와 같은 규칙).
+    - 검증(테스트): 마감면 높이·천장 머리 높이·천장틀 윗면 = 시작선·위 끝 연장 길이·실 벽 마감 구멍, 측벽·단부벽·꺾인 경로 모두 무작위 점으로 마감·조명·구조·에스컬레이터·개착 벽·실 마감 겹침 없음, 체적 = 조각 공식 = 메쉬 = IFC(꺾인 구간 조각), 바닥 = 폭 × 길이 × 두께, 마감 끔 = 예전 그대로.
+  - 남은 것: 곡선 터널 선형(현 근사), 수직구 EV, 터널 쪽 아래 끝 바닥 마감 접합(터널 빈 공간 바닥과 마감 높이 차), 경사갱 천장판 텍스처 줄눈, 경로 방식의 비스듬한 끝·경사 구간 여러 개.
 - **지표 EL(정거장 공통)**: `StationParameters.ground_el`(절대 표고, None = 지표 없음 — 평탄 지표 하나). 1.선형 탭 '지표 EL'(비우면 없음). 쓰는 곳: 수직구로 끝나는 환기구 상단(= 지표 + `VentSpec.protrusion`), 출입구(`EntranceSpec.ground_el` 이 None 이면 공통값, 둘 다 없으면 오류). 본체 토피 검사·지형 자료는 아직 없음.
 - **구조물 확폭(1단계: 구조, `config/widening.py`, `cfg.widenings`)**: `WidenSpec`(쪽 +1 = +t / −1 = −t, 적용 층(비면 모든 층), 완전 확폭 구간 `s_start`~`s_end`(None = 시점·종점 끝까지, 단부 벽도 넓어짐), 확폭량, 시작/끝 사선 전이 길이(None = 확폭량 = 45°, 0 = 직각 계단)). 실무 도면 사례: ESC 구간 국부 확폭(사선 전이), 정거장 끝까지 넓어지는 구간. 벽 밖 엘리베이터·특별피난계단 박스는 '본체 밖 구조물' 단계에서.
   - **종류 `WidenSpec.kind`**: `clear` = 내공 확폭(내공면이 이동, 아래 설명) | `wall` = **벽체 두께 증가**(내공면 고정, 벽 바깥면만 W/2 + 벽 두께 + e(s), 전이부는 바깥면만 사선 — 실무 ESC 구간 사례). 바깥면 = `outer_polyline` = 내공면을 띄운 선과 두께 증가 선의 위 포락선(`_envelope`). `wall` 은 측벽·단부 벽·바닥/천장 슬래브 외곽·위층이 두꺼워질 때의 중간 슬래브 받침만 바뀌고 내공(승강장·실·마감·검사)은 그대로 — 승강장은 `clear` 만(`specs_for(..., kind)`). 같은 층·쪽은 종류가 달라도 겹치면 오류. GUI 확폭 표 '종류' 칸(내공 확폭 | 벽체 두께).

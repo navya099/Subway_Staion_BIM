@@ -38,6 +38,7 @@ class InclineSpec:
     sta: Optional[float] = None          # 상대 측점을 절대 STA 로 (주면 s 대신 — GUI 입력, 상대 정거장 시점 STA 로 바꿈)
     path: list = field(default_factory=list)   # 경로 방식: 꺾임점 [PathVertex(STATION = 이 정거장 (s, t) | WORLD = (X, Y))], 비우면 측점 직각
     esc_segment: int = 0                 # 경로 방식: 에스컬레이터가 놓이는 구간 (0 = 터널 쪽 첫 구간 … len(path) = 이 정거장 쪽 마지막)
+    finish: str = ""                     # 실내 마감 종류 (마감표 이름, 비우면 '통로' — 마감을 켰을 때)
 
     @property
     def radius(self) -> float:

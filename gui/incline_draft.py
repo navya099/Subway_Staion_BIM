@@ -1,7 +1,7 @@
 """경사갱 탭 입력의 화면 비의존 모델 (문자열 초안 → InclineSpec).
 
 경사갱 1개 = 이름(비우면 IS{k}) · 상대 터널 정거장·층 · 상대 라이닝 쪽 · 상대 STA(경사갱 축 = 그 측점의 선형 직각 방향) · 이 정거장 층 ·
-내공 폭 · 벽 높이 · 아치 반경(비우면 반원) · 라이닝·바닥 두께 · 에스컬레이터 대수·경사각 · 하부·상부 여유.
+내공 폭 · 벽 높이 · 아치 반경(비우면 반원) · 라이닝·바닥 두께 · 에스컬레이터 대수·경사각 · 하부·상부 여유 · 실내 마감 종류('(통로)' = 마감표 '통로').
 위 끝(이 정거장 측벽 또는 단부벽)은 축이 처음 닿는 벽으로 자동 (inclines.incline_layout).
 입력 방식 method: 측점 직각(상대 STA·쪽) | 경로(꺾임점 표 vertices = 이 정거장 STA·t, 양 끝 자동 직각 + 에스컬레이터 구간 esc_seg).
 """
@@ -36,6 +36,7 @@ class InclineDraft:
     method: str = METHOD_STA
     vertices: list = field(default_factory=list)      # 경로 방식 꺾임점 [VertexDraft(x = STA, y = t)] (z 안 씀)
     esc_seg: str = "1"                                # 에스컬레이터 구간 (1 = 터널 쪽 첫 구간)
+    finish: str = "(통로)"                            # 실내 마감 종류 ('(통로)' = 마감표 '통로')
 
     @property
     def is_path(self) -> bool:
@@ -75,7 +76,8 @@ class InclineDraft:
                            lower_margin=_num(self.lower_margin, where, "하부 여유", nonneg=True),
                            top_margin=_num(self.top_margin, where, "상부 여유", nonneg=True),
                            path=self.path_specs(where, base) if self.is_path else [],
-                           esc_segment=whole(self.esc_seg, "에스컬레이터 구간") - 1 if self.is_path else 0)
+                           esc_segment=whole(self.esc_seg, "에스컬레이터 구간") - 1 if self.is_path else 0,
+                           finish="" if str(self.finish).strip() in ("", "(통로)") else str(self.finish).strip())
 
 
 class InclineDrafts:

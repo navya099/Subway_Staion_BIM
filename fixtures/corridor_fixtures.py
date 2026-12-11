@@ -28,8 +28,9 @@ class CorridorFixtureEngine:
             lay = ent.layout
             fr = lay.frame
             floor = ent.floor
-            for f in lay.fixtures:
-                box = lambda d0, d1, f=f, fr=fr: BoxPiece(fr.px, fr.py, fr.ux, fr.uy, f[1], f[2], _rect(f[3], f[4], d0, d1), f[6], f[7])
+            for f in lay.fixtures:                    # 경사갱: 9번째 = 구간 좌표계 (원점·방향, u = 펼친 거리)
+                o = f[8] if len(f) > 8 else (fr.px, fr.py, fr.ux, fr.uy)
+                box = lambda d0, d1, f=f, o=o: BoxPiece(*o, f[1], f[2], _rect(f[3], f[4], d0, d1), f[6], f[7])
                 self._add(lay.name, floor, st.level_name(floor), f, box, f[6], f[7])
 
     def _add(self, host, floor, level, f, box, z, slope):
@@ -87,7 +88,7 @@ class CorridorFixtureEngine:
                 i += n
         for ent in self.entrances.entrances:
             lay = ent.layout
-            if not lay.fixtures:
+            if not lay.fixtures or getattr(lay, "incline", False):   # 경사갱 천장판은 구간 조각 — 텍스처 줄눈 맞춤은 아직
                 continue
             fr0 = lay.frame
             for fe in ent.finishes:

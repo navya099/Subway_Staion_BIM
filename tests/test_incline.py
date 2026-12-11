@@ -355,6 +355,11 @@ def test_incline_tab_gui(app, tmp_path):
     tab._vars[(0, "sta")].set("120")
     tab._vars[(0, "inner_width")].set("6")
     assert it.sta == "120" and it.inner_width == "6"
+    fc = tab._combos[(0, "finish")]                                # 마감 종류 콤보 ('(통로)' = 마감표 '통로')
+    assert fc.get() == "(통로)" and "대합실" in fc["values"]
+    fc.set("대합실")
+    fc.event_generate("<<ComboboxSelected>>")
+    assert it.finish == "대합실"
     st = app.collect_state()
     assert st.incline_drafts[0].target == "깊은역" and st.incline_drafts[0].sta == "120"
     path = str(tmp_path / "i.ssbim")
@@ -363,7 +368,7 @@ def test_incline_tab_gui(app, tmp_path):
     assert not app.incline_tab.drafts.items
     assert app.on_open(path)
     got = app.incline_tab.drafts.items[0]
-    assert got.target == "깊은역" and got.sta == "120" and got.inner_width == "6"
+    assert got.target == "깊은역" and got.sta == "120" and got.inner_width == "6" and got.finish == "대합실"
 
 
 # ====================================================================== 경로 방식 (꺾임점, 양 끝 자동 직각)
@@ -593,3 +598,165 @@ def test_reverse_errors():
     r.inclines[0].side = -1                                        # 반대쪽: 개착 정거장에 닿지 않음 — '개착 정거장 개착' 문구
     with pytest.raises(ValueError, match="개착 정거장 개착"):
         r.validate()
+
+
+# ====================================================================== 실내 마감 (평천장 경사 천장판 + 조명)
+def finish_scene(make=None):
+    """마감 켬 + 마감표 모든 종류에 걸레받이·조명 (GUI 기본값과 같이)"""
+    import dataclasses
+    cfg = (make or side_scene)()
+    fs = cfg.finish_settings
+    fs.enabled = True
+    for k, f in list(fs.table.items()):
+        fs.table[k] = dataclasses.replace(f, skirt_h=0.2 if f.wall_t > 0 else 0.0, light_s=2.4, light_t=2.4, diff_gap=4.8)
+    return cfg
+
+
+def _fin(make=None):
+    cfg = finish_scene(make)
+    cfg.validate()
+    e = StationCADEngine(cfg)
+    return cfg, e, next(x for x in e.entrances.entrances if x.name == "IS1")
+
+
+def test_finish_levels_ceiling_and_tail():
+    """걷는 면 = 구조 바닥 + 마감 높이 (에스컬레이터 스텝 코 선도), 천장판 하면 = 아치 시작선 − (천장판 + 천장틀), 천장틀 윗면 = 시작선,
+    에스컬레이터 위 천장 높이 ≥ 머리 높이, 위 끝 = 개착 정거장 실 벽 마감 표면까지, 실 벽 마감은 경사갱 마감 개구부만 비움"""
+    from finishes.finish_layout import room_wall_holes
+    cfg, e, ent = _fin()
+    lay = ent.layout
+    ft = cfg.finish_settings.for_room("통로")
+    x = lay.finish_ctx
+    assert lay.finish_type is ft and lay.ffl == ft.ffl > 0
+    assert (x.zlf, x.zuf) == pytest.approx((x.zl + ft.ffl, x.zu + ft.ffl))
+    assert lay.escalator.finish_levels == pytest.approx((x.zlf, x.zuf))
+    assert lay.ceiling_drop == pytest.approx(ft.board_t + ft.frame_depth)
+    by = {f.code: f for f in ent.finishes}
+    top = lambda f, fn: max(fn(p) for p in f.pieces)
+    zmax = lambda p: max(r[2] for ring in p.rings() for r in ring)
+    zmin = lambda p: min(r[2] for ring in p.rings() for r in ring)
+    assert top(by["FIN_FLOOR1"], zmax) == pytest.approx(x.zlf) and top(by["FIN_FLOOR2"], zmax) == pytest.approx(x.zuf)
+    head = e.cfg.incline_layouts[0].spec.esc_headroom
+    for u in np.linspace(x.truss_lo, x.truss_hi, 60):                # 천장판 하면 − 스텝 코 선 ≥ 에스컬레이터 머리 높이
+        assert x.spring.at(u) - lay.ceiling_drop - x.nose(u) >= head - 1e-9
+    frames = [p for f in ent.finishes if f.kind == "FRAME" for p in f.pieces]
+    assert max(zmax(p) - x.spring.at(p.u1) for p in frames) == pytest.approx(0.0, abs=1e-9)   # 천장틀 윗면 = 아치 시작선
+    from inclines.incline_finish import _tail
+    wst, hface, hwall, hback = _tail(cfg, x)
+    assert wst == pytest.approx(cfg.station.wall_t_at(1)) and hface > 0
+    assert max(p.u1 for p in by["FIN_WALL_L"].pieces) == pytest.approx(x.L + wst + hface)
+    assert max(p.u1 for p in by["FIN_FLOOR2"].pieces) == pytest.approx(x.L + wst)
+    assert max(p.u1 for p in by["FIN_CEILING"].pieces) == pytest.approx(x.L + wst + hface - hwall)
+    assert min(zmin(p) for p in by["FIN_HEAD"].pieces) == pytest.approx(x.spring.at(x.u_wall) - lay.ceiling_drop + ft.board_t)
+    op = next(o for o in cfg.wall_openings() if o[0] == "IS1")
+    holes = room_wall_holes(cfg, op, True)
+    gap = ft.face - ft.wall_t
+    assert holes[0] == pytest.approx((op[3] + gap, op[4] - gap, op[5], op[6] - lay.ceiling_drop))
+    front = ft.skirt_span(ft.face)[1]
+    assert holes[1] == pytest.approx((op[3] + front, op[4] - front, op[5], op[5] + ft.ffl + ft.skirt_h))
+    assert len(lay.fixtures) > 10 and sum(f.host == "IS1" for f in e.corridor_fixtures.elements) == len(lay.fixtures)
+
+
+def _faces_inside(faces, q, tol=1e-7):
+    c = np.mean([np.mean(f, axis=0) for f in faces], axis=0)
+    for f in faces:
+        f = np.asarray(f, dtype=float)
+        n = np.cross(f[1] - f[0], f[2] - f[0])
+        if np.linalg.norm(n) < 1e-12 and len(f) > 3:
+            n = np.cross(f[2] - f[0], f[3] - f[0])
+        if np.linalg.norm(n) < 1e-12:
+            continue
+        n = n / np.linalg.norm(n)
+        if np.dot(n, c - f[0]) > 0:
+            n = -n
+        if np.dot(n, q - f[0]) > tol:
+            return False
+    return True
+
+
+@pytest.mark.parametrize("make", [side_scene, end_scene, lambda: path_scene(ZIG, 2)])
+def test_finish_no_overlap(make):
+    """마감 조각 안의 무작위 점이 다른 마감·조명·경사갱 구조·에스컬레이터·개착 벽·실 마감 안에 없음 (꺾임부 연귀 포함)"""
+    import random
+    from engine.linked_engine import _chunks_of
+    cfg, e, ent = _fin(make)
+    fin = [(f.name, p.faces()) for f in ent.finishes for p in f.pieces]
+    fin += [(fx.name, fx.body.faces()) for fx in e.corridor_fixtures.elements if fx.host == "IS1"]
+    others = list(fin)
+    others += [(el.name, strip_faces(ent.frame, st, *el.t_range)) for el in ent.elements for st in el.shape.strips]
+    others += [(el.name, p.faces()) for el in ent.elements for p in el.pieces]
+    others += [(p.name, strip_faces(ent.frame, st, *p.t_range)) for esc in ent.escalators for p in esc.parts
+               for st in p.shape.strips if st.s1 - st.s0 > 1e-6]
+    others += [(x.name, PM.mesh_faces(cfg, p)) for x in e.finishes.all_elements() for p in x.pieces]
+    others += [(w.name, f) for pk in e.walls.wall_packages for w in pk.walls for m in w.members for f in _chunks_of(cfg, m)]
+    box = lambda fs: (np.min([v for f in fs for v in f], axis=0), np.max([v for f in fs for v in f], axis=0))
+    boxes = [box(fs) for _, fs in others]
+    rng = random.Random(5)
+    n_in = 0
+    for name, fs in fin[::2]:
+        lo, hi = box(fs)
+        near = [o for o, (l2, h2) in zip(others, boxes) if o[1] is not fs and np.all(l2 <= hi + 0.01) and np.all(h2 >= lo - 0.01)]
+        for _ in range(12):
+            q = lo + (hi - lo) * np.array([rng.random() for _ in range(3)])
+            if not _faces_inside(fs, q):
+                continue
+            n_in += 1
+            hit = next((n2 for n2, f2 in near if n2 != name and _faces_inside(f2, q)), None)
+            assert hit is None, (name, hit, q)
+    assert n_in > 50
+
+
+def test_finish_volume_mesh_ifc(tmp_path):
+    """마감 체적 = 조각 공식 = 메쉬 = IFC (IfcCovering·천장틀 IfcMember, 꺾인 구간 좌표계 조각), 바닥 = 폭 × 길이 × 두께"""
+    import ifcopenshell.geom
+    cfg, e, ent = _fin(lambda: path_scene(ZIG, 2))
+    lay = ent.layout
+    ft = lay.finish_type
+    x = lay.finish_ctx
+    by = {f.code: f for f in ent.finishes}
+    from inclines.incline_finish import _tail
+    wst = _tail(cfg, x)[0]
+    fl = by["FIN_FLOOR1"].volume + by["FIN_FLOOR2"].volume
+    assert fl == pytest.approx(2 * x.a * ft.floor_t * ((x.truss_lo - x.u_floor) + (x.L + wst - x.truss_hi)), rel=1e-9)
+    for f in ent.finishes:
+        assert PM.mesh_volume([q for p in f.pieces for q in p.faces()]) == pytest.approx(f.volume, rel=1e-6)
+    path = str(tmp_path / "f.ifc")
+    e.generate_ifc(path)
+    import ifcopenshell
+    fi = ifcopenshell.open(path)
+    s = ifcopenshell.geom.settings()
+    s.set(s.USE_WORLD_COORDS, True)
+    iv = {}
+    for el in fi.by_type("IfcCovering") + fi.by_type("IfcMember"):
+        if el.Name.startswith("IS1_FIN"):
+            sh = ifcopenshell.geom.create_shape(s, el)
+            v = np.array(sh.geometry.verts).reshape(-1, 3)
+            fc = np.array(sh.geometry.faces).reshape(-1, 3)
+            iv[el.Name] = np.einsum("ij,ij->i", v[fc[:, 0]], np.cross(v[fc[:, 1]], v[fc[:, 2]])).sum() / 6.0
+    assert set(iv) == {f.name for f in ent.finishes}
+    for f in ent.finishes:
+        assert iv[f.name] == pytest.approx(f.volume, rel=1e-6), f.name
+    assert any(x.Name.startswith("LT_IS1_") for x in fi.by_type("IfcLightFixture"))
+    doc = e.build_3d_doc()
+    layers = {f.dxf.layer for f in doc.modelspace().query("3DFACE")}
+    assert {"FIN_FLOOR", "FIN_WALL", "FIN_CEILING", "FIN_LIGHT"} <= layers
+
+
+def test_finish_off_and_errors():
+    """마감 끔 = 예전 그대로 (마감 없음, 걷는 면 = 구조), 벽 높이 − 천장판·천장틀 < 머리 높이 오류, 없는 마감 종류 오류"""
+    cfg = side_scene()
+    cfg.validate()
+    lay = cfg.incline_layouts[0]
+    assert lay.finish_type is None and lay.ffl == 0.0 and lay.finish_ctx.zlf == lay.finish_ctx.zl
+    assert not next(x for x in StationCADEngine(cfg).entrances.entrances if x.name == "IS1").finishes
+    cfg = finish_scene()
+    cfg.inclines[0].wall_h = 2.32
+    with pytest.raises(ValueError, match="천장판·천장틀"):
+        cfg.validate()
+    cfg = finish_scene()
+    cfg.inclines[0].finish = "없는마감"
+    with pytest.raises(ValueError, match="없는마감"):
+        cfg.validate()
+    from gui.incline_draft import InclineDraft
+    assert InclineDraft(target="터널", sta="100").to_spec("경사갱 1").finish == ""
+    assert InclineDraft(target="터널", sta="100", finish="대합실").to_spec("경사갱 1").finish == "대합실"

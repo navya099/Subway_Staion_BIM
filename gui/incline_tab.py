@@ -144,6 +144,14 @@ class InclineTab:
             c.bind("<<ComboboxSelected>>", lambda e: self.set_attr(i, "side", c.get()))
             c.pack(side="left", padx=(0, 6))
             self._combos[(i, "side")] = c
+        tk.Label(row, text="마감", font=FONT).pack(side="left")
+        fd = self.entries.get("finish_drafts")
+        fnames = ["(통로)"] + (fd.names() if fd is not None else [])
+        fc = ttk.Combobox(row, values=fnames, state="readonly", width=8, font=FONT)
+        fc.set(it.finish if it.finish in fnames else fnames[0])
+        fc.bind("<<ComboboxSelected>>", lambda e: self.set_attr(i, "finish", fc.get()))
+        fc.pack(side="left", padx=(2, 6))
+        self._combos[(i, "finish")] = fc
         tk.Button(row, text="삭제", font=FONT, command=lambda: self.remove(i)).pack(side="right")
         if it.is_path:
             self._fields(box, i, ROW1_PATH)

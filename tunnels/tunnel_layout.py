@@ -99,11 +99,11 @@ def _rect(t0, t1, z0, z1) -> list:
 
 
 def mid_wings(cfg, i: int) -> list:
-    """층 i/i+1 사이 중간 슬래브 날개 [(쪽 'L'(−t) | 'R'(+t), 다각형)] — 가운데 ±W/2 는 중간 슬래브"""
+    """층 i/i+1 사이 중간 슬래브 날개 [(쪽 'L'(−t) | 'R'(+t), 다각형)] — 가운데 ±(아래층 내공 폭)/2 는 중간 슬래브"""
     st, sec = cfg.station, tunnel_section(cfg)
     zt = st.floor_level(i + 1)
     zb = zt - st.mid_t
-    hw, big = st.width / 2.0, sec.outer_half + 10.0
+    hw, big = st.width_at(i) / 2.0, sec.outer_half + 10.0                 # 가운데 = 아래층 내공 폭
     out = []
     for side, (t0, t1) in (("L", (-big, -hw)), ("R", (hw, big))):
         poly = S.clip_convex(sec.inner, _rect(t0, t1, zb, zt))
@@ -219,15 +219,15 @@ def check_tunnel(cfg):
         raise ValueError(f"터널 단면 정거장에는 측벽이 없어 연결 개구부·환승통로를 붙일 수 없습니다 ({cfg.induced_wall[0][0]}) — 경사갱을 쓰세요")
     if getattr(cfg, "cuts", None):
         raise ValueError("터널 단면 정거장은 아직 관통 절단(다른 정거장과 겹침)을 지원하지 않습니다")
-    hw = st.width / 2.0
-    if hw > sec.half + _EPS:
-        raise ValueError(f"터널 단면: 내공 폭 W({st.width:g}m)가 아치 내공 바닥 폭({2 * sec.half:.3f}m)보다 넓습니다")
     for n in range(1, st.floors + 1):
+        hw = st.width_at(n) / 2.0
+        if hw > sec.half + _EPS:
+            raise ValueError(f"터널 단면: {st.level_name(n)} 내공 폭({2 * hw:g}m)이 아치 내공 바닥 폭({2 * sec.half:.3f}m)보다 넓습니다")
         z0 = st.floor_level(n)
         z1 = z0 + st.clear_height(n)
         for p in ((-hw, z1), (hw, z1), (-hw, z0), (hw, z0)):
             if not _inside(sec.inner, p):
                 c = S.chord_at(sec.inner, z1)
                 w = f"{c[1] - c[0]:.3f}m" if c else "없음"
-                raise ValueError(f"터널 단면: {st.level_name(n)} 내공 박스(폭 {st.width:g}m, 높이 {z0:g} ~ {z1:g}m)가 "
+                raise ValueError(f"터널 단면: {st.level_name(n)} 내공 박스(폭 {2 * hw:g}m, 높이 {z0:g} ~ {z1:g}m)가 "
                                  f"아치 내공 밖으로 나갑니다 (그 높이의 아치 내공 폭 {w}) — 아치를 키우거나 층 높이·내공 폭을 줄이세요")

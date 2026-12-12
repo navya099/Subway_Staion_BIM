@@ -172,19 +172,22 @@ class PlatformEngine:
         items = []
         for package in self.platform_packages:
             for pl in package.platforms:
-                cut = PM.section_rect(self.cfg, pl, sta)
-                if not cut:
-                    continue
-                t0, t1, zb = cut
-                th = pl.shape.thickness
-                label = None
-                if pl.part == PlatformPart.SLAB:
-                    code = "L" if pl.side == PlatformSide.LEFT else "R"
-                    label = (f"SIDE PLATFORM ({code})", min(t0, t1) + 0.5, zb + th + 0.3, 0.4, "SEC_TEXT")
                 gaps = [o.t_range for o in pl.openings if o.s_range[0] - 1e-9 <= sta < o.s_range[1] - 1e-9]
-                for k, (a, b) in enumerate(decompose.subtract_intervals(t0, t1, gaps)):   # 피트 구멍 구간은 비움
-                    items.append(ViewItem.rect(pl.name, "SEC_PLATFORM", a, b, zb, zb + th,
-                                               hatch_layer="SEC_HATCH", label=label if k == 0 else None))
+                labeled = False
+                for m in pl.members:                                  # 확폭·구멍: 조각마다 (예전엔 전체 형상 — 넓어진 승강장이 안 보였음)
+                    cut = PM.section_rect(self.cfg, m, sta)
+                    if not cut:
+                        continue
+                    t0, t1, zb = cut
+                    th = m.shape.thickness
+                    label = None
+                    if pl.part == PlatformPart.SLAB and not labeled:
+                        code = "L" if pl.side == PlatformSide.LEFT else "R"
+                        label = (f"SIDE PLATFORM ({code})", min(t0, t1) + 0.5, zb + th + 0.3, 0.4, "SEC_TEXT")
+                    for a, b in decompose.subtract_intervals(t0, t1, gaps):   # 피트 구멍 구간은 비움
+                        items.append(ViewItem.rect(pl.name, "SEC_PLATFORM", a, b, zb, zb + th,
+                                                   hatch_layer="SEC_HATCH", label=None if labeled else label))
+                        labeled = labeled or label is not None
         return items
 
     def profile_items(self, t_cut=0.0):
@@ -195,7 +198,8 @@ class PlatformEngine:
             for pl in package.platforms:
                 s0, s1, t0, t1, z0, z1 = self.platform_corners(pl)
                 if PM.cut_by_centerline(pl, t_cut):
-                    items.append(PM.profile_view(self.cfg, pl, "PROF_CONCRETE", hatch_layer="PROF_HATCH"))
+                    items += [PM.profile_view(self.cfg, m, "PROF_CONCRETE", hatch_layer="PROF_HATCH")
+                              for m in pl.members if PM.cut_by_centerline(m, t_cut)]
                     continue
                 key = tuple(round(v, 4) for v in (s0, s1, z0, z1, pl.shape.thickness))
                 if key in seen:
@@ -221,5 +225,11 @@ class PlatformEngine:
                 s0, s1, t0, t1, z0, z1 = self.platform_corners(pl)
                 code = "L" if pl.side == PlatformSide.LEFT else "R"
                 label = (f"SIDE PLATFORM ({code})", s0 + 5.0, (t0 + t1) / 2.0, 0.5, "PLAN_TEXT")
+                if pl.pieces:                                         # 확폭·구멍: 조각 윤곽
+                    for k, m in enumerate(pl.pieces):
+                        it = PM.plan_item(pl.name, "PLAN_OUTLINE", m)
+                        it.label = label if k == 0 else None
+                        items.append(it)
+                    continue
                 items.append(ViewItem.rect(pl.name, "PLAN_OUTLINE", s0, s1, t0, t1, label=label))
         return items

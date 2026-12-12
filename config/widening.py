@@ -43,14 +43,26 @@ class WidenSpec:
         return not self.floors or floor_n in self.floors
 
 
+def widenings_of(cfg) -> list:
+    """입력 확폭 + 터널 층별 내공 폭(StationParameters.widths)을 바꾼 전 길이 양쪽 내공 확폭 (이름 '_W{층}')"""
+    out = list(getattr(cfg, "widenings", []) or [])
+    st = getattr(cfg, "station", None)
+    if st is not None and getattr(st, "section", "box") == "tunnel" and getattr(st, "widths", None):
+        for n in range(1, st.floors + 1):
+            e = (st.width_at(n) - st.width) / 2.0
+            if e > 1e-9:
+                out += [WidenSpec(side=sd, floors=[n], amount=e, name=f"_W{n}", kind=CLEAR) for sd in (1, -1)]
+    return out
+
+
 def specs_for(cfg, floor_n: int, side: int, kind: Optional[str] = None) -> list:
     """그 층·쪽에 적용되는 확폭 (kind 를 주면 그 종류만)"""
-    return [w for w in getattr(cfg, "widenings", []) if w.side == side and w.applies(floor_n)
+    return [w for w in widenings_of(cfg) if w.side == side and w.applies(floor_n)
             and (kind is None or w.kind == kind)]
 
 
 def widened(cfg) -> bool:
-    return bool(getattr(cfg, "widenings", []))
+    return bool(widenings_of(cfg))
 
 
 def inner_polyline(cfg, floor_n: int, side: int, s_lo: float, s_hi: float) -> list:
@@ -282,7 +294,7 @@ def has_pockets(cfg, floor_n: Optional[int] = None) -> bool:
     """내공 확폭(CLEAR)이 있나 (floor_n 을 주면 그 층에). 다른 정거장이 관통해 잘린 층도 (내공 = 사다리꼴, config.station_cut)"""
     from config.floor_trim import floor_trimmed
     from config.station_cut import cut_floor, has_cut
-    ws = [w for w in getattr(cfg, "widenings", []) if w.kind == CLEAR]
+    ws = [w for w in widenings_of(cfg) if w.kind == CLEAR]
     if floor_n is None:
         return bool(ws) or has_cut(cfg) or cfg.station.trimmed
     return any(w.applies(floor_n) for w in ws) or cut_floor(cfg, floor_n) or floor_trimmed(cfg, floor_n)

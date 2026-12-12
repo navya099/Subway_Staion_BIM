@@ -52,6 +52,8 @@ class StationParameters:
         trims: 층별 (시점 줄임, 종점 줄임) m, 최하층부터. 비우면 모두 0. 층 n 의 내공 s 범위 = [시점 줄임, L − 종점 줄임]
             (그 층 단부 벽은 그 자리에, 길이 L 은 모든 층을 담는 범위). 위층이 없는 아래층 부분은 천장 두께 슬래브(하면 = 중간 슬래브 하면),
             아래층이 없는 위층 부분은 바닥 두께 슬래브(상면 = 그 층 FL) — config/floor_trim.py
+        widths: 층별 내공 폭 (m), 최하층부터, None = W. 터널 단면만 — W 보다 넓은 층은 양쪽 같은 양의 전 길이 내공 확폭으로 바뀜
+            (config.widening.widenings_of → 실·마감·승강장이 넓어진 내공을 씀, 중간 슬래브 가운데 = 아래층 내공 폭)
     """
     start_station: float = 0.0
     length: float = 200.0          # L (m) 내공 길이
@@ -68,6 +70,7 @@ class StationParameters:
     trims: list = dataclasses.field(default_factory=list)    # 층별 (시점 줄임, 종점 줄임) m, 최하층부터 — 비우면 모두 0
     section: str = "box"           # 본체 단면: box = 개착 박스 | tunnel = 1-아치 터널 (tunnels/tunnel_layout.py)
     tunnel: Optional[TunnelParams] = None   # 터널 단면 제원 (section = tunnel 일 때, None 이면 기본값)
+    widths: list = dataclasses.field(default_factory=list)   # 층별 내공 폭 (m, 최하층부터, None = W) — 터널 단면만 (config/widening.widenings_of)
 
     def __post_init__(self):
         if not self.wall_ts:                    # 층별 외벽 두께를 주지 않으면 모든 층 기본 두께
@@ -102,6 +105,12 @@ class StationParameters:
     @property
     def max_wall_t(self) -> float:
         return max(self.wall_ts)
+
+    def width_at(self, floor_n: int) -> float:
+        """층 floor_n 의 내공 폭 (층별 내공 폭을 주지 않으면 W)"""
+        if self.widths and 1 <= floor_n <= len(self.widths) and self.widths[floor_n - 1] is not None:
+            return float(self.widths[floor_n - 1])
+        return self.width
 
     def outer_width(self, floor_n: int) -> float:
         """층 floor_n 의 외곽 폭 = 내공 폭 + 양쪽 외벽 두께"""
@@ -182,6 +191,16 @@ class StationParameters:
                 if min(a1, b1) - max(a0, b0) < 1.0:
                     raise ValueError(f"{self.level_name(n)} 와 {self.level_name(n + 1)} 이(가) 길이 방향으로 겹치지 않습니다 "
                                      "(층별 시점·종점 줄임을 확인하세요)")
+        if any(w is not None for w in (self.widths or [])):
+            if self.section != "tunnel":
+                raise ValueError("층별 내공 폭은 터널 단면 정거장만 쓸 수 있습니다 (개착 박스는 구조물 확폭을 쓰세요)")
+            if len(self.widths) != self.floors:
+                raise ValueError(f"층별 내공 폭 개수({len(self.widths)})가 층수({self.floors})와 다릅니다")
+            for n in range(1, self.floors + 1):
+                w = self.width_at(n)
+                if not math.isfinite(w) or w < self.width - 1e-9:
+                    raise ValueError(f"{self.level_name(n)} 내공 폭({w:g}m)은 기준 내공 폭 W({self.width:g}m) 이상이어야 합니다 "
+                                     "(W 를 가장 좁은 층 폭으로 하세요)")
         for n in range(1, self.floors + 1):
             if self.clear_height(n) <= 0:
                 kind = "천장" if n == self.floors else "중간층 바닥"

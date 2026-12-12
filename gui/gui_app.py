@@ -33,7 +33,7 @@ from gui.station_set import KIND_LABELS, LABEL_KIND, MAIN_NAME, LinkedStationDra
 
 
 APP_TITLE = "지하철 개착정거장 자동 설계 (BIM Engine)"
-FLOOR_KEYS = ("floor_height_", "wall_t_", "trim_s_", "trim_e_")       # 층수에 따라 다시 만들어지는 입력칸
+FLOOR_KEYS = ("floor_height_", "wall_t_", "trim_s_", "trim_e_", "clear_w_")       # 층수에 따라 다시 만들어지는 입력칸
 BOX_TABS = (0, 13)                               # 외곽만 정거장에서 쓰는 탭 (1.선형, 14.출력)
 DRAFT_TABS = ("column_tab", "room_tab", "opening_tab", "stair_tab", "escalator_tab", "elevator_tab", "passage_tab", "entrance_tab",
               "vent_tab", "tactile_tab", "prop_tab", "annex_tab", "link_tab", "transfer_tab", "incline_tab")
@@ -565,8 +565,8 @@ class StationBIMApp:
         if "section" not in st.fields and isinstance(self.entries.get("section"), tk.Entry):
             self._set_entry(self.entries["section"], "개착 박스")   # 옛 파일 = 개착 박스
         self._on_floors_changed()                # 층수에 맞게 층별 입력칸·탭을 다시 구성
-        for k in [k for k in self.entries if k.startswith(("trim_s_", "trim_e_"))]:
-            self._set_entry(self.entries[k], "")          # 옛 파일에는 줄임이 없음 (= 0)
+        for k in [k for k in self.entries if k.startswith(("trim_s_", "trim_e_", "clear_w_"))]:
+            self._set_entry(self.entries[k], "")          # 옛 파일에는 줄임·층별 내공 폭이 없음 (= 0, W)
         for k, v in st.fields.items():
             if k.startswith(FLOOR_KEYS) and isinstance(self.entries.get(k), tk.Entry):
                 self._set_entry(self.entries[k], v)

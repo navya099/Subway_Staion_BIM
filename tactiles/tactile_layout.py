@@ -11,7 +11,7 @@
 import math
 from dataclasses import dataclass
 
-from config.widening import clear_contains_rect, has_pockets
+from config.widening import clear_contains_rect, has_pockets, widenings_of
 from openings import decompose
 from tactiles.tactile_spec import BOARD, GUIDE, WARNING
 from trains.train_layout import layout_trains
@@ -53,7 +53,7 @@ def zones(cfg, n: int) -> list:
     hw = st.width / 2.0
     ext = 0.0
     if has_pockets(cfg, n):                          # 구조물 내공 확폭: 내공면 쪽 끝은 가장 넓은 곳까지 (정확한 범위는 경로 검사)
-        ext = max(w.amount for w in cfg.widenings if w.kind == "clear" and w.applies(n))
+        ext = max((w.amount for w in widenings_of(cfg) if w.kind == "clear" and w.applies(n)), default=0.0)
     grow = lambda a, b: (a - ext if abs(a + hw) < _EPS else a, b + ext if abs(b - hw) < _EPS else b)
     if n == 1 and pl.exists:
         return [(*grow(p0, p1), pl.top_level) for p0, p1 in pl.slab_t_ranges(st.width)]

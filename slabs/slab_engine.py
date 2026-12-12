@@ -32,6 +32,7 @@ class SlabEngine:
     def __init__(self, config_params: StationProjectConfig):
         self.cfg = config_params
         self.sp = config_params.station
+        self._wide = widened(config_params) and not is_tunnel(config_params)   # 터널 층별 내공 폭은 확폭 조각 경로를 쓰지 않음 (라이닝이 외곽)
         self.slab_packages: list[SlabPackage] = []
         self._build_slab_bim_objects()
 
@@ -52,7 +53,8 @@ class SlabEngine:
         w1, wn = p.wall_t_at(1), p.wall_t_at(p.floors)
         defs = [(SlabKind.FLOOR, 1, -p.floor_t, p.floor_t, -w1, L + w1, -hw - w1, hw + w1)]          # 최하층 외곽
         for i in range(1, p.floors):              # 중간층 바닥 슬래브: 상면이 윗층 바닥 높이, 내공 영역 전체
-            defs.append((SlabKind.MID, i + 1, p.floor_level(i + 1) - p.mid_t, p.mid_t, 0.0, L, -hw, hw))
+            hm = p.width_at(i) / 2.0 if is_tunnel(self.cfg) else hw    # 터널: 가운데 = 아래층 내공 폭 (그 밖은 날개)
+            defs.append((SlabKind.MID, i + 1, p.floor_level(i + 1) - p.mid_t, p.mid_t, 0.0, L, -hm, hm))
         if is_tunnel(self.cfg):           # 터널 단면: 바닥 = 아치 내공 바닥 폭 × 단부 막이까지, 천장 슬래브 없음 (그 위는 라이닝)
             a, w = tunnel_section(self.cfg).half, end_t(self.cfg)
             defs[0] = (SlabKind.FLOOR, 1, -p.floor_t, p.floor_t, -w, L + w, -a, a)
@@ -132,7 +134,7 @@ class SlabEngine:
                 name=name, family_name=self._FAMILY[kind], type_name=type_name, level=level,
                 pos_x=pos_x, pos_y=pos_y, pos_z=pos_z, rotation=0.0, material="Concrete_C24",
                 kind=kind, shape_type=SlabShapeType.RECTANGLE, shape=shape, slab_no=slab_no)
-            if widened(self.cfg):
+            if self._wide:
                 self._widen(slab, kind, floor_n, names, z_lo, thick)
             else:
                 self._cut_openings(slab, names, (s0, s1, t0, t1), z_lo, thick)
@@ -310,7 +312,7 @@ class SlabEngine:
         half_w = self.sp.width / 2.0 + self.sp.max_wall_t        # 라벨은 가장 바깥 벽 밖에
         for package in self.slab_packages:
             for sl in package.slabs:
-                if widened(self.cfg) or sl.cut_traps:              # 확폭·기운 연결 개구부: 조각마다 (오프닝은 조각에서 이미 빠짐)
+                if self._wide or sl.cut_traps:              # 확폭·기운 연결 개구부: 조각마다 (오프닝은 조각에서 이미 빠짐)
                     for k, m in enumerate(m for m in sl.pieces if PM.section_rect(self.cfg, m, sta)):
                         t0, t1, zb = PM.section_rect(self.cfg, m, sta)
                         th = sl.shape.thickness
@@ -337,7 +339,7 @@ class SlabEngine:
         items = []
         for package in self.slab_packages:
             for sl in package.slabs:
-                if widened(self.cfg) or sl.cut_traps:              # 확폭·기운 연결 개구부: 조각마다
+                if self._wide or sl.cut_traps:              # 확폭·기운 연결 개구부: 조각마다
                     items += [PM.profile_view(self.cfg, m, "PROF_CONCRETE", hatch_layer="PROF_HATCH")
                               for m in sl.pieces if PM.cut_by_centerline(m, t_cut)]
                     continue

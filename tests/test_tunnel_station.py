@@ -68,14 +68,20 @@ def test_section_polygons():
         assert all(signed_area([poly[a], poly[b], poly[c]]) > 0 for a, b, c in tris)
 
 
-def test_members_disjoint_and_fill_outer():
-    """구간 가운데 단면: 외곽 안 & 내공(FL 위) 밖 = 정확히 라이닝 또는 바닥 슬래브, 내공 안 = 날개·중간 슬래브·빈 곳 중 하나"""
+@pytest.mark.parametrize("widths", [[], [28.0, 24.0, None]])
+def test_members_disjoint_and_fill_outer(widths):
+    """구간 가운데 단면: 외곽 안 & 내공(FL 위) 밖 = 정확히 라이닝 또는 바닥 슬래브, 내공 안 = 날개·중간 슬래브·빈 곳 중 하나
+    (층별 내공 폭: 중간 슬래브 가운데 = 아래층 내공 폭)"""
     cfg = tunnel_cfg(floors=3, R1=18.0, R2=13.0)
     st, sec = cfg.station, T.tunnel_section(cfg)
+    st.widths = widths
+    cfg.validate()
     floor = [(-sec.half, -st.floor_t), (sec.half, -st.floor_t), (sec.half, 0.0), (-sec.half, 0.0)]
-    hw = st.width / 2.0
-    mids = [[(-hw, st.floor_level(i + 1) - st.mid_t), (hw, st.floor_level(i + 1) - st.mid_t), (hw, st.floor_level(i + 1)),
-             (-hw, st.floor_level(i + 1))] for i in range(1, st.floors)]
+    mids = [[(-st.width_at(i) / 2, st.floor_level(i + 1) - st.mid_t), (st.width_at(i) / 2, st.floor_level(i + 1) - st.mid_t),
+             (st.width_at(i) / 2, st.floor_level(i + 1)), (-st.width_at(i) / 2, st.floor_level(i + 1))] for i in range(1, st.floors)]
+    slabs = {x.name: x for pk in StationCADEngine(cfg).slabs.slab_packages for x in pk.slabs}
+    for i in range(1, st.floors):                                          # 엔진 중간 슬래브 = 아래층 내공 폭
+        assert slabs[f"SLAB_{st.level_name(i + 1)}_MID"].shape.width == pytest.approx(st.width_at(i))
     wings = [p for i in range(1, st.floors) for _, p in T.mid_wings(cfg, i)]
     assert len(wings) == 2 * (st.floors - 1)
     rnd = random.Random(3)
@@ -232,3 +238,91 @@ def test_gui_collect_section():
     e["tun_R1"] = V("x")
     with pytest.raises(ValueError, match="R1"):
         TkAdapter._collect_section(e)
+
+
+def test_floor_widths_rooms_finishes_volumes(tmp_path):
+    """층별 내공 폭 (터널): 넓은 층 = 양쪽 전 길이 내공 확폭 → 실·승강장·마감이 넓은 내공, 날개는 그 밖, 체적 = 메쉬 = IFC"""
+    from config.widening import platform_ranges, widenings_of
+    cfg = tunnel_cfg()
+    st = cfg.station
+    st.widths = [23.0, None]
+    cfg.finish_settings.enabled = True
+    cfg.validate()
+    ws = widenings_of(cfg)
+    assert {(w.side, tuple(w.floors), w.amount) for w in ws} == {(1, (1,), 2.5), (-1, (1,), 2.5)} and not cfg.widenings
+    rooms = {r.name: r for fl in cfg.room_layouts() for r in fl.rooms}
+    assert rooms["B2F_승강장층"].rects == [(0.0, st.length, -11.5, 11.5)]
+    assert rooms["B1F_대합실"].rects == [(0.0, st.length, -9.0, 9.0)]
+    (l0, _), (_, r1) = platform_ranges(cfg)
+    assert (l0, r1) == (pytest.approx(-11.5), pytest.approx(11.5))
+    e = StationCADEngine(cfg)
+    sec = [it for it in e.platform.section_items(100.0) if it.name.startswith("PLAT_")]   # 2D 도 넓어진 승강장 (조각)
+    assert min(p[0] for it in sec for p in it.poly) == pytest.approx(-11.5)
+    assert max(p[0] for it in sec for p in it.poly) == pytest.approx(11.5)
+    plan = [it for it in e.platform.plan_items(2.0) if it.name.startswith("PLAT_")]
+    assert len(plan) == 2 and sum(1 for it in plan if it.label) == 2
+    wings = {x.name: x for x in e.tunnel.elements if x.kind == "WING"}
+    for _, poly in T.mid_wings(cfg, 1):
+        assert min(abs(p[0]) for p in poly) == pytest.approx(11.5)
+    fin = {r.name: r for r in e.finishes.rooms}
+    fl = next(el for el in fin["FIN_B2F_승강장층"].elements if el.name.endswith("_FLOOR"))
+    vol = sum(PM.mesh_volume(PM.mesh_faces(cfg, p)) for p in fl.pieces)
+    w_pl = 11.5 - cfg.platform.slab_t_ranges(st.width)[1][0]               # 한쪽 승강장 슬래브 폭 (넓어짐)
+    t_fl = cfg.finish_settings.for_room("승강장층").floor_t
+    assert vol == pytest.approx(2 * w_pl * st.length * t_fl, rel=1e-6)
+    path = str(tmp_path / "w.ifc")
+    e.generate_ifc(path)
+    iv = _ifc_volumes(path)
+    for x in wings.values():
+        assert iv[x.name][0] == pytest.approx(x.volume(cfg), rel=1e-9)
+        assert sum(PM.mesh_volume(sw.faces(cfg)) for sw in x.sweeps) == pytest.approx(x.volume(cfg), rel=1e-9)
+    mid = next(x for pk in e.slabs.slab_packages for x in pk.slabs if x.name == "SLAB_B1F_MID")
+    assert iv["SLAB_B1F_MID"][0] == pytest.approx(mid.shape.volume, rel=1e-9)
+    assert mid.shape.volume == pytest.approx(23.0 * st.mid_t * st.length, rel=1e-9)
+
+
+def test_floor_widths_checked():
+    cfg = tunnel_cfg()
+    cfg.station.widths = [16.0, None]
+    with pytest.raises(ValueError, match="기준 내공 폭 W"):
+        cfg.validate()
+    cfg.station.widths = [None, 22.0]                                       # 위층은 아치가 좁음
+    with pytest.raises(ValueError, match="B1F 내공 박스"):
+        cfg.validate()
+    cfg.station.widths = [40.0, None]
+    with pytest.raises(ValueError, match="B2F 내공 폭"):
+        cfg.validate()
+    cfg.station.widths = [23.0]
+    with pytest.raises(ValueError, match="개수"):
+        cfg.validate()
+    box = make_cfg(floors=2)
+    box.station.widths = [20.0, None]
+    with pytest.raises(ValueError, match="터널 단면 정거장만"):
+        box.validate()
+
+
+def test_floor_widths_gui(tmp_path):
+    import tkinter as tk
+    from gui.gui_app import StationBIMApp
+    from gui.tk_adapter import TkAdapter
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("디스플레이가 없어 GUI 테스트를 건너뜀")
+    try:
+        app = StationBIMApp(root, recent_file=str(tmp_path / "recent.json"), watch=False)
+        root.update()
+        e = app.entries
+        assert e["clear_w_1"].get() == "" and "clear_w_2" in e
+        assert TkAdapter.collect_entries(e, validate=False).station.widths == []
+        e["clear_w_1"].insert(0, "23")
+        st = TkAdapter.collect_entries(e, validate=False).station
+        assert st.widths == [23.0, None] and st.width_at(1) == 23.0 and st.width_at(2) == st.width
+        path = str(tmp_path / "w.ssbim")
+        assert app._save_to(path)
+        app.on_new()
+        assert app.entries["clear_w_1"].get() == ""
+        assert app.on_open(path)
+        assert app.entries["clear_w_1"].get() == "23"
+    finally:
+        root.destroy()

@@ -101,6 +101,10 @@ class TkAdapter:
                  for n in range(1, floors + 1)]
         if not any(a or b for a, b in trims):
             trims = []
+        widths = [(_float(entries, f"clear_w_{n}", f"{level_name(floors, n)} 내공 폭")
+                   if f"clear_w_{n}" in entries and _text(entries, f"clear_w_{n}") else None) for n in range(1, floors + 1)]
+        if all(w is None for w in widths):
+            widths = []
         station_p = StationParameters(
             start_station=_float(entries, "start_station"),
             length=_float(entries, "length"),
@@ -110,6 +114,7 @@ class TkAdapter:
             floor_heights=floor_heights,
             wall_ts=wall_ts,
             trims=trims,
+            widths=widths,
             floor_t=_float(entries, "floor_t"),
             mid_t=_float(entries, "mid_t"),
             roof_t=_float(entries, "roof_t"),

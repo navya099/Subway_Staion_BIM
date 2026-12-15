@@ -3,6 +3,7 @@ import os
 import ezdxf
 
 from tunnels.tunnel_engine import TunnelEngine
+from shafts.shaft_engine import ShaftEngine
 from tunnels.tunnel_layout import tunnel_section
 from columns.column_engine import ColumnEngine
 from config.cadconfig import LAYER_DEFINITIONS
@@ -39,7 +40,7 @@ from walls.wall_engine import WallEngine
 
 
 
-MESH_HOOKS = ("add_platform_mesh", "add_slab_mesh", "add_wall_mesh", "add_column_mesh", "add_stair_mesh", "add_escalator_mesh", "add_passage_mesh", "add_vent_mesh", "add_elevator_mesh", "add_partition_mesh", "add_finish_mesh", "add_entrance_mesh", "add_ext_ev_mesh", "add_tactile_mesh", "add_psd_mesh", "add_sign_mesh", "add_railing_mesh", "add_smoke_mesh", "add_passage_finish_mesh", "add_fixture_mesh", "add_prop_mesh", "add_annex_mesh", "add_linked_mesh", "add_tunnel_mesh")
+MESH_HOOKS = ("add_platform_mesh", "add_slab_mesh", "add_wall_mesh", "add_column_mesh", "add_stair_mesh", "add_escalator_mesh", "add_passage_mesh", "add_vent_mesh", "add_elevator_mesh", "add_partition_mesh", "add_finish_mesh", "add_entrance_mesh", "add_ext_ev_mesh", "add_tactile_mesh", "add_psd_mesh", "add_sign_mesh", "add_railing_mesh", "add_smoke_mesh", "add_passage_finish_mesh", "add_fixture_mesh", "add_prop_mesh", "add_annex_mesh", "add_linked_mesh", "add_tunnel_mesh", "add_shaft_mesh")
 
 
 def add_engine_mesh(engine, msp):
@@ -78,6 +79,7 @@ class StationCADEngine:
         self.corridor_fixtures = CorridorFixtureEngine(config, self.passage_finishes, self.entrances)
         self.annexes = AnnexEngine(config) if config.annexes else None
         self.tunnel = TunnelEngine(config)                       # 터널 단면 본체 (라이닝·단부 막이·슬래브 날개 — 개착 박스면 빈 엔진)
+        self.shaft = ShaftEngine(config)                         # 원형 수직구 본체 (라이닝·박스 벽 — 그 밖이면 빈 엔진)
         self.props = PropEngine(config, self)
         self.slabs.check_columns(self.columns)
         self.stairs.check_columns(self.columns)
@@ -87,6 +89,8 @@ class StationCADEngine:
                             self.railings, self.smokes, self.passage_finishes, self.fixtures, self.corridor_fixtures, self.props]
         if self.tunnel.elements:
             self.sub_engines.insert(3, self.tunnel)
+        if self.shaft.elements:
+            self.sub_engines.insert(3, self.shaft)
         if self.annexes is not None:
             self.sub_engines.append(self.annexes)
         self.linked = LinkedEngine(config) if config.linked else None     # 다중 정거장 (환승 — 붙은 정거장)
@@ -373,6 +377,8 @@ class StationCADEngine:
                 else:
                     exporter.export_slabs(st.engine.slabs)
                     exporter.export_walls(st.engine.walls)
+                    exporter.export_tunnel(st.engine.tunnel)
+                    exporter.export_shaft(st.engine.shaft)
                 exporter.export_shared_fills([x for x in fills if x.upper == st.name])
         exporter.save(str(output_path))
         return os.path.abspath(output_path)
@@ -383,6 +389,7 @@ class StationCADEngine:
         exporter.export_slabs(self.slabs)
         exporter.export_walls(self.walls)
         exporter.export_tunnel(self.tunnel)
+        exporter.export_shaft(self.shaft)
         exporter.export_columns(self.columns)
         exporter.export_stairs(self.stairs)
         exporter.export_escalators(self.escalators)

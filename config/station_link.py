@@ -76,7 +76,7 @@ def _wall_target(A, B, op):
     from config.widening import outer_at
     from tunnels.tunnel_layout import is_tunnel
     name, n, sd, s0, s1, z0, z1, _ = op
-    if is_tunnel(B):
+    if is_tunnel(B) or B.station.section == "shaft":         # 터널·수직구: 측벽 없음
         return None
     pts = []
     for s in (s0, s1):
@@ -110,7 +110,7 @@ def _slab_targets(A, B, sp, name):
     from tunnels.tunnel_layout import is_tunnel
     ast, bst = A.station, B.station
     out = []
-    if is_tunnel(A) or is_tunnel(B):                          # 터널 단면 정거장: 슬래브 맞닿음 전달 없음
+    if is_tunnel(A) or is_tunnel(B) or "shaft" in (ast.section, bst.section):   # 터널·수직구: 슬래브 맞닿음 전달 없음 (수직구 위 개구부는 다음 단계)
         return out
     corners = [(sp.s_start, sp.t_lo), (sp.s_end, sp.t_lo), (sp.s_end, sp.t_hi), (sp.s_start, sp.t_hi)]
     cs, ct = (sp.s_start + sp.s_end) / 2.0, (sp.t_lo + sp.t_hi) / 2.0
@@ -169,7 +169,7 @@ def _shared(root, U, D, label):
     from openings.opening_spec import resolve_names
     from config.station_cut import boxes_meet, world_box
     from tunnels.tunnel_layout import is_tunnel
-    if is_tunnel(U) or is_tunnel(D) or not boxes_meet(world_box(U, 1.0), world_box(D, 1.0)):
+    if is_tunnel(U) or is_tunnel(D) or "shaft" in (U.station.section, D.station.section) or not boxes_meet(world_box(U, 1.0), world_box(D, 1.0)):
         return
     ust = U.station
     w = ust.wall_t_at(1)

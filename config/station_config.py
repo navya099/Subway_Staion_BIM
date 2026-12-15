@@ -25,6 +25,16 @@ class TunnelParams:
 
 
 @dataclasses.dataclass
+class ShaftParams:
+    """원형 수직구 정거장 (shafts/shaft_layout.py) — 내공 = 정사각 W × W (L = W), 원 내경 = W, 원 중심 = 내공 가운데.
+
+    lining_t: 원형 라이닝 두께 (m), switch_el: 원형 → 박스 전환 절대 표고 (그 아래 = 원형 라이닝, 위 = 사각 박스 벽 —
+    벽 두께 = 층별 외벽 두께), None = 꼭대기까지 원형"""
+    lining_t: float = 0.9
+    switch_el: Optional[float] = None
+
+
+@dataclasses.dataclass
 class StationParameters:
     """정거장 제원 데이터 클래스 (GUI 초기값도 이 기본값을 그대로 사용)
 
@@ -68,8 +78,9 @@ class StationParameters:
     ground_el: Optional[float] = None   # 지표면 절대 표고 (m), None = 지표 없음
     level_names: Optional[list] = None  # 층 이름 (최하층부터, None = B?F 자동) — 부속 박스가 본체 층 이름을 씀
     trims: list = dataclasses.field(default_factory=list)    # 층별 (시점 줄임, 종점 줄임) m, 최하층부터 — 비우면 모두 0
-    section: str = "box"           # 본체 단면: box = 개착 박스 | tunnel = 1-아치 터널 (tunnels/tunnel_layout.py)
+    section: str = "box"           # 본체 단면: box = 개착 박스 | tunnel = 1-아치 터널 (tunnels/tunnel_layout.py) | shaft = 원형 수직구
     tunnel: Optional[TunnelParams] = None   # 터널 단면 제원 (section = tunnel 일 때, None 이면 기본값)
+    shaft: Optional[ShaftParams] = None     # 수직구 제원 (section = shaft 일 때, None 이면 기본값 — shafts/shaft_layout.py)
     widths: list = dataclasses.field(default_factory=list)   # 층별 내공 폭 (m, 최하층부터, None = W) — 터널 단면만 (config/widening.widenings_of)
 
     def __post_init__(self):
@@ -77,6 +88,8 @@ class StationParameters:
             self.wall_ts = [DEFAULT_WALL_T] * len(self.floor_heights)
         if self.section == "tunnel" and self.tunnel is None:
             self.tunnel = TunnelParams()
+        if self.section == "shaft" and self.shaft is None:
+            self.shaft = ShaftParams()
 
     # ---------- 층 구성 (모든 엔진/내보내기가 이 메서드로만 높이를 계산한다) ----------
     @property
@@ -157,11 +170,15 @@ class StationParameters:
         """제원이 물리적으로 말이 되는지 검사 (잘못되면 어떤 값인지 밝혀 ValueError)"""
         for label, v in (("정거장 내공 길이", self.length), ("정거장 내공 폭", self.width),
                          ("본체 바닥 슬래브 두께", self.floor_t),
-                         ("중간층 바닥 슬래브 두께", self.mid_t), ("본체 천장 슬래브 두께", self.roof_t),
-                         ("측점 표기 간격", self.sta_tick)):
+                         ("중간층 바닥 슬래브 두께", self.mid_t), ("측점 표기 간격", self.sta_tick)):
             _positive(v, label)
-        if self.section not in ("box", "tunnel"):
-            raise ValueError(f"본체 단면 종류를 알 수 없습니다 ({self.section!r} — box | tunnel)")
+        if self.section == "shaft":                    # 수직구: 천장 슬래브 0 = 없음 (위에 개착 정거장 바닥 슬래브)
+            if not (math.isfinite(self.roof_t) and self.roof_t >= 0):
+                raise ValueError(f"본체 천장 슬래브 두께는 0 이상이어야 합니다 ({self.roof_t})")
+        else:
+            _positive(self.roof_t, "본체 천장 슬래브 두께")
+        if self.section not in ("box", "tunnel", "shaft"):
+            raise ValueError(f"본체 단면 종류를 알 수 없습니다 ({self.section!r} — box | tunnel | shaft)")
         if not isinstance(self.floor_heights, (list, tuple)) or len(self.floor_heights) < 1:
             raise ValueError("층별 높이가 비어 있습니다. 층수는 1 이상이어야 합니다")
         for n, h in enumerate(self.floor_heights, start=1):

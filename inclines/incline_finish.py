@@ -101,8 +101,14 @@ def layout_incline_finish(lay, cfg) -> tuple:
         if strips:
             raw.append((code, kind, mat, tuple(sorted(t_range)), strips))
 
+    flat = not lay.escalators                              # 에스컬레이터 없는 연결통로: 바닥·걸레받이가 걷는 면을 따라 전 길이
     # ---- 바닥 (양 끝 평탄부): 채움 + 마감재
-    if ft.ffl > TOL:
+    if ft.ffl > TOL and flat:
+        if ft.floor_fill == "mortar" and ft.ffl - ft.floor_t > TOL:     # 걷는 면 − ffl = 구조 상면
+            add("FIN_FILL1", "FILL", "몰탈", (-a, a), _strips(lambda u: x.nose(u) - ft.ffl, lambda u: x.nose(u) - ft.floor_t,
+                                                             x.u_floor, L + wst, brk))
+        add("FIN_FLOOR1", "FLOOR", ft.floor_material, (-a, a), _strips(lambda u: x.nose(u) - ft.floor_t, x.nose, x.u_floor, L + wst, brk))
+    elif ft.ffl > TOL:
         for k, (u0, u1, zf) in enumerate(((x.u_floor, lo_t, zlf), (hi_t, L + wst, zuf)), start=1):
             if u1 - u0 <= TOL:
                 continue
@@ -114,6 +120,8 @@ def layout_incline_finish(lay, cfg) -> tuple:
     # ---- 측벽 패널 · 걸레받이
     if ft.wall_t > 0:
         def p_bot(u):
+            if flat:
+                return x.nose(u) + h
             if u < lo_t:
                 return zlf + h
             return x.nose(u) if u <= hi_t else zuf + h
@@ -124,6 +132,7 @@ def layout_incline_finish(lay, cfg) -> tuple:
                 s0, s1 = ft.skirt_span(face)
                 t_rng = (sg * (a - s1), sg * (a - s0))
                 add(f"FIN_SKIRT_{side}", "SKIRT", ft.skirt_material, t_rng,
+                    _strips(x.nose, lambda u: x.nose(u) + h, x.u_wall, L + wst + hback, brk) if flat else
                     _strips(lambda u: zlf, lambda u: zlf + h, x.u_wall, lo_t) +
                     _strips(lambda u: zuf, lambda u: zuf + h, hi_t, L + wst + hback))
 

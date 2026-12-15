@@ -294,10 +294,13 @@ def has_pockets(cfg, floor_n: Optional[int] = None) -> bool:
     """내공 확폭(CLEAR)이 있나 (floor_n 을 주면 그 층에). 다른 정거장이 관통해 잘린 층도 (내공 = 사다리꼴, config.station_cut)"""
     from config.floor_trim import floor_trimmed
     from config.station_cut import cut_floor, has_cut
+    from shafts.shaft_layout import circular_floor, is_shaft
     ws = [w for w in widenings_of(cfg) if w.kind == CLEAR]
     if floor_n is None:
-        return bool(ws) or has_cut(cfg) or cfg.station.trimmed
-    return any(w.applies(floor_n) for w in ws) or cut_floor(cfg, floor_n) or floor_trimmed(cfg, floor_n)
+        return bool(ws) or has_cut(cfg) or cfg.station.trimmed or (is_shaft(cfg) and any(
+            circular_floor(cfg, n) for n in range(1, cfg.station.floors + 1)))
+    return (any(w.applies(floor_n) for w in ws) or cut_floor(cfg, floor_n) or floor_trimmed(cfg, floor_n)
+            or circular_floor(cfg, floor_n))
 
 
 def clear_traps(cfg, floor_n: int) -> list:

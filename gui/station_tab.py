@@ -34,7 +34,7 @@ from gui.widen_draft import WidenDraft, WidenDrafts
 from gui.pick_fill import num
 from preview.pick import LINE, PickRequest
 
-SECTION_LABELS = ("개착 박스", "터널 (1-아치)")    # 본체 단면 콤보 (tk_adapter 가 "터널" 로 시작하면 tunnel)
+SECTION_LABELS = ("개착 박스", "터널 (1-아치)", "원형 수직구")    # 본체 단면 콤보 (tk_adapter: "터널…" = tunnel, "원형 수직구" = shaft)
 
 
 class StationTab:
@@ -159,6 +159,17 @@ class StationTab:
             e.grid(row=k // 3, column=(k % 3) * 2 + 1, padx=(2, 10), sticky="w")
             self.entries[key] = e
             var.trace_add("write", lambda *a: self.refresh_section())
+        shaft = tk.Frame(box)                  # 원형 수직구 (shafts/ — 내공 길이 = 내공 폭 = 원 내경)
+        shaft.pack(fill="x", pady=(2, 0))
+        for k, (key, lbl, val, w) in enumerate((("shaft_lining_t", "수직구 라이닝 두께", "0.9", 7),
+                                                 ("shaft_switch_el", "원형→박스 전환 EL (비우면 모두 원형)", "", 9))):
+            tk.Label(shaft, text=lbl, font=font).grid(row=0, column=k * 2, sticky="w")
+            var = tk.StringVar(value=val)
+            self._field_vars[key] = var
+            e = tk.Entry(shaft, width=w, font=font, textvariable=var)
+            e.grid(row=0, column=k * 2 + 1, padx=(2, 10), sticky="w")
+            self.entries[key] = e
+            var.trace_add("write", lambda *a: self.refresh_section())
         self._section_var.trace_add("write", lambda *a: self.refresh_section())
         for key in ("width", "floor_t"):
             if key in self._field_vars:
@@ -168,6 +179,13 @@ class StationTab:
     def refresh_section(self):
         """터널이면 아치 내공 바닥 폭·꼭대기 높이 안내"""
         if not hasattr(self, "_section_info"):
+            return
+        if self._section_var.get() == SECTION_LABELS[2]:
+            try:
+                w, lt = float(self.entries["width"].get()), float(self.entries["shaft_lining_t"].get())
+                self._section_info.set(f"원 내경 = 내공 폭 {w:g} m (내공 길이도 같게) · 외경 {w + 2 * lt:.2f} m")
+            except Exception:
+                self._section_info.set("→ 수직구 제원을 확인하세요")
             return
         if not self._section_var.get().startswith("터널"):
             self._section_info.set("측벽·천장 슬래브 (개착식)")

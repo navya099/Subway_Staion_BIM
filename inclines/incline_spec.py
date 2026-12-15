@@ -18,7 +18,8 @@ class InclineSpec:
     target / target_floor: 상대 터널 정거장 이름·층 (아래 끝 걷는 면 = 그 층 FL), side / s: 상대 라이닝 쪽(+1 = +t)·측점(상대 로컬 s,
     GUI 는 STA = sta 필드) — 경사갱 축 = 그 측점의 선형 직각 방향(바깥쪽), floor: 이 정거장(위 끝) 층.
     inner_width: 내공 폭, wall_h: 걷는 면 ~ 아치 시작선(벽 높이, 에스컬레이터 머리 높이 이상), arch_r: 아치 반경(None = 반원),
-    lining_t: 벽·아치 두께, floor_t: 바닥 두께, escalator_count: 에스컬레이터 대수(나란히 붙임), lower_margin: 상대 라이닝 바깥면 ~
+    lining_t: 벽·아치 두께, floor_t: 바닥 두께, escalator_count: 에스컬레이터 대수(나란히 붙임, 0 = 에스컬레이터 없는 연결통로 —
+    걷는 면이 에스컬레이터 구간에서 직선으로 오르내림), lower_margin: 상대 라이닝 바깥면 ~
     트러스 하단 끝, top_margin: 트러스 상단 끝 ~ 위 끝 벽 최소 여유"""
     name: str = ""
     target: str = ""
@@ -66,8 +67,8 @@ def check_incline_spec(sp, what: str):
         raise ValueError(f"{what}: 상대 STA 가 올바르지 않습니다 ({sp.sta!r})")
     if sp.side not in (1, -1):
         raise ValueError(f"{what}: 상대 라이닝 쪽은 +1(+t) 또는 -1(-t)이어야 합니다")
-    if not isinstance(sp.escalator_count, int) or not 1 <= sp.escalator_count <= 6:
-        raise ValueError(f"{what}: 에스컬레이터 대수는 1 ~ 6 이어야 합니다 ({sp.escalator_count!r})")
+    if not isinstance(sp.escalator_count, int) or not 0 <= sp.escalator_count <= 6:
+        raise ValueError(f"{what}: 에스컬레이터 대수는 0 ~ 6 이어야 합니다 (0 = 에스컬레이터 없는 연결통로) ({sp.escalator_count!r})")
     if not 10.0 <= sp.esc_angle_deg <= 35.0:
         raise ValueError(f"{what}: 경사각은 10 ~ 35° 이어야 합니다 ({sp.esc_angle_deg:g})")
     if sp.path:

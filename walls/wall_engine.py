@@ -86,7 +86,7 @@ class WallEngine:
         p = self.sp
         if any(wt <= 0 for wt in p.wall_ts):
             raise ValueError("외벽 두께는 0보다 커야 합니다.")
-        if is_tunnel(self.cfg):                                  # 터널 단면: 측벽·마감벽 대신 라이닝·단부 막이 (tunnels/tunnel_engine)
+        if is_tunnel(self.cfg) or self.sp.section == "shaft":    # 터널 단면: 측벽·마감벽 대신 라이닝·단부 막이 (tunnels/tunnel_engine), 수직구: shafts/
             return
 
         for floor_n in range(1, p.floors + 1):

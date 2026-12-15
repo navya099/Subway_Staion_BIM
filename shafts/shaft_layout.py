@@ -1,0 +1,196 @@
+"""원형 수직구 정거장 (사용자 지정 — 대심도 정거장 주 출입수직구: 터널 구간 = 원형 수직구, 개착 구간 = 박스, 구분 = 표고).
+
+수직구 = 다중 정거장 목록의 정거장 하나 (StationParameters.section = "shaft") — 실·기둥·계단·ESC·EV·슬래브 오프닝을 개착 정거장과
+같은 길로 쓰기 위해 (이후 단계). 선형 = 수직구 축을 지나는 수평 직선 (내공 s 0 ~ L), 내공 = 정사각 W × W (L = W 이어야 함),
+원 중심 = 내공 가운데 (L/2, 0), 원 내경 = W.
+- 전환 표고(ShaftParams.switch_el) 아래 = 원형 라이닝 (안 반지름 W/2, 두께 lining_t, 바닥 슬래브 상면 ~ 전환 표고),
+  위 = 사각 박스 벽 (개착 정거장 벽과 같은 자리: 내공 정사각 바깥, 층별 외벽 두께) — 원 위에 박스가 얹힘 (전이부 상세는 단순화)
+- 슬래브: 바닥 = 원형 구간이면 라이닝 바깥 원(원판), 중간 = 원형 구간이면 라이닝 안 원, 위는 내공 정사각, 천장(두께 0 = 없음 —
+  위에 개착 정거장 바닥 슬래브) — 원은 꼭짓점 각을 맞춘 정다각형 (라이닝 고리 조각과 변이 같음)
+- 실·기둥: 원형 층은 내공 정사각에서 원 밖 네 귀를 뺌 (config.station_cut.floor_holes → 실 사다리꼴 경로)
+- 연결통로(경사갱, 에스컬레이터 0대 가능)가 붙으면 라이닝 바깥 원 위 그 통로 조각 끝 점의 각을 꼭짓점에 넣고(통로 조각 끝 = 원 다각형 변),
+  그 각 구간의 라이닝을 통로 높이만큼 뺌 (cfg.shaft_cuts — inclines.incline_layout)
+원은 평면 각 φ (정거장 로컬: s − L/2 = r cos φ, t = r sin φ, 반시계) 로 다룸.
+"""
+import dataclasses
+import math
+
+ARC_N = 72                   # 원 기본 꼭짓점 수 (5°)
+MERGE_DEG = 0.5              # 통로 꼭짓점 각과 이보다 가까운 기본 꼭짓점은 뺌 (가는 조각 방지)
+TWO_PI = 2.0 * math.pi
+_EPS = 1e-6
+
+
+def is_shaft(cfg_or_station) -> bool:
+    st = getattr(cfg_or_station, "station", cfg_or_station)
+    return getattr(st, "section", "box") == "shaft"
+
+
+def params(cfg):
+    return cfg.station.shaft
+
+
+def base_el(cfg) -> float:
+    """FL 기준(z = 0) 절대 표고 — 수직구 선형은 수평"""
+    st = cfg.station
+    return cfg.lv(st.length / 2.0) - st.offset
+
+
+def radii(cfg) -> tuple[float, float]:
+    """(라이닝 안 반지름, 바깥 반지름)"""
+    r = cfg.station.width / 2.0
+    return r, r + params(cfg).lining_t
+
+
+def wall_top(cfg) -> float:
+    """벽(라이닝·박스) 윗면 높이 (FL 기준) = 천장 슬래브 하면 (천장 두께 0 이면 꼭대기)"""
+    st = cfg.station
+    return st.height - st.roof_t
+
+
+def z_switch(cfg) -> float:
+    """원형 → 박스 전환 높이 (FL 기준, 벽 윗면 이하로 자름). 전환 표고가 없으면 벽 윗면 (모두 원형)"""
+    sw = params(cfg).switch_el
+    top = wall_top(cfg)
+    return top if sw is None else min(sw - base_el(cfg), top)
+
+
+def circular_floor(cfg, n: int) -> bool:
+    """층 n 이 원형 구간 (그 층 바닥이 전환 높이 아래) — 실·기둥은 원 안만"""
+    return is_shaft(cfg) and cfg.station.floor_level(n) < z_switch(cfg) - _EPS
+
+
+def _norm(a: float) -> float:
+    a = math.fmod(a, TWO_PI)
+    return a + TWO_PI if a < 0 else a
+
+
+def cut_sectors(cfg) -> list:
+    """연결통로가 라이닝을 지나는 각 구간 [(φ0, 폭 δ > 0, 조각 [(f0, f1, z0, z1)])] — f = φ0 쪽 바깥 원 점에서 φ0 + δ 쪽 점까지의
+    현 비율, z = FL 기준 높이 (cfg.shaft_cuts 의 절대 표고·각 순서를 바꿈)"""
+    base = base_el(cfg)
+    out = []
+    for _, p0, p1, slices in getattr(cfg, "shaft_cuts", ()):
+        d = _norm(p1 - p0)
+        sl = [(f0, f1, z0 - base, z1 - base) for f0, f1, z0, z1 in slices]
+        if d > math.pi:                                     # 거꾸로 들어옴: φ1 → φ0 이 반시계
+            p0, d = p1, TWO_PI - d
+            sl = [(1.0 - f1, 1.0 - f0, z0, z1) for f0, f1, z0, z1 in sl]
+        out.append((_norm(p0), d, sorted(sl)))
+    return out
+
+
+def angles(cfg) -> list:
+    """원 꼭짓점 각 (0 ~ 2π, 오름차순): 기본 정다각형 + 연결통로 양 끝 각 (통로 범위 안·가까운 기본 각은 뺌 — 통로 끝 = 다각형 변 하나)"""
+    secs = cut_sectors(cfg)
+    extra = sorted({round(p, 12) for p, *_ in secs} | {round(_norm(p + d), 12) for p, d, _ in secs})
+    tol = math.radians(MERGE_DEG)
+
+    def busy(a):
+        if any(abs(math.remainder(a - e, TWO_PI)) < tol for e in extra):
+            return True
+        return any(_norm(a - p) < d for p, d, _ in secs)
+    out = [TWO_PI * k / ARC_N for k in range(ARC_N)]
+    out = [a for a in out if not busy(a)] + extra
+    return sorted(out)
+
+
+def sector_cut(cfg, a0: float, a1: float):
+    """라이닝 고리 조각 (각 a0 → a1 반시계) 의 통로 조각 [(f0, f1, z0, z1)] 또는 None (그 변이 통로 끝이 아님)"""
+    for p, d, sl in cut_sectors(cfg):
+        if abs(math.remainder(a0 - p, TWO_PI)) < 1e-9 and abs(math.remainder(a1 - p - d, TWO_PI)) < 1e-9:
+            return sl
+    return None
+
+
+def local_pt(cfg, r: float, a: float) -> tuple[float, float]:
+    """원 위 점 (정거장 로컬 s, t)"""
+    return cfg.station.length / 2.0 + r * math.cos(a), r * math.sin(a)
+
+
+def world_pt(cfg, r: float, a: float) -> tuple[float, float]:
+    """원 위 점 (세계 평면) — 수직구 선형은 직선이라 로컬 ↔ 세계가 강체 변환"""
+    cx, cy = cfg.to_world(cfg.station.length / 2.0, 0.0)
+    th = cfg.theta_at(cfg.station.length / 2.0)
+    return cx + r * math.cos(th + a), cy + r * math.sin(th + a)
+
+
+def world_angle(cfg, x: float, y: float) -> float:
+    """세계 평면 점의 원 각 φ (정거장 로컬)"""
+    cx, cy = cfg.to_world(cfg.station.length / 2.0, 0.0)
+    th = cfg.theta_at(cfg.station.length / 2.0)
+    return _norm(math.atan2(y - cy, x - cx) - th)
+
+
+def circle_local(cfg, r: float) -> list:
+    """원 다각형 (정거장 로컬 (s, t), 반시계)"""
+    return [local_pt(cfg, r, a) for a in angles(cfg)]
+
+
+def corner_holes(cfg, n: int) -> list:
+    """원형 층 n 에서 내공 정사각 중 원 밖 (네 귀) — 사다리꼴 (helper.trap_region). 원형 층이 아니면 빈 목록"""
+    from helper import trap_region as TR
+    if not circular_floor(cfg, n):
+        return []
+    st = cfg.station
+    sq = [TR.rect(0.0, st.length, -st.width / 2.0, st.width / 2.0)]
+    return TR.subtract(sq, TR.polygon(circle_local(cfg, radii(cfg)[0])))
+
+
+def slab_circle(cfg, z_lo: float, thick: float, outer: bool):
+    """슬래브(하단 z_lo, 두께, FL 기준)가 원형 구간이면 원 반지름 (outer = 바닥·천장 → 라이닝 바깥, 아니면 안), 박스 구간이면 None.
+    전환 높이에 걸치면 오류 (전환 표고가 없거나 꼭대기 위면 모두 원형 — 천장 슬래브 포함)"""
+    sw = params(cfg).switch_el
+    zs = math.inf if sw is None else sw - base_el(cfg)
+    if z_lo + thick <= zs + _EPS:
+        return radii(cfg)[1 if outer else 0]
+    if z_lo >= zs - _EPS:
+        return None
+    raise ValueError(f"수직구: 슬래브(FL 기준 {z_lo:.3f} ~ {z_lo + thick:.3f}m)가 원형 → 박스 전환 표고에 걸칩니다 "
+                     "— 전환 표고를 슬래브 위나 아래로 옮기세요")
+
+
+UNSUPPORTED = (("widenings", "구조물 확폭"), ("passages", "출구통로"), ("vents", "환기구"), ("annexes", "부속 박스"),
+               ("ext_evs", "외부 엘리베이터"), ("link_openings", "측벽 연결 개구부"), ("transfers", "환승통로"))
+
+
+def check_shaft(cfg):
+    """수직구 제원 검사 (ValueError)"""
+    st = cfg.station
+    sp = params(cfg)
+    if abs(st.length - st.width) > 1e-6:
+        raise ValueError(f"수직구: 내공 길이({st.length:g}m)와 내공 폭({st.width:g}m)이 같아야 합니다 (원 내경 = 내공 폭)")
+    if not cfg.align.is_straight:
+        raise ValueError("수직구: 선형은 직선이어야 합니다 (수직구 축을 지나는 직선)")
+    if abs(cfg.lv(0.0) - cfg.lv(st.length)) > 1e-3:
+        raise ValueError("수직구: 선형은 수평이어야 합니다 (종단구배 0 — 층 표고는 선형 표고 − FL 오프셋 + 층 높이)")
+    if not (isinstance(sp.lining_t, (int, float)) and math.isfinite(sp.lining_t) and sp.lining_t > 0):
+        raise ValueError(f"수직구: 라이닝 두께는 0보다 커야 합니다 ({sp.lining_t})")
+    if sp.switch_el is not None and not math.isfinite(sp.switch_el):
+        raise ValueError(f"수직구: 전환 표고가 올바르지 않습니다 ({sp.switch_el})")
+    if st.trims or any(w is not None for w in (st.widths or [])):
+        raise ValueError("수직구: 층별 길이·층별 내공 폭은 쓸 수 없습니다")
+    for attr, label in UNSUPPORTED:
+        if getattr(cfg, attr, None):
+            raise ValueError(f"수직구 정거장은 아직 {label}을(를) 지원하지 않습니다")
+    if getattr(cfg, "induced_wall", None) or getattr(cfg, "induced_end", None):
+        raise ValueError("수직구 정거장에는 다른 정거장이 측벽·단부벽 개구부(환승통로·연결 개구부·경사갱 벽)를 낼 수 없습니다 "
+                         "— 연결통로는 경사갱(에스컬레이터 0대 가능)으로 이으세요")
+    for n in range(1, st.floors + 1):
+        if circular_floor(cfg, n) and st.wall_t_at(n) < sp.lining_t - 1e-9:
+            raise ValueError(f"수직구: {st.level_name(n)} 외벽 두께({st.wall_t_at(n):g}m)가 라이닝 두께({sp.lining_t:g}m)보다 얇습니다 "
+                             "(외곽 상자가 원을 감싸도록 — 원형 층 외벽 두께 ≥ 라이닝 두께)")
+    for i in range(1, st.floors):
+        slab_circle(cfg, st.floor_level(i + 1) - st.mid_t, st.mid_t, False)
+    if st.roof_t > 0:
+        slab_circle(cfg, st.height - st.roof_t, st.roof_t, True)
+
+
+def normalize_shaft(cfg):
+    """수직구 정거장에서 쓰지 않는 승강장 기능을 끔 (승강장 슬래브·열차·스크린도어·사인, 마감은 3단계까지 끔)"""
+    if cfg.platform.plat_thick > 0:
+        cfg.platform = dataclasses.replace(cfg.platform, plat_thick=0.0)
+    for attr in ("train_settings", "psd_settings", "sign_settings", "finish_settings"):
+        x = getattr(cfg, attr, None)
+        if x is not None and getattr(x, "enabled", False):
+            setattr(cfg, attr, dataclasses.replace(x, enabled=False))

@@ -74,6 +74,12 @@ class TkAdapter:
     @staticmethod
     def _collect_section(entries) -> dict:
         """본체 단면: 콤보가 '터널 …' 이면 section = tunnel + 아치 제원 (입력칸이 없으면 개착 박스)"""
+        if "section" in entries and _text(entries, "section") == "원형 수직구":
+            from config.station_config import ShaftParams
+            sw = _text(entries, "shaft_switch_el") if "shaft_switch_el" in entries else ""
+            return {"section": "shaft", "shaft": ShaftParams(
+                lining_t=_float(entries, "shaft_lining_t", "수직구 라이닝 두께"),
+                switch_el=_float(entries, "shaft_switch_el", "원형→박스 전환 EL") if sw else None)}
         if "section" not in entries or not _text(entries, "section").startswith("터널"):
             return {}
         from config.station_config import TunnelParams

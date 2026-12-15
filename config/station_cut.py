@@ -119,7 +119,7 @@ def apply_cuts(root, label):
         for X in order[i + 1:]:
             if (id(E), id(X)) in shared or (id(X), id(E)) in shared:
                 continue
-            if is_tunnel(E) or is_tunnel(X):                  # 터널 단면 정거장은 관통 절단 없음 (겹치면 겹침 검사가 알림)
+            if is_tunnel(E) or is_tunnel(X) or "shaft" in (E.station.section, X.station.section):   # 터널·수직구는 관통 절단 없음 (겹치면 겹침 검사가 알림)
                 continue
             c = make_cut(E, X, label(E))
             if c is not None:
@@ -155,6 +155,9 @@ def floor_holes(cfg, n: int) -> list:
     from config.floor_trim import trim_holes
     from helper import trap_region as TR
     out = list(trim_holes(cfg, n)) if cfg.station.trimmed else []
+    if getattr(cfg.station, "section", "box") == "shaft":         # 원형 수직구: 원형 층은 내공 정사각의 원 밖 네 귀
+        from shafts.shaft_layout import corner_holes
+        out += corner_holes(cfg, n)
     for c in getattr(cfg, "cuts", ()):
         if n in c.bands:
             out += c.foot + c.bands[n]

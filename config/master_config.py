@@ -82,6 +82,7 @@ class StationProjectConfig:
     incline_own: list = dataclasses.field(default_factory=list)   # 이 정거장에 입력한 경사갱 배치 (터널 쪽 입력이면 상대 개착 정거장 배치)
     induced_end: list = dataclasses.field(default_factory=list)   # 단부벽 개구부 [(이름, 층, 'START'|'END', t0, t1, z0, z1)] (경사갱 위 끝)
     lining_cuts: list = dataclasses.field(default_factory=list)   # 터널 라이닝 경사갱 개구부 [(이름, 쪽, [(s0, s1, zf, ztop)])]
+    shaft_cuts: list = dataclasses.field(default_factory=list)    # 수직구 라이닝 연결통로 개구부 [(이름, [(φ0, φ1, z0, z1 절대)])] (shafts/)
     cuts: list = dataclasses.field(default_factory=list)          # 관통 절단: 앞(먼저 시공) 정거장이 이 정거장을 자르는 자리 [StationCut] (config.station_cut)
 
     def __post_init__(self):
@@ -113,6 +114,10 @@ class StationProjectConfig:
 
     def _validate(self):
         self.station.validate()
+        from shafts.shaft_layout import check_shaft, is_shaft, normalize_shaft
+        if is_shaft(self):                                                    # 원형 수직구: 승강장 기능 끔 + 제원 검사
+            normalize_shaft(self)
+            check_shaft(self)
         self.platform.validate()
         self.align.validate()
         st, a = self.station, self.align

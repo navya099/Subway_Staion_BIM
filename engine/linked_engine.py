@@ -30,7 +30,10 @@ class BoxStationEngine:
         self.slabs = SlabEngine(config)
         self.walls = WallEngine(config)
         self.tunnel = TunnelEngine(config)                        # 터널 단면: 라이닝·단부 막이·중간 슬래브 날개
-        self.sub_engines = [self.slabs, self.walls] + ([self.tunnel] if self.tunnel.elements else [])
+        from shafts.shaft_engine import ShaftEngine
+        self.shaft = ShaftEngine(config)                          # 원형 수직구: 라이닝·박스 벽
+        self.sub_engines = [self.slabs, self.walls] + ([self.tunnel] if self.tunnel.elements else []) + \
+            ([self.shaft] if self.shaft.elements else [])
         self.warnings = []
 
     def _collect(self, hook: str, *args):
@@ -171,6 +174,9 @@ class LinkedEngine:
         tun = getattr(e, "tunnel", None)
         for x in (tun.elements if tun is not None else []):
             out += [(x.name, "SEC_CONCRETE", True, f) for w in x.sweeps for f in w.convex_chunks(cfg, step)]
+        sh = getattr(e, "shaft", None)
+        for x in (sh.elements if sh is not None else []):
+            out += [(x.name, "SEC_CONCRETE", True, p.world_faces(cfg)) for p in x.pieces]
         rooms = getattr(e, "rooms", None)
         for pw in (rooms.partitions if rooms is not None else []):
             out += [(pw.name, "SEC_PARTITION", True, f) for p in pw.pieces for f in _chunks(cfg, p)]

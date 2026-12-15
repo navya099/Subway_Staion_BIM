@@ -59,6 +59,17 @@ class SlabEngine:
             a, w = tunnel_section(self.cfg).half, end_t(self.cfg)
             defs[0] = (SlabKind.FLOOR, 1, -p.floor_t, p.floor_t, -w, L + w, -a, a)
             return defs
+        from shafts.shaft_layout import is_shaft, slab_circle
+        if is_shaft(self.cfg):            # 원형 수직구: 원형 구간 바닥·천장 = 라이닝 바깥 원 (외곽 사각형에서 귀를 뺌), 천장 두께 0 = 없음
+            r = slab_circle(self.cfg, -p.floor_t, p.floor_t, True)
+            if r is not None:
+                defs[0] = (SlabKind.FLOOR, 1, -p.floor_t, p.floor_t, L / 2.0 - r, L / 2.0 + r, -r, r)
+            if p.roof_t <= 0:
+                return defs
+            r = slab_circle(self.cfg, p.height - p.roof_t, p.roof_t, True)
+            if r is not None:
+                defs.append((SlabKind.ROOF, p.floors, p.height - p.roof_t, p.roof_t, L / 2.0 - r, L / 2.0 + r, -r, r))
+                return defs
         defs.append((SlabKind.ROOF, p.floors, p.height - p.roof_t, p.roof_t, -wn, L + wn, -hw - wn, hw + wn))   # 최상층 외곽
         return defs
 
@@ -112,7 +123,8 @@ class SlabEngine:
     # ---------- 생성 ----------
     def _build_slab_bim_objects(self):
         p = self.sp
-        if min(p.floor_t, p.mid_t, p.roof_t) <= 0:
+        from shafts.shaft_layout import is_shaft
+        if min(p.floor_t, p.mid_t) <= 0 or p.roof_t < 0 or (p.roof_t == 0 and not is_shaft(self.cfg)):
             raise ValueError("슬래브 두께는 0보다 커야 합니다.")
         if any(p.clear_height(n) <= 0 for n in range(1, p.floors + 1)):
             raise ValueError("층 높이가 위쪽 슬래브 두께보다 작거나 같습니다.")
@@ -144,6 +156,8 @@ class SlabEngine:
                 self._cut_polys(slab, polys, (s0, s1, t0, t1), z_lo, thick, extra=shared)
             if self.cfg.cuts:
                 self._cut_by_stations(slab, kind, floor_n, (s0, s1, t0, t1), z_lo, thick)
+            if is_shaft(self.cfg):                                 # 원형 수직구: 원형 구간 슬래브는 원 밖(귀)을 뺌
+                self._clip_circle(slab, kind, (s0, s1, t0, t1), z_lo, thick)
             package.add_slab(slab)
         # 최하층(바닥) → 최상층(천장) 순서 유지
         self.slab_packages = sorted(by_level.values(), key=lambda k: -self._level_no(k.level))
@@ -234,6 +248,16 @@ class SlabEngine:
                 name=f"OPEN_{n}_{slab.name}", family_name="슬래브 오프닝", type_name=OpeningKind.STATION_LINK.label,
                 level=slab.level, pos_x=pos_x, pos_y=pos_y, pos_z=pos_z, kind=OpeningKind.STATION_LINK, slab_name=slab.name,
                 shape=shape, s_range=(min(ss), max(ss)), t_range=(min(ts), max(ts)), poly=list(poly)))
+
+    def _clip_circle(self, slab: SlabData, kind, region: tuple, z_lo: float, thick: float):
+        """수직구 원형 구간 슬래브: 바닥·천장 = 라이닝 바깥 원, 중간 = 라이닝 안 원 (원 = 라이닝과 같은 꼭짓점 다각형)"""
+        from helper import trap_region as TR
+        from shafts.shaft_layout import circle_local, slab_circle
+        r = slab_circle(self.cfg, z_lo, thick, kind != SlabKind.MID)
+        if r is None:
+            return
+        corners = TR.subtract([TR.rect(*region)], TR.polygon(circle_local(self.cfg, r)))
+        self._cut_polys(slab, [], region, z_lo, thick, extra=corners)
 
     def _cut_by_stations(self, slab: SlabData, kind, floor_n: int, region: tuple, z_lo: float, thick: float):
         """관통 절단 (config.station_cut): 바닥·천장 = 앞 정거장 외곽, 중간(아래층 위) = 외곽 + 아래층 새 벽 자리를 뺌.

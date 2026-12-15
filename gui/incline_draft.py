@@ -57,8 +57,8 @@ class InclineDraft:
         if not str(self.target).strip():
             raise ValueError(f"{where}: 상대 정거장을 고르세요")
 
-        def whole(text, label):
-            v = _num(text, where, label, positive=True)
+        def whole(text, label, zero=False):
+            v = _num(text, where, label, positive=not zero, nonneg=zero)
             if v != int(v):
                 raise ValueError(f"{where}: {label}은(는) 정수여야 합니다 ({text})")
             return int(v)
@@ -71,7 +71,7 @@ class InclineDraft:
                            arch_r=None if not arch else _num(arch, where, "아치 반경", positive=True),
                            lining_t=_num(self.lining_t, where, "라이닝 두께", positive=True),
                            floor_t=_num(self.floor_t, where, "바닥 두께", positive=True),
-                           escalator_count=whole(self.esc_count, "에스컬레이터 대수"),
+                           escalator_count=whole(self.esc_count, "에스컬레이터 대수", zero=True),
                            esc_angle_deg=_num(self.esc_angle, where, "경사각", positive=True),
                            lower_margin=_num(self.lower_margin, where, "하부 여유", nonneg=True),
                            top_margin=_num(self.top_margin, where, "상부 여유", nonneg=True),

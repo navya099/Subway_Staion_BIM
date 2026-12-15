@@ -1008,6 +1008,20 @@ class IFCExporter:
             self.file.create_entity("IfcRelContainedInSpatialStructure", GlobalId=ifcopenshell.guid.new(),
                                     RelatingStructure=self.storeys[level], RelatedElements=els)
 
+    def export_shaft(self, shaft_engine):
+        """원형 수직구 본체: 라이닝·박스 벽 = IfcWall (USERDEFINED SHAFT_LINING / SHAFT_WALL) — 조각마다 면 집합"""
+        by_level = {}
+        for x in getattr(shaft_engine, "elements", []):
+            rep = self._product_shape([self._face_set(p.world_faces(self.config)) for p in x.pieces], "Tessellation")
+            el = self.file.create_entity("IfcWall", GlobalId=ifcopenshell.guid.compress(uuid.UUID(x.guid).hex), Name=x.name,
+                                         Description=x.family_name, ObjectType="SHAFT_LINING" if x.kind == "LINING" else "SHAFT_WALL",
+                                         ObjectPlacement=self._placement(), Representation=rep, PredefinedType="USERDEFINED")
+            self._assign_material(el, x.material)
+            by_level.setdefault(x.level, []).append(el)
+        for level, els in by_level.items():
+            self.file.create_entity("IfcRelContainedInSpatialStructure", GlobalId=ifcopenshell.guid.new(),
+                                    RelatingStructure=self.storeys[level], RelatedElements=els)
+
     def export_shared_fills(self, fills):
         """공유 슬래브 채움 (교차부: 아래 정거장 천장 상면 ~ 위 정거장 FL) → IfcSlab USERDEFINED SHARED_FILL, 위 정거장 최하층 storey"""
         els = []

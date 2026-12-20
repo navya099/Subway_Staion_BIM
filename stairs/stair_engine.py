@@ -41,7 +41,7 @@ class StairEngine:
     # ---------- 생성 ----------
     def _build_stair_bim_objects(self):
         by_level: dict[str, StairPackage] = {}
-        for lay in self.cfg.stair_layouts():
+        for lay in self.cfg.stair_layouts() + self.cfg.ustair_layouts():      # U자 계단은 층마다 한 계단
             spec = lay.spec
             level = self.sp.level_name(lay.lower_floor)
             package = by_level.setdefault(level, StairPackage(level=level, package_id=f"PKG_{level}_STAIRS"))
@@ -75,10 +75,10 @@ class StairEngine:
             t0, t1 = lay.t_range
             s0, s1 = lay.s_range
             package.add_stair(StairData(
-                name=lay.name, family_name="콘크리트-직선계단",
+                name=lay.name, family_name=getattr(lay, "family", "콘크리트-직선계단"),
                 type_name=f"{lay.n_risers}단 R{lay.riser * 1000:.0f} T{spec.tread * 1000:.0f}",
                 level=level, pos_x=(s0 + s1) / 2.0, pos_y=(t0 + t1) / 2.0,
-                pos_z=self.cfg.lv(lay.s_at(0.0)) - self.sp.offset + lay.base_level,     # 첫 챌판 아래 시작면 표고
+                pos_z=self.cfg.lv(spec.s_start) - self.sp.offset + lay.base_level,     # 첫 챌판 아래 시작면 표고
                 material="Concrete_C24", lower_floor=lay.lower_floor, direction=spec.direction,
                 on_platform=lay.on_platform, n_risers=lay.n_risers, riser=lay.riser, tread=spec.tread,
                 s_range=lay.s_range, t_range=lay.t_range, opening_name=lay.opening.name, parts=parts, finishes=finishes))
@@ -197,8 +197,9 @@ class StairEngine:
             t0, t1 = stair.t_range
             s0, s1 = stair.s_range
             for part in stair.parts:
+                pa, pb = part.t_range                     # U자 계단은 런마다 줄이 다름
                 for sa, sb, _ in part.surfaces:
-                    items.append(ViewItem.rect(part.name, "PLAN_STAIR", sa, sb, t0, t1))
+                    items.append(ViewItem.rect(part.name, "PLAN_STAIR", sa, sb, pa, pb))
             arrow = "UP >" if stair.direction > 0 else "< UP"
             items.append(ViewItem.rect(stair.name, "PLAN_STAIR", s0, s1, t0, t1,
                                        label=(f"{stair.name} {arrow}", s0 + 0.3, (t0 + t1) / 2.0, 0.5, "PLAN_TEXT")))

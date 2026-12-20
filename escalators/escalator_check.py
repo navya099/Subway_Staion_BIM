@@ -29,8 +29,6 @@ def check_escalator_spec(station, spec, name: str, widened: bool = False):
         raise ValueError(f"에스컬레이터 {name}: 하부 WP s={spec.s_wp:.3f} 이(가) 내공 길이(0 ~ {station.length:g}m)를 벗어납니다")
 
 
-@cached_layout("escalators")
-
 def check_escalator_shape(spec, name: str):
     """에스컬레이터 자체 치수 검사 (경사각·스텝·트러스·난간·뉴얼·볼라드 — 정거장 위치와 무관, 출입구 에스컬레이터도 씀)"""
     if not 0 < spec.angle_deg < 60:
@@ -85,10 +83,14 @@ def check_escalator_shape(spec, name: str):
     if outer > spec.truss_width / 2.0 + _EPS:
         raise ValueError(f"에스컬레이터 {name}: 트러스 외폭({spec.truss_width:g}m)이 스텝 폭과 난간·핸드레일"
                          f"({2 * outer:.3f}m)보다 좁습니다")
+    for nm, v in (("피트 벽 두께", spec.pit_wall_t), ("피트 바닥 두께", spec.pit_floor_t)):
+        if not v > 0:
+            raise ValueError(f"에스컬레이터 {name}: {nm}({v:g})는 0 보다 커야 합니다")
     if spec.truss_depth <= spec.riser + STEP_PLATE_T + _EPS:
         raise ValueError(f"에스컬레이터 {name}: 트러스 높이({spec.truss_depth:g}m)가 스텝 층"
                          f"({spec.riser + STEP_PLATE_T:.3f}m)보다 낮습니다")
 
+@cached_layout("escalators")
 def layout_escalators(cfg) -> list:
     """에스컬레이터마다 EscalatorLayout (이름 확정 + 입력 검사 + 배치 계산). 트러스가 내공 길이를 벗어나면 오류"""
     st = cfg.station
@@ -159,3 +161,34 @@ def check_escalator_layouts(cfg, esc_layouts: list, stair_layouts: list):
             pit = e.pit_opening
             if pit and base in pit.slabs and overlap_area((*s.s_range, *s.t_range), (pit.s_start, pit.s_end, pit.t_lo, pit.t_hi)) > 1e-9:
                 raise ValueError(f"계단 {s.name} 이(가) 에스컬레이터 {e.name} 의 피트 오프닝 위에 놓입니다")
+    check_pit_boxes(cfg, esc_layouts, stair_layouts)
+
+
+def pit_box_rect(lay):
+    """매단 피트 박스 평면 외곽 (s0, s1, t0, t1) — 없으면 None"""
+    if not lay.pit_box:
+        return None
+    return lay.pit_box[0][1:5]                          # FLOOR 조각 = 외곽
+
+
+def check_pit_boxes(cfg, esc_layouts: list, stair_layouts: list):
+    """매단 피트 박스(아래 슬래브 아래 층 천장 쪽): 그 층 내공 안, 그 층에서 오르는 계단·ESC 평면, 그 층을 지나는 엘리베이터
+    승강로와 겹치지 않을 것 (아래층이 없는 바닥 슬래브 아래 박스는 지반 속이라 검사 없음)"""
+    st = cfg.station
+    level = st.level_name
+    evs = cfg.elevator_layouts() if cfg.elevators else []
+    for lay in esc_layouts:
+        rect = pit_box_rect(lay)
+        if rect is None or lay.pit_floor < 1:
+            continue
+        n = lay.pit_floor
+        if not clear_contains_rect(cfg, n, rect, _EPS):
+            raise ValueError(f"에스컬레이터 {lay.name}: 매단 피트 박스(s {rect[0]:.3f} ~ {rect[1]:.3f}, t {rect[2]:.3f} ~ "
+                             f"{rect[3]:.3f}) 이(가) {level(n)} 내공을 벗어납니다")
+        for other in list(esc_layouts) + list(stair_layouts):
+            if other.lower_floor == n and overlap_area(rect, (*other.s_range, *other.t_range)) > 1e-9:
+                raise ValueError(f"에스컬레이터 {lay.name}: 매단 피트 박스가 {level(n)} 에서 오르는 {other.name} 과(와) 겹칩니다")
+        for ev in evs:
+            sp = ev.spec
+            if sp.lower_floor <= n <= sp.upper_floor and overlap_area(rect, sp.outer_rect()) > 1e-9:
+                raise ValueError(f"에스컬레이터 {lay.name}: 매단 피트 박스가 엘리베이터 {ev.name} 승강로와 겹칩니다")

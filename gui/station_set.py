@@ -78,6 +78,7 @@ def state_entries(st, shell: bool = False) -> dict:
         d.items = copy.deepcopy(getattr(st, name))
         e[name] = d
     e["room_drafts"].settings = copy.deepcopy(st.room_settings)
+    e["girder_drafts"].settings = copy.deepcopy(st.girder_settings)
     td = e["tactile_drafts"]
     td.settings = copy.deepcopy(st.tactile_settings)
     e["prop_models"].limit = st.prop_model_limit

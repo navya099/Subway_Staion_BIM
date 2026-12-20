@@ -63,6 +63,8 @@ class EscalatorLayout:
     nose: object = None                  # 스텝 코 선 NoseLine (u → 절대 표고) — 스텝 자세·애니메이션
     finish_levels: tuple = None          # (아래층, 위층) 승강구 바닥 마감면 (본체 FL 기준) — 스텝 면 기준
     bollards: list = field(default_factory=list)   # BollardLayout — 승강구 앞 볼라드 (상세 5단계)
+    pit_box: list = field(default_factory=list)    # 매단 피트 박스 [(코드 FLOOR|WALL_*, s0, s1, t0, t1, z0, z1)] 본체 FL 기준
+    pit_floor: int = 0                   # 매단 피트 박스가 내려오는 층 (아래 슬래브 아래 층, 0 = 바닥 슬래브 아래 지반)
 
     def s_at(self, u: float) -> float:
         return self.spec.s_wp + self.spec.direction * u
@@ -371,7 +373,9 @@ def layout_escalator(cfg, spec, name: str) -> EscalatorLayout:
     # 머리 높이는 아래층(k) 천장 마감이 슬래브 하면보다 낮으면 천장판 하면 기준 (오프닝이 그만큼 길어짐)
     z_sb, z_st = z_top - st.mid_t, z_top
     ceil = ceiling_bottom_under(cfg, k, (*sorted((s_at(u_lo), s_at(u_hi))), *t_truss))
-    z_head = z_sb if ceil is None else min(z_sb, ceil)
+    from girders.girder_spec import girder_drop
+    z_gird = z_sb - girder_drop(cfg, "escalators")         # 오프닝 둘레 자동 거더 하면 (입구 쪽 거더 아래도 머리 높이)
+    z_head = z_gird if ceil is None else min(z_gird, ceil)
     from smokewalls.smoke_spec import head_drop
     sb = getattr(cfg, "smoke_settings", None)
     if sb is None or sb.escalators:
@@ -401,6 +405,7 @@ def layout_escalator(cfg, spec, name: str) -> EscalatorLayout:
             break
     p_lo, p_hi = sorted((s_at(u_lo), s_at(u_pit)))
     pit_opening = platform_hole = None
+    pit_box = []
     if on_platform:
         if z_lo - depth < -1e-9:
             raise ValueError(f"에스컬레이터 {name}: 트러스 높이({depth:g}m)가 승강장 마감면 높이({z_lo:g}m)보다 커서 "
@@ -410,16 +415,35 @@ def layout_escalator(cfg, spec, name: str) -> EscalatorLayout:
         slab_no = k - 1
         thick = st.floor_t if slab_no == 0 else st.mid_t
         pit = depth - (z_lo - z_base)                  # 구조 바닥 아래 피트 깊이 (트러스 하면 = 마감면 − 트러스 높이)
-        if pit > thick + 1e-9:
-            raise ValueError(f"에스컬레이터 {name}: 피트 깊이({pit:g}m = 트러스 높이 − 바닥 마감 높이)가 아래 슬래브 두께"
-                             f"({thick:g}m)보다 깊습니다 "
-                             "(바닥을 내린 피트 구조는 아직 지원하지 않습니다)")
         pit_opening = OpeningSpec(kind=OpeningKind.ESCALATOR, s_start=p_lo, length=p_hi - p_lo, t_center=tc,
                                   width=spec.truss_width, slabs=[slab_no], name=f"{name}_PIT")
+        if pit > thick + 1e-9:                         # 슬래브보다 깊음 → 피트 오프닝 아래 매단 RC 박스
+            pit_box = _pit_box(cfg, spec, name, k, p_lo, p_hi, t_truss, z_base - thick, z_lo - depth)
     bollards = layout_bollards(cfg, spec, name, s_at, (s_lo_st - reach, s_hi_st + reach), z_base, z_top)
     return EscalatorLayout(name=name, spec=spec, lower_floor=k, on_platform=on_platform, base_level=z_base, run=run,
                            finish_levels=(z_lo, z_hi), bollards=bollards,
                            rise=e1 - e0, u_range=(u_lo, u_hi), s_range=tuple(sorted((s_at(u_lo), s_at(u_hi)))),
                            t_range=t_truss, parts=parts, opening=opening, pit_opening=pit_opening,
-                           platform_hole=platform_hole, steps=steps, nose=nose)
+                           platform_hole=platform_hole, steps=steps, nose=nose, pit_box=pit_box,
+                           pit_floor=k - 1 if pit_box else 0)
 
+
+
+def _pit_box(cfg, spec, name, k, p_lo, p_hi, t_truss, z_soffit, z_truss) -> list:
+    """매단 피트 박스: 아래 슬래브(하면 z_soffit) 피트 오프닝 아래로 벽(사방, 두께 pit_wall_t)과 바닥(두께 pit_floor_t).
+    바닥 상면 = 하부 평탄부 트러스 하면 (트러스 하면·박스 각기둥 하면 모두 선형 종단을 따름 — 같은 s 에서 맞닿음).
+    s 방향 벽(±t 쪽)이 외곽 s 길이 전체, s 끝 벽은 그 사이. 아래 층이 있으면 박스 아래 머리 높이 2.1m 이상이어야 함"""
+    st = cfg.station
+    w, f = spec.pit_wall_t, spec.pit_floor_t
+    zf = z_truss                                        # 트러스 하면 (평탄부: 같은 s 에서 박스 하면과 같이 종단을 따름)
+    zb = zf - f
+    if k - 1 >= 1:
+        floor_below = st.floor_level(k - 1)
+        if zb - floor_below < 2.1 - 1e-9:
+            raise ValueError(f"에스컬레이터 {name}: 매단 피트 박스 아래가 {st.level_name(k - 1)} 바닥에서 "
+                             f"{zb - floor_below:.3f}m 로 낮습니다 (2.1m 이상 — 트러스 높이·피트 바닥 두께를 줄이세요)")
+    t0, t1 = t_truss
+    S0, S1, T0, T1 = p_lo - w, p_hi + w, t0 - w, t1 + w
+    return [("FLOOR", S0, S1, T0, T1, zb, zf),
+            ("WALL_N", S0, S1, T0, t0, zf, z_soffit), ("WALL_P", S0, S1, t1, T1, zf, z_soffit),
+            ("WALL_S0", S0, p_lo, t0, t1, zf, z_soffit), ("WALL_S1", p_hi, S1, t0, t1, zf, z_soffit)]

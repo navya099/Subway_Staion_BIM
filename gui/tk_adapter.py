@@ -26,6 +26,8 @@ from gui.stair_draft import StairDrafts
 from gui.railing_draft import RailingDraft
 from gui.enclosure_draft import EnclosureDraft
 from gui.smoke_draft import SmokeDraft
+from gui.girder_draft import GirderDrafts
+from gui.ustair_draft import UStairDrafts
 from gui.vent_draft import VentDrafts
 from platforms.platform_params import PlatformParameters
 from platforms.platform_type import PlatformType
@@ -148,6 +150,7 @@ class TkAdapter:
         rooms, zone_rooms = room_drafts.split_specs(station_p.start_station)
         room_settings = room_drafts.settings.to_settings()
         annexes = (entries.get("annex_drafts") or AnnexDrafts()).to_specs(station_p.start_station, zone_rooms)
+        girder_drafts = entries.get("girder_drafts") or GirderDrafts()
         cfg = StationProjectConfig(station=station_p, platform=platform_p, column=column_p, align=al, openings=openings,
                                    stairs=stairs, escalators=escalators, passages=passages, entrances=entrances, vents=vents,
                                    elevators=elevators, ext_evs=ext_evs, rooms=rooms, room_settings=room_settings,
@@ -159,6 +162,9 @@ class TkAdapter:
                                    railing_settings=(entries.get("railing_draft") or RailingDraft(enabled=False)).to_settings(),
                                    enclosure_settings=(entries.get("enclosure_draft") or EnclosureDraft(enabled=False)).to_settings(),
                                    smoke_settings=(entries.get("smoke_draft") or SmokeDraft(enabled=False)).to_settings(),
+                                   ustairs=(entries.get("ustair_drafts") or UStairDrafts()).to_specs(station_p.start_station),
+                                   girders=girder_drafts.to_specs(station_p.start_station),
+                                   girder_settings=girder_drafts.settings.to_settings(),
                                    props=(entries.get("prop_drafts") or PropDrafts()).to_specs(station_p.start_station),
                                    annexes=annexes,
                                    prop_models=(entries.get("prop_models") or ModelDrafts()).to_models(),

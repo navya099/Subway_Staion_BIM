@@ -21,7 +21,8 @@ _FIELDS = [("하부 WP STA", "sta_wp", "t 값", "t_center"),     # t 값 = t 기
            ("난간 유리 두께", "glass_t", "뉴얼 반경", "newel_radius"),
            ("뉴얼 연장", "newel_ext", "볼라드 수", "bollard_count"),
            ("볼라드 지름", "bollard_d", "볼라드 높이", "bollard_h"),
-           ("볼라드 거리", "bollard_dist", None, None)]
+           ("볼라드 거리", "bollard_dist", "피트 벽 두께", "pit_wall_t"),
+           ("피트 바닥 두께", "pit_floor_t", None, None)]        # 피트가 아래 슬래브보다 깊을 때 매단 RC 박스
 
 
 class EscalatorTab:

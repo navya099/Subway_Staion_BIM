@@ -5,6 +5,7 @@ from gui import pick_buttons as PB
 from gui.stair_draft import DIRECTIONS, StairDraft, StairDrafts, floor_choice_label, preview
 from gui.enclosure_draft import NUM_FIELDS as ENC_NUM, EnclosureDraft, preview as enc_preview
 from gui.smoke_draft import NUM_FIELDS as SMOKE_NUM, SmokeDraft, preview as smoke_preview
+from gui.ustair_draft import NUM_FIELDS as U_NUM, TURNS, UStairDraft, UStairDrafts, floor_label, preview as u_preview
 from gui.railing_draft import NUM_FIELDS as RAIL_NUM, TEXT_FIELDS as RAIL_TEXT, RailingDraft, preview as rail_preview
 
 FONT = ("Malgun Gothic", 9)
@@ -39,6 +40,9 @@ class StairTab:
         self.entries['enclosure_draft'] = self.enclosure
         self.smoke = SmokeDraft()                       # 입구 천장 제연경계벽
         self.entries['smoke_draft'] = self.smoke
+        self.ustairs = UStairDrafts()                   # U자 꺾임 계단 (특별피난계단)
+        self.entries['ustair_drafts'] = self.ustairs
+        self._u_info = []                               # (StringVar, UStairDraft)
         self.floor_count = 0
         self._vars = {}            # 테스트/갱신용: (번호, 필드) → StringVar
         self._info_vars = []       # (StringVar, StairDraft) 미리보기
@@ -58,6 +62,7 @@ class StairTab:
         bar = tk.Frame(self.parent)
         bar.pack(fill="x", padx=15, pady=(6, 2))
         tk.Button(bar, text="+ 계단 추가", font=FONT, command=self.add_stair).pack(side="left")
+        tk.Button(bar, text="+ U자 계단", font=FONT, command=self.add_ustair).pack(side="left", padx=(6, 0))
         self.count_var = tk.StringVar(value="")
         tk.Label(bar, textvariable=self.count_var, font=FONT, fg="#1565C0").pack(side="left", padx=10)
 
@@ -104,6 +109,7 @@ class StairTab:
         if n == self.floor_count:
             return
         self.drafts.ensure_floors(n)
+        self.ustairs.ensure_floors(n)
         self.floor_count = n
         self.render()
 
@@ -125,6 +131,23 @@ class StairTab:
     # ------------------------------------------------------------------ 편집 동작
     def add_stair(self):
         self.drafts.items.append(StairDraft(sta_start=f"{self._start_station() + 10.0:g}"))
+        self.render()
+
+    def add_ustair(self):
+        top = max(2, self.floor_count)
+        self.ustairs.items.append(UStairDraft(lower_floor=1, upper_floor=top, sta_start=f"{self._start_station() + 5.0:g}"))
+        self.render()
+
+    def pick_ustair(self, k, d):
+        """미리보기 평면 한 점 → 첫 챌판 STA · 계단실 가운데 t"""
+        def done(pts):
+            for attr, v in PB.F.point_fields(pts, PB.base_station(self.entries), "sta_start", "t_center").items():
+                var = self._vars.get(("u", k, attr))
+                var.set(v) if var is not None else setattr(d, attr, v)
+        PB.request(self, PB.POINT, d.lower_floor, f"U자 계단 {k + 1} 첫 챌판 위치", done)
+
+    def remove_ustair(self, idx):
+        del self.ustairs.items[idx]
         self.render()
 
     def remove_stair(self, idx):
@@ -154,6 +177,9 @@ class StairTab:
             tk.Label(self.body, text="계단 없음", fg="#888888", font=FONT).pack(anchor="w", padx=8, pady=6)
         for i, it in enumerate(self.drafts.items):
             self._build_stair(i, it)
+        self._u_info.clear()
+        for i, it in enumerate(self.ustairs.items):
+            self._build_ustair(i, it)
         self.count_var.set(f"계단 {len(self.drafts.items)}개" if self.drafts.items else "")
         self.refresh_info()
         self.body.update_idletasks()
@@ -210,6 +236,44 @@ class StairTab:
 
         info = tk.StringVar(value="")
         self._info_vars.append((info, it))
+        tk.Label(box, textvariable=info, font=FONT, fg="#1565C0", anchor="w", justify="left").pack(fill="x", pady=(2, 0))
+
+    def _build_ustair(self, i, it: UStairDraft):
+        """U자 꺾임 계단 (특별피난계단): 시작 층 ~ 끝 층 층마다 두 런 + 반층 계단참, 계단실 전체 오프닝"""
+        box = tk.LabelFrame(self.body, text=f" U자 계단 {i + 1} (특별피난계단) ", font=FONT_B, fg="#B71C1C", padx=6, pady=4)
+        box.pack(fill="x", padx=(5, 8), pady=5)
+        top = tk.Frame(box)
+        top.pack(fill="x")
+        tk.Label(top, text="이름", font=FONT).pack(side="left")
+        self._entry(top, it, "name", ("u", i, "name"), width=6).pack(side="left", padx=(2, 6))
+        names = [floor_label(self.floor_count, n) for n in range(1, max(2, self.floor_count) + 1)]
+        for attr, label in (("lower_floor", "층"), ("upper_floor", "~")):
+            tk.Label(top, text=label, font=FONT).pack(side="left")
+            c = ttk.Combobox(top, values=names, state="readonly", width=6, font=FONT)
+            c.set(names[min(max(getattr(it, attr), 1), len(names)) - 1])
+            c.pack(side="left", padx=(2, 4))
+            c.bind("<<ComboboxSelected>>", lambda e, cc=c, a=attr, d=it: (setattr(d, a, cc.current() + 1), self.refresh_info()))
+            self._combos[("u", i, attr)] = c
+        tk.Button(top, text="삭제", font=FONT, command=lambda k=i: self.remove_ustair(k)).pack(side="right")
+        row = tk.Frame(box)
+        row.pack(fill="x", pady=(4, 0))
+        for attr, label, values, w in (("direction", "첫 런 방향", DIRECTIONS, 13), ("turn", "둘째 런", TURNS, 6)):
+            tk.Label(row, text=label, font=FONT).pack(side="left")
+            c = ttk.Combobox(row, values=values, state="readonly", width=w, font=FONT)
+            c.set(getattr(it, attr) if getattr(it, attr) in values else values[0])
+            c.pack(side="left", padx=(2, 8))
+            c.bind("<<ComboboxSelected>>", lambda e, cc=c, a=attr, d=it: (setattr(d, a, cc.get()), self.refresh_info()))
+            self._combos[("u", i, attr)] = c
+        grid = tk.Frame(box)
+        grid.pack(fill="x", pady=(4, 0))
+        fields = [("sta_start", "첫 챌판 STA"), ("t_center", "계단실 가운데 t")] + U_NUM
+        for n, (attr, label) in enumerate(fields):
+            r, col = divmod(n, 2)
+            tk.Label(grid, text=label, font=FONT).grid(row=r, column=col * 2, sticky="w")
+            self._entry(grid, it, attr, ("u", i, attr), ENTRY_W).grid(row=r, column=col * 2 + 1, padx=(2, 12), pady=1)
+        PB.button(grid, "위치 선택", lambda k=i, d=it: self.pick_ustair(k, d)).grid(row=0, column=4, padx=(8, 0))
+        info = tk.StringVar(value="")
+        self._u_info.append((info, it))
         tk.Label(box, textvariable=info, font=FONT, fg="#1565C0", anchor="w", justify="left").pack(fill="x", pady=(2, 0))
 
     def _build_smoke(self):
@@ -324,6 +388,9 @@ class StairTab:
         if getattr(self, "_smoke_info", None) is not None:
             self._smoke_info.set(smoke_preview(self.smoke))
         start = self._start_station()
+        heights = [self._floor_height(n) for n in range(1, self.floor_count + 1)]
+        for var, it in getattr(self, "_u_info", []):
+            var.set(u_preview(it, heights, start))
         for var, it in self._info_vars:
             h = self._floor_height(it.lower_floor)
             var.set("→ 층 높이를 확인하세요" if h is None or h <= 0 else preview(it, h, start))

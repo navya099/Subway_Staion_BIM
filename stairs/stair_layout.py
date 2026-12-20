@@ -261,7 +261,9 @@ def layout_stair(cfg, spec, name: str) -> StairLayout:
     z_slab_bot = st.floor_level(k + 1) - st.mid_t
     foot = (*sorted((s_at(0.0), s_at(length))), t0, t1)
     ceil = ceiling_bottom_under(cfg, k, foot)
-    z_head = z_slab_bot if ceil is None else min(z_slab_bot, ceil)
+    from girders.girder_spec import girder_drop
+    z_gird = z_slab_bot - girder_drop(cfg, "stairs")      # 오프닝 둘레 자동 거더 하면 (입구 쪽 거더 아래도 머리 높이)
+    z_head = z_gird if ceil is None else min(z_gird, ceil)
     from smokewalls.smoke_spec import head_drop
     z_head -= head_drop(cfg)                             # 입구 천장 제연경계벽 아래에서도 머리 높이 확보
     u_open = run

@@ -28,6 +28,7 @@ from psds.psd_layout import check_psd
 from signs.sign_layout import check_signs
 from railings.railing_layout import check_railings
 from railings.railing_spec import RailingSettings
+from girders.girder_spec import GirderSettings
 from stairs.stair_enclosure import EnclosureSettings, enclosure_rooms
 from smokewalls.smoke_layout import check_smoke_barriers
 from smokewalls.smoke_spec import SmokeBarrierSettings
@@ -63,6 +64,8 @@ class StationProjectConfig:
     railing_settings: RailingSettings = dataclasses.field(default_factory=RailingSettings)   # 계단·ESC 오프닝 유리난간
     enclosure_settings: EnclosureSettings = dataclasses.field(default_factory=EnclosureSettings)   # 계단·ESC 옆 벽체 + 하부 창고
     smoke_settings: SmokeBarrierSettings = dataclasses.field(default_factory=SmokeBarrierSettings)   # 계단·ESC 입구 천장 제연경계벽
+    girders: list = dataclasses.field(default_factory=list)       # list[GirderSpec]: 보강 거더 (슬래브 아래 보, 직접 입력)
+    girder_settings: GirderSettings = dataclasses.field(default_factory=GirderSettings)   # 계단·ESC 오프닝 둘레 자동 거더
     tactile_settings: TactileSettings = dataclasses.field(default_factory=TactileSettings)   # 점자블록 (자동 경고 + 유도 경로)
     widenings: list = dataclasses.field(default_factory=list)     # list[WidenSpec]: 구조물 확폭 (층·쪽별 측벽 내공면 구간 확폭)
     annexes: list = dataclasses.field(default_factory=list)       # list[AnnexSpec]: 부속 박스 (외부 화장실 등, 본체 측벽·통로 끝에 붙음)
@@ -159,6 +162,8 @@ class StationProjectConfig:
         check_stair_layouts(self, stairs)
         check_escalator_layouts(self, escs, stairs)
         check_elevator_layouts(self, evs, stairs, escs)
+        from girders.girder_layout import layout_girders
+        layout_girders(self)                                                    # 보강 거더 (직접 입력 + 오프닝 둘레 자동) 검사
         check_room_layouts(self, layout_rooms(self), all_ops, stairs, escs, evs)
         check_finishes(self)
         check_train(self)

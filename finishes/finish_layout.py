@@ -327,6 +327,10 @@ def layout_room_finishes(cfg, settings, floors: list, room_specs: dict, columns:
         below = [(o.s_start, o.s_end, o.t_lo, o.t_hi) for o in openings if n - 1 in o.slabs]
         # 위 슬래브 오프닝만큼 천장을 뺌. 단 위층 에스컬레이터 하부 피트(슬래브 두께 안에서 트러스가 막음)는 아래층 천장을 뚫지 않음
         above = [(o.s_start, o.s_end, o.t_lo, o.t_hi) for o in openings if n in o.slabs and o.name not in pit_names]
+        # 매단 피트 박스(아래 슬래브보다 깊은 ESC 피트)는 아래층 천장 속으로 내려오므로 그 평면만큼 천장을 뺌
+        above += [lay.pit_box[0][1:5] for lay in escalators if getattr(lay, "pit_box", None) and lay.pit_floor == n]
+        from girders.girder_layout import girder_rects
+        gird = girder_rects(cfg, n)
         shafts = shaft_walls(cfg, n, openings, stairs, escalators)   # 계단 구간 본체 벽 마감 (s0, s1, 쪽, 윗면) — 이슈 #32
         lines = {}                                           # (축, 좌표) → [(접선 lo, hi, 반두께)] 칸막이벽·구획분리 벽
         ptops = {}                                           # (축, 좌표) → [(접선 lo, hi, 벽 윗면)] 벽 마감이 벽 위로 나가지 않게
@@ -365,6 +369,9 @@ def layout_room_finishes(cfg, settings, floors: list, room_specs: dict, columns:
             # 계단·ESC 는 바닥 마감면 아래로 내려오는 곳(접지 구간)만 바닥 마감에서 뺌 — 경사부·트러스 아래 바닥은 마감
             stair_fp = (contact_rects(cfg, risers, n, ft.ffl) if ft.ffl > _EPS else []) + curbs
             # 위 슬래브 오프닝 둘레 마감 (천장 속 막이 + 슬래브 옆면): 벽 마감과 같은 재질, 막이 자리는 천장판에서 뺌
+            # 보강 거더가 천장판·천장틀보다 깊이 내려오면 그 평면만큼 천장을 뺌 (얕은 거더는 천장 속에 숨음)
+            above_r = above + ([r for r, gz in gird if gz < rf.ceiling_rel + ft.board_t + ft.frame_depth - _EPS]
+                               if ft.ceiling else [])
             linings, lining_fp = opening_linings(cfg, n, room, ft, rf.ceiling_rel, openings, stairs, escalators,
                                                  skip_ops, obstacles) if ft.ceiling else ([], [])
             if room.traps is not None:                       # 구조물 내공 확폭 층: 사다리꼴 영역 마감
@@ -373,7 +380,7 @@ def layout_room_finishes(cfg, settings, floors: list, room_specs: dict, columns:
                 from helper import trap_region as T
                 walls_t = [piece_region(p) for pw in fl.partitions for p in pw.pieces]
                 ctx = dict(clear=clear_traps(cfg, n), zones=zones, obstacles_t=walls_t + T.from_rects(col_rects + ev_rects),
-                           walls_t=walls_t, stair_fp=stair_fp, below=below, above=above, tactile=tactile, lines=lines,
+                           walls_t=walls_t, stair_fp=stair_fp, below=below, above=above_r, tactile=tactile, lines=lines,
                            wall_ops=wall_ops, doors=fl.doors, columns=columns, evs=evs, col_rects=col_rects, top_slab=top_slab,
                            lining_fp=lining_fp)
                 finish_trap_room(cfg, room, rf, ft, ctx)
@@ -532,7 +539,7 @@ def layout_room_finishes(cfg, settings, floors: list, room_specs: dict, columns:
                 c = rf.ceiling_rel
                 # 최하층은 승강장 위(t 범위)만 — 선로 구간에는 천장 마감 없음 (바닥·벽과 같은 기준 영역)
                 area = [r for rr in room.rects for p0, p1, _ in zones for r in [_inter(tuple(rr), (0.0, L, p0, p1))] if r]
-                area = _minus(area, obstacles + above + face_rects + lining_fp)     # 천장판은 벽 마감 표면에서 끝남
+                area = _minus(area, obstacles + above_r + face_rects + lining_fp)     # 천장판은 벽 마감 표면에서 끝남
                 rf.ceiling = _with_z(area, c, c + ft.board_t)
                 zb0, zb1 = c + ft.board_t, c + ft.board_t + ft.bar_h
                 zc1 = zb1 + ft.carrier_h

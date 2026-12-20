@@ -16,7 +16,7 @@ PREVIEW_FONT = "malgun.ttf"      # 한글 글자(실 이름 등)가 깨지지 �
 
 # 3D 표시 묶음: (이름, 레이어, 기본 표시). 천장틀은 면이 매우 많아 기본으로 끔
 LAYER_GROUPS = [
-    ("구조체", ("STRUCT_WALL", "STRUCT_SLAB", "STRUCT_PLATFORM", "STRUCT_COLUMN"), True),
+    ("구조체", ("STRUCT_WALL", "STRUCT_SLAB", "STRUCT_PLATFORM", "STRUCT_COLUMN", "STRUCT_GIRDER"), True),
     ("계단·ESC·EV", ("STRUCT_STAIR", "STRUCT_ESCALATOR", "STRUCT_ELEVATOR", "STRUCT_ELEVATOR_CAR", "STRUCT_ELEVATOR_FRAME",
                     "STRUCT_ELEVATOR_GLASS", "STRUCT_RAILING",
                     "STRUCT_RAILING_GLASS", "STRUCT_SMOKE", "STRUCT_SMOKE_GLASS",

@@ -235,9 +235,30 @@ def test_lower_pit_in_floor_slab():
         assert x.zb0 >= PM.z_at(cfg, base, x.s0) - 1e-6 and x.zb1 >= PM.z_at(cfg, base, x.s1) - 1e-6
 
 
-def test_pit_deeper_than_slab_rejected():
-    with pytest.raises(ValueError, match="피트 깊이"):
-        StationCADEngine(cfg_with(esc(2, s=120.0, d=-1), mid_t=0.4))
+@pytest.mark.parametrize("curved", [False, True])
+def test_pit_deeper_than_slab_hangs_box(curved):
+    """피트가 아래 슬래브보다 깊으면 (예전 오류) 피트 오프닝 아래 매단 RC 박스 — 바닥 상면 = 트러스 하면, 벽 윗면 = 슬래브 하면"""
+    eng = eng_with(esc(2, s=120.0, d=-1, name="B"), mid_t=0.4, curved=curved)
+    cfg = eng.cfg
+    lay = cfg.escalator_layouts()[0]
+    e = by_name(eng, "B")
+    assert [x.code for x in e.pit_box] == ["FLOOR", "WALL_N", "WALL_P", "WALL_S0", "WALL_S1"]
+    assert lay.pit_floor == 1 and {x.level for x in e.pit_box} == {cfg.station.level_name(1)}
+    sp = lay.spec
+    floor = next(x for x in lay.pit_box if x[0] == "FLOOR")
+    assert floor[6] == pytest.approx(lay.base_level - sp.truss_depth)
+    assert floor[6] - floor[5] == pytest.approx(sp.pit_floor_t)
+    for code, s0, s1, t0, t1, z0, z1 in lay.pit_box[1:]:
+        assert z1 == pytest.approx(cfg.station.floor_level(2) - 0.4) and z0 == pytest.approx(floor[6])
+    for x in e.part(K.TRUSS).shape.strips:                       # 트러스 하면 ≥ 박스 바닥 상면 (각기둥 하면)
+        for s, zb in ((x.s0, x.zb0), (x.s1, x.zb1)):
+            if lay.pit_opening.s_start - 1e-9 <= s <= lay.pit_opening.s_end + 1e-9:
+                pc = e.pit_box[0].piece
+                assert zb >= PM.z_at(cfg, pc, min(max(s, pc.pos_x - pc.shape.length / 2), pc.pos_x + pc.shape.length / 2)) \
+                    + pc.shape.height - 1e-6
+    for x in e.pit_box:                                          # 체적: 공식 = 메쉬
+        p = x.piece
+        assert PM.mesh_volume(PM.mesh_faces(cfg, p)) == pytest.approx(p.shape.volume, rel=1e-4 if curved else 1e-9)
 
 
 def test_platform_escalator_cuts_platform_slab():
@@ -624,10 +645,9 @@ def test_landing_plates_comb_cladding_and_finished_floor():
                     assert x.zt_at(m) <= r.zb_at(m) + 1e-9
     # 피트 깊이 = 트러스 높이 − 마감 높이 (마감 높이만큼 얕아짐) — 마감을 끄면 슬래브(1.0)보다 깊은 트러스도 마감이 있으면 됨
     deep = cfg_with(esc(2, s=120.0, d=-1, name="B", truss_depth=1.25), mid_t=1.2)
-    with pytest.raises(ValueError, match="피트 깊이"):
-        StationCADEngine(deep)
+    assert StationCADEngine(deep).escalators.all_escalators()[0].pit_box       # 1.25 > 1.2 → 매단 피트 박스
     deep.finish_settings = FinishSettings(enabled=True)
-    StationCADEngine(deep)                                              # 1.25 − 0.1 = 1.15 ≤ 1.2
+    assert not StationCADEngine(deep).escalators.all_escalators()[0].pit_box   # 1.25 − 0.1 = 1.15 ≤ 1.2
 
 
 def test_bollards_handrail_black_and_step_plate_textures(tmp_path):

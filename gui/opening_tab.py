@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk
 from gui import pick_buttons as PB
 
+from gui.girder_draft import GirderDraft, GirderDrafts, preview as girder_preview
 from gui.opening_draft import KIND_LABELS, OpeningDraft, OpeningDrafts, slab_choice_label
 
 FONT = ("Malgun Gothic", 9)
@@ -23,6 +24,8 @@ class OpeningTab:
         self.entries = entries_dict
         self.drafts = OpeningDrafts()
         self.entries['opening_drafts'] = self.drafts
+        self.girders = GirderDrafts()                 # 보강 거더 (직접 입력 + 오프닝 둘레 자동)
+        self.entries['girder_drafts'] = self.girders
         self.floor_count = 0
         self._vars = {}            # 테스트/갱신용: (번호, 필드) → StringVar,  (번호, 'slab', n) → BooleanVar
         self._range_vars = []      # (StringVar, OpeningDraft) 범위 표시
@@ -40,6 +43,7 @@ class OpeningTab:
         bar = tk.Frame(self.parent)
         bar.pack(fill="x", padx=15, pady=(6, 2))
         tk.Button(bar, text="+ 오프닝 추가", font=FONT, command=self.add_opening).pack(side="left")
+        tk.Button(bar, text="+ 거더 추가", font=FONT, command=self.add_girder).pack(side="left", padx=(6, 0))
         self.count_var = tk.StringVar(value="")
         tk.Label(bar, textvariable=self.count_var, font=FONT, fg="#1565C0").pack(side="left", padx=10)
 
@@ -86,6 +90,7 @@ class OpeningTab:
         if n == self.floor_count:
             return
         self.drafts.ensure_floors(n)
+        self.girders.ensure_floors(n)
         self.floor_count = n
         self.render()
 
@@ -98,6 +103,15 @@ class OpeningTab:
     # ------------------------------------------------------------------ 편집 동작
     def add_opening(self):
         self.drafts.items.append(OpeningDraft(sta_start=self._default_start_sta()))
+        self.render()
+
+    def add_girder(self):
+        sta = self._default_start_sta()
+        self.girders.items.append(GirderDraft(slab=1, sta0=sta, sta1=f"{float(sta) + 10:g}"))
+        self.render()
+
+    def remove_girder(self, idx):
+        del self.girders.items[idx]
         self.render()
 
     def remove_opening(self, idx):
@@ -123,6 +137,7 @@ class OpeningTab:
             tk.Label(self.body, text="오프닝 없음", fg="#888888", font=FONT).pack(anchor="w", padx=8, pady=6)
         for i, it in enumerate(self.drafts.items):
             self._build_opening(i, it)
+        self._build_girders()
         self.count_var.set(f"오프닝 {len(self.drafts.items)}개" if self.drafts.items else "")
         self.refresh_ranges()
         self.body.update_idletasks()
@@ -168,6 +183,46 @@ class OpeningTab:
             tk.Checkbutton(sf, text=slab_choice_label(self.floor_count, n), variable=var, font=FONT, anchor="w").grid(
                 row=n // SLAB_COLUMNS, column=n % SLAB_COLUMNS, sticky="w", padx=(0, 10))
 
+    def _build_girders(self):
+        """보강 거더 (슬래브 아래 보): 오프닝 둘레 자동 + 직접 입력 목록"""
+        box = tk.LabelFrame(self.body, text=" 보강 거더 (슬래브 아래 보) ", font=FONT_B, fg="#4A148C", padx=6, pady=4)
+        box.pack(fill="x", padx=(5, 8), pady=5)
+        gs = self.girders.settings
+        top = tk.Frame(box)
+        top.pack(fill="x")
+        for attr, label in (("auto", "계단·ESC 오프닝 둘레 자동"), ("stairs", "계단"), ("escalators", "ESC")):
+            var = tk.BooleanVar(value=bool(getattr(gs, attr)))
+            self._vars[("gs", attr)] = var
+            var.trace_add("write", lambda *_, a=attr, v=var: setattr(gs, a, v.get()))
+            tk.Checkbutton(top, text=label, variable=var, font=FONT).pack(side="left", padx=(0, 6))
+        for attr, label in (("width", "폭"), ("depth", "깊이")):
+            tk.Label(top, text=label, font=FONT).pack(side="left")
+            self._entry(top, gs, attr, ("gs", attr), width=5).pack(side="left", padx=(2, 6))
+        tk.Label(box, justify="left", fg="#555555", font=("Malgun Gothic", 8), wraplength=430,
+                 text="• 깊이 = 슬래브 하면 아래 (슬래브 두께 제외). 자동: 오프닝 가장자리 바깥 (벽 쪽·다른 오프닝 위 제외), "
+                      "입구 쪽 거더 아래 머리 높이만큼 오프닝이 길어짐\n"
+                      "• 직접 입력: 축선 두 점 (s 방향 = 두 t 같음, t 방향 = 두 STA 같음), 슬래브 = 그 하면에 매달림").pack(anchor="w")
+        slabs = [slab_choice_label(self.floor_count, n) for n in range(1, self.floor_count + 1)]
+        for i, it in enumerate(self.girders.items):
+            row = tk.Frame(box)
+            row.pack(fill="x", pady=(4, 0))
+            tk.Label(row, text=f"{i + 1}. 이름", font=FONT).pack(side="left")
+            self._entry(row, it, "name", ("g", i, "name"), width=6).pack(side="left", padx=(2, 6))
+            combo = ttk.Combobox(row, values=slabs, state="readonly", width=12, font=FONT)
+            combo.set(slabs[min(max(it.slab, 1), len(slabs)) - 1] if slabs else "")
+            combo.pack(side="left")
+            combo.bind("<<ComboboxSelected>>", lambda e, c=combo, g=it: (setattr(g, "slab", c.current() + 1), self.refresh_ranges()))
+            tk.Button(row, text="삭제", font=FONT, command=lambda k=i: self.remove_girder(k)).pack(side="right")
+            grid = tk.Frame(box)
+            grid.pack(fill="x")
+            for c, (label, attr) in enumerate((("시작 STA", "sta0"), ("t", "t0"), ("끝 STA", "sta1"), ("t", "t1"),
+                                                ("폭", "width"), ("깊이", "depth"))):
+                tk.Label(grid, text=label, font=FONT).grid(row=c // 2, column=(c % 2) * 2, sticky="w")
+                self._entry(grid, it, attr, ("g", i, attr), width=ENTRY_W).grid(row=c // 2, column=(c % 2) * 2 + 1, padx=(2, 12), pady=1)
+            rng = tk.StringVar(value="")
+            self._range_vars.append((rng, it))
+            tk.Label(box, textvariable=rng, font=FONT, fg="#1565C0", anchor="w").pack(fill="x")
+
     def _entry(self, parent, obj, attr, key, width):
         var = tk.StringVar(value=getattr(obj, attr))
         self._vars[key] = var
@@ -181,6 +236,9 @@ class OpeningTab:
     def refresh_ranges(self):
         """오프닝별 범위 표시: 진행방향 STA 범위, 직교방향 범위"""
         for var, it in self._range_vars:
+            if isinstance(it, GirderDraft):
+                var.set(girder_preview(it))
+                continue
             try:
                 sta, ln = float(it.sta_start), float(it.length)
                 tc, w = float(it.t_center), float(it.width)

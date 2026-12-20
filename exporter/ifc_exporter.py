@@ -426,6 +426,21 @@ class IFCExporter:
                    EscalatorPartKind.CLAD_SIDE: ("IfcCovering", "CLADDING"),
                    EscalatorPartKind.CLAD_BOTTOM: ("IfcCovering", "CLADDING")}
 
+    def export_girders(self, girder_engine):
+        """보강 거더: IfcBeam(BEAM, 면 집합) — 매달린 슬래브 아래 층 storey"""
+        at: dict = {}
+        for g in getattr(girder_engine, "girders", []):
+            el = self.file.create_entity(
+                "IfcBeam", GlobalId=ifcopenshell.guid.compress(uuid.UUID(g.guid).hex), Name=g.name,
+                Description=("오프닝 둘레 자동 거더 " + g.auto) if g.auto else "보강 거더", ObjectType=g.type_name,
+                ObjectPlacement=self._placement(), PredefinedType="BEAM",
+                Representation=self._product_shape([self._face_set(self._finish_faces(g.piece))], "Tessellation"))
+            self._assign_material(el, g.material)
+            at.setdefault(g.level, []).append(el)
+        for level, els in at.items():
+            self.file.create_entity("IfcRelContainedInSpatialStructure", GlobalId=ifcopenshell.guid.new(),
+                                    RelatingStructure=self.storeys[level], RelatedElements=els)
+
     def export_escalators(self, escalator_engine: EscalatorEngine):
         """에스컬레이터: IfcTransportElement(ESCALATOR) 가 트러스·스텝(IfcBuildingElementPart), 난간 패널·핸드레일(IfcRailing)을
         IfcRelAggregates 로 묶고, IfcTransportElement 만 시작 층 IfcBuildingStorey 에 포함. 볼라드는 서는 층 storey"""
@@ -487,6 +502,15 @@ class IFCExporter:
                                                            "Tessellation"))
                     self._assign_material(el, b.material)
                     bollards_at.setdefault(b.level, []).append(el)
+                for x in esc.pit_box:                         # 매단 피트 박스 (RC): 내려온 층 storey
+                    floor = x.code == "FLOOR"
+                    el = self.file.create_entity(
+                        "IfcSlab" if floor else "IfcWall", GlobalId=ifcopenshell.guid.compress(uuid.UUID(x.guid).hex),
+                        Name=x.name, Description=f"에스컬레이터 {esc.name} 매단 피트 박스", ObjectType="ESCALATOR_PIT",
+                        ObjectPlacement=self._placement(), PredefinedType="BASESLAB" if floor else "SOLIDWALL",
+                        Representation=self._product_shape([self._face_set(self._finish_faces(x.piece))], "Tessellation"))
+                    self._assign_material(el, x.material)
+                    bollards_at.setdefault(x.level, []).append(el)
             if elements:
                 self.file.create_entity("IfcRelContainedInSpatialStructure", GlobalId=ifcopenshell.guid.new(),
                                         RelatingStructure=storey, RelatedElements=elements)

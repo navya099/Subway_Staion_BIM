@@ -63,6 +63,8 @@ class EscalatorDraft:
     bollard_d: str = f"{_SPEC.bollard_d:g}"         # 볼라드 지름
     bollard_h: str = f"{_SPEC.bollard_h:g}"         # 볼라드 높이
     bollard_dist: str = f"{_SPEC.bollard_dist:g}"   # 끝 뉴얼 → 볼라드 중심 거리
+    pit_wall_t: str = f"{_SPEC.pit_wall_t:g}"       # 매단 피트 박스 벽 두께 (피트가 아래 슬래브보다 깊을 때)
+    pit_floor_t: str = f"{_SPEC.pit_floor_t:g}"     # 매단 피트 박스 바닥 두께
 
     def to_spec(self, where: str, start_station: float) -> EscalatorSpec:
         if self.direction not in _DIR:
@@ -98,6 +100,8 @@ class EscalatorDraft:
             bollard_d=num("bollard_d", "볼라드 지름"),
             bollard_h=num("bollard_h", "볼라드 높이"),
             bollard_dist=_num(self.bollard_dist, where, "볼라드 거리", nonneg=True),
+            pit_wall_t=num("pit_wall_t", "피트 벽 두께"),
+            pit_floor_t=num("pit_floor_t", "피트 바닥 두께"),
             name=self.name.strip())
 
 

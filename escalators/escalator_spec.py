@@ -47,6 +47,7 @@ class EscalatorSpec:
         newel_ext: 난간·핸드레일이 스텝 구간 양끝 너머로 나가는 수평 길이 (m, 상세 3단계), newel_radius: 끝 뉴얼 반원 바깥 반경 (m)
         bollard_count: 승강구 앞 볼라드 수 (양끝 각각, 0 = 없음, 상세 5단계), bollard_d / bollard_h: 볼라드 지름·높이 (m),
         bollard_dist: 끝 뉴얼(핸드레일 고리 바깥 끝) → 볼라드 중심 수평 거리 (m). t 위치 = 두 핸드레일 중심 사이를 수 + 1 등분
+        pit_wall_t / pit_floor_t: 피트가 아래 슬래브 두께보다 깊으면 피트 오프닝 아래에 매단 RC 박스(벽·바닥) 두께 (m)
         단면(스텝 가장자리 → 바깥): 틈 SKIRT_GAP · 스커트 SKIRT_T · (데크 폭 안에서) · 유리 · 바깥 데크(트러스 바깥까지)
         name: 비우면 ES + 일련번호
     """
@@ -79,6 +80,8 @@ class EscalatorSpec:
     bollard_d: float = 0.12
     bollard_h: float = 0.9
     bollard_dist: float = 1.2
+    pit_wall_t: float = 0.3          # 매단 피트 박스 벽 두께 (피트가 아래 슬래브보다 깊을 때만)
+    pit_floor_t: float = 0.3         # 매단 피트 박스 바닥 두께
 
     @property
     def tan(self) -> float:

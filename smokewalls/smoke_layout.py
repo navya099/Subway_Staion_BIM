@@ -40,6 +40,10 @@ def layout_smoke_barriers(cfg) -> list:
         ceil = ceiling_bottom_under(cfg, n, (s0, s1, T0, T1))
         slab = ceiling_rel(st, n)
         top = slab if ceil is None else min(slab, ceil)
+        from girders.girder_layout import girder_rects
+        for (g0, g1, h0, h1), gz in girder_rects(cfg, n):   # 입구 쪽 거더가 있으면 그 하면에 매닮
+            if min(s1, g1) - max(s0, g0) > 1e-9 and min(T1, h1) - max(T0, h0) > 1e-9:
+                top = min(top, gz)
         bot = top - sb.depth
         g0, g1 = (s0 + s1) / 2.0 - sb.glass_t / 2.0, (s0 + s1) / 2.0 + sb.glass_t / 2.0
         parts = {FRAME: [(s0, s1, T0, T1, top - sb.frame_h, top), (s0, s1, T0, T1, bot, bot + sb.frame_h)],

@@ -40,7 +40,7 @@ from walls.wall_engine import WallEngine
 
 
 
-MESH_HOOKS = ("add_platform_mesh", "add_slab_mesh", "add_wall_mesh", "add_column_mesh", "add_stair_mesh", "add_escalator_mesh", "add_passage_mesh", "add_vent_mesh", "add_elevator_mesh", "add_partition_mesh", "add_finish_mesh", "add_entrance_mesh", "add_ext_ev_mesh", "add_tactile_mesh", "add_psd_mesh", "add_sign_mesh", "add_railing_mesh", "add_smoke_mesh", "add_passage_finish_mesh", "add_fixture_mesh", "add_prop_mesh", "add_annex_mesh", "add_linked_mesh", "add_tunnel_mesh", "add_shaft_mesh")
+MESH_HOOKS = ("add_platform_mesh", "add_slab_mesh", "add_wall_mesh", "add_column_mesh", "add_girder_mesh", "add_stair_mesh", "add_escalator_mesh", "add_passage_mesh", "add_vent_mesh", "add_elevator_mesh", "add_partition_mesh", "add_finish_mesh", "add_entrance_mesh", "add_ext_ev_mesh", "add_tactile_mesh", "add_psd_mesh", "add_sign_mesh", "add_railing_mesh", "add_smoke_mesh", "add_passage_finish_mesh", "add_fixture_mesh", "add_prop_mesh", "add_annex_mesh", "add_linked_mesh", "add_tunnel_mesh", "add_shaft_mesh")
 
 
 def add_engine_mesh(engine, msp):
@@ -60,6 +60,8 @@ class StationCADEngine:
         self.slabs = SlabEngine(config)
         self.walls = WallEngine(config)
         self.columns = ColumnEngine(config)
+        from girders.girder_engine import GirderEngine
+        self.girders = GirderEngine(config)                      # 보강 거더 (슬래브 아래 보)
         self.stairs = StairEngine(config)
         self.escalators = EscalatorEngine(config)
         self.elevators = ElevatorEngine(config)
@@ -84,7 +86,7 @@ class StationCADEngine:
         self.slabs.check_columns(self.columns)
         self.stairs.check_columns(self.columns)
         self.escalators.check_columns(self.columns)
-        self.sub_engines = [self.platform, self.slabs, self.walls, self.columns, self.stairs, self.escalators, self.elevators,
+        self.sub_engines = [self.platform, self.slabs, self.walls, self.columns, self.girders, self.stairs, self.escalators, self.elevators,
                             self.passages, self.entrances, self.ext_evs, self.vents, self.rooms, self.finishes, self.tactiles, self.psds, self.signs,
                             self.railings, self.smokes, self.passage_finishes, self.fixtures, self.corridor_fixtures, self.props]
         if self.tunnel.elements:
@@ -391,6 +393,7 @@ class StationCADEngine:
         exporter.export_tunnel(self.tunnel)
         exporter.export_shaft(self.shaft)
         exporter.export_columns(self.columns)
+        exporter.export_girders(self.girders)
         exporter.export_stairs(self.stairs)
         exporter.export_escalators(self.escalators)
         exporter.export_passages(self.passages)

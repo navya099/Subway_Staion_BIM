@@ -528,6 +528,7 @@ class StationBIMApp:
         st.railing_draft = copy.deepcopy(self.stair_tab.railing)
         st.enclosure_draft = copy.deepcopy(self.stair_tab.enclosure)
         st.smoke_draft = copy.deepcopy(self.stair_tab.smoke)
+        st.girder_settings = copy.deepcopy(self.opening_tab.girders.settings)
         st.tactile_settings = copy.deepcopy(self.tactile_tab.drafts.settings)
         st.train_draft = copy.deepcopy(self.platform_tab.train_draft)
         st.psd_draft = copy.deepcopy(self.platform_tab.psd_draft)
@@ -588,6 +589,7 @@ class StationBIMApp:
         self.prop_tab.limit_var.set(st.prop_model_limit)          # 모델 목록은 LIST_DRAFTS
         self.prop_tab.render_models()
         self.tactile_tab.drafts.settings = copy.deepcopy(st.tactile_settings)     # 경로 목록은 LIST_DRAFTS, 탭 render 전에
+        self.opening_tab.girders.settings = copy.deepcopy(st.girder_settings)     # 거더 목록은 LIST_DRAFTS
         self.station_tab.render_widenings()
         for name in DRAFT_TABS:
             tab = getattr(self, name)

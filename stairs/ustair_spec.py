@@ -1,0 +1,63 @@
+import dataclasses
+
+
+@dataclasses.dataclass
+class UStairSpec:
+    """U자 꺾임 계단 (특별피난계단) 1개의 입력 제원 (정거장 로컬 좌표). lower_floor 층에서 upper_floor 층까지 층마다 같은 자리에
+    두 런 + 반층 계단참으로 오른다 (계단실 = 같은 평면을 위아래로 쌓음).
+
+    층마다: 첫 런(A 줄)이 s_start(첫 챌판) 에서 direction 으로 반층 오르고, 끝의 계단참(두 줄 + 사이 폭 전체)에서 돌아
+    둘째 런(B 줄)이 반대 방향으로 위층 바닥까지 오른다 — 위층 도착 = s_start (첫 챌판과 같은 선). 그 층 위 슬래브에는
+    계단실 전체(s_start ~ 계단참 끝 × 두 줄 + 사이) 오프닝이 자동으로 뚫리고, 위층 첫 런은 슬래브 끝에 매달림(그 아래 구멍).
+
+    Attributes:
+        lower_floor / upper_floor: 시작 층 ~ 끝 층 (1 = 최하층, lower < upper ≤ 층수)
+        s_start: 첫 챌판 s (m, 내공 시점 기준) = 위층 도착 선
+        direction: 첫 런이 오르는 방향 (+1 = +s, −1 = −s)
+        t_center: 계단실(두 줄 + 사이) 가운데 t (m, 왼쪽 +)
+        turn: 둘째 런 줄 = 첫 런의 왼쪽(+1) / 오른쪽(−1) (첫 런 오르는 방향 기준)
+        width: 런 폭 (m, 줄마다)
+        gap: 두 줄 사이 폭 (m, 0 이상)
+        riser_max / tread / waist_t / headroom: 직선 계단과 같음 (단수 = 올림(층 높이 / 단높이 상한), 두 런에 나눔)
+        landing_len: 반층 계단참 길이 (m, s 방향)
+        name: 비우면 US + 일련번호 (층마다 '{이름}_{층}')
+    """
+    lower_floor: int = 1
+    upper_floor: int = 2
+    s_start: float = 0.0
+    direction: int = 1
+    t_center: float = 0.0
+    turn: int = 1
+    width: float = 1.2
+    gap: float = 0.2
+    riser_max: float = 0.18
+    tread: float = 0.28
+    landing_len: float = 1.4
+    waist_t: float = 0.2
+    headroom: float = 2.1
+    name: str = ""
+
+    @property
+    def well_width(self) -> float:
+        return 2.0 * self.width + self.gap
+
+    @property
+    def t_lo(self) -> float:
+        return self.t_center - self.well_width / 2.0
+
+    @property
+    def t_hi(self) -> float:
+        return self.t_center + self.well_width / 2.0
+
+    def lane_t(self, lane: str) -> float:
+        """줄 가운데 t: A = 첫 런, B = 둘째 런 (첫 런 왼쪽이면 +turn·direction 쪽)"""
+        off = self.turn * self.direction * (self.width + self.gap) / 2.0
+        return self.t_center + (off if lane == "B" else -off)
+
+
+def resolve_ustair_names(specs: list) -> list[str]:
+    names = [sp.name.strip() or f"US{i}" for i, sp in enumerate(specs, start=1)]
+    dup = sorted({n for n in names if names.count(n) > 1})
+    if dup:
+        raise ValueError(f"U자 계단 이름이 중복됩니다: {', '.join(dup)}")
+    return names

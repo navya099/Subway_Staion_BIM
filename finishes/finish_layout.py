@@ -320,7 +320,7 @@ def layout_room_finishes(cfg, settings, floors: list, room_specs: dict, columns:
         col_rects = [(s - hs, s + hs, t - ht, t + ht) for fn, s, t, hs, ht, r in columns if fn == n and r is None]
         evs = [ev for ev in elevators if ev.lower_floor <= n <= ev.upper_floor]
         ev_rects = [ev.outer_rect() for ev in evs]
-        risers = [x for x in list(stairs) + list(escalators) if x.lower_floor == n]      # 이 층에서 오르는 계단·ESC
+        risers = [x for x in list(stairs) + list(escalators) + cfg.ustair_layouts() if x.lower_floor == n]   # 이 층에서 오르는 계단·ESC
         skip_ops = pit_names | {o.name for o in openings if o.name.endswith("_SHAFT")}      # 둘레 마감 없는 오프닝
         from railings.railing_layout import railing_footprints
         curbs = railing_footprints(cfg, n)                   # 유리난간 경계석 (구조 바닥 위) — 바닥 마감에서 뺌

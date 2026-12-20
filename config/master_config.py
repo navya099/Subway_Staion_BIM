@@ -64,6 +64,7 @@ class StationProjectConfig:
     railing_settings: RailingSettings = dataclasses.field(default_factory=RailingSettings)   # 계단·ESC 오프닝 유리난간
     enclosure_settings: EnclosureSettings = dataclasses.field(default_factory=EnclosureSettings)   # 계단·ESC 옆 벽체 + 하부 창고
     smoke_settings: SmokeBarrierSettings = dataclasses.field(default_factory=SmokeBarrierSettings)   # 계단·ESC 입구 천장 제연경계벽
+    ustairs: list = dataclasses.field(default_factory=list)       # list[UStairSpec]: U자 꺾임 계단 (특별피난계단, 층마다 두 런)
     girders: list = dataclasses.field(default_factory=list)       # list[GirderSpec]: 보강 거더 (슬래브 아래 보, 직접 입력)
     girder_settings: GirderSettings = dataclasses.field(default_factory=GirderSettings)   # 계단·ESC 오프닝 둘레 자동 거더
     tactile_settings: TactileSettings = dataclasses.field(default_factory=TactileSettings)   # 점자블록 (자동 경고 + 유도 경로)
@@ -154,17 +155,20 @@ class StationProjectConfig:
         setattr(self, ATTR, {})
         # 계단·에스컬레이터·오프닝은 선형 표고를 쓰므로 정거장 구간 검사 뒤에 (자동 오프닝도 함께 검사)
         stairs, escs, evs = layout_stairs(self), layout_escalators(self), layout_elevators(self)
+        from stairs.ustair_layout import check_ustair_layouts, layout_ustairs
+        ustairs = layout_ustairs(self)                                         # U자 계단 (층마다 한 배치 — 계단처럼 검사)
         # 계단·ESC 옆 벽체 + 하부 창고 = 자동 실 (계단 시작 앞·도착 지점의 실과 천장은 바뀌지 않아 배치는 그대로)
         self.rooms = self.rooms + enclosure_rooms(self, stairs, escs, evs)
         setattr(self, ATTR, {})
-        all_ops = self.openings + self._auto_openings(stairs, escs, evs)
+        all_ops = self.openings + self._auto_openings(stairs, escs, evs, ustairs)
         check_openings(self.station, all_ops, self)
         check_stair_layouts(self, stairs)
-        check_escalator_layouts(self, escs, stairs)
-        check_elevator_layouts(self, evs, stairs, escs)
+        check_ustair_layouts(self, ustairs, stairs, all_ops)
+        check_escalator_layouts(self, escs, stairs + ustairs)
+        check_elevator_layouts(self, evs, stairs + ustairs, escs)
         from girders.girder_layout import layout_girders
         layout_girders(self)                                                    # 보강 거더 (직접 입력 + 오프닝 둘레 자동) 검사
-        check_room_layouts(self, layout_rooms(self), all_ops, stairs, escs, evs)
+        check_room_layouts(self, layout_rooms(self), all_ops, stairs + ustairs, escs, evs)
         check_finishes(self)
         check_train(self)
         check_psd(self)
@@ -209,9 +213,14 @@ class StationProjectConfig:
         """엘리베이터별 배치 계산 결과 (ElevatorLayout). 엘리베이터·슬래브·승강장 엔진이 같은 결과를 쓴다"""
         return layout_elevators(self)
 
+    def ustair_layouts(self) -> list:
+        """U자 계단(특별피난계단) 층별 배치 (UStairLayout — 직선 계단 배치와 같은 속성, 계단 엔진이 함께 씀)"""
+        from stairs.ustair_layout import layout_ustairs
+        return layout_ustairs(self)
+
     @staticmethod
-    def _auto_openings(stairs: list, escs: list, evs: list = ()) -> list:
-        out = [lay.opening for lay in stairs]
+    def _auto_openings(stairs: list, escs: list, evs: list = (), ustairs: list = ()) -> list:
+        out = [lay.opening for lay in list(stairs) + list(ustairs)]
         for lay in escs:
             out.append(lay.opening)
             if lay.pit_opening:
@@ -222,7 +231,7 @@ class StationProjectConfig:
     def all_openings(self) -> list:
         """직접 입력한 오프닝 + 계단·에스컬레이터·엘리베이터가 자동으로 뚫는 오프닝 (슬래브 엔진이 이 목록으로 슬래브를 뚫는다)"""
         return list(self.openings) + self._auto_openings(self.stair_layouts(), self.escalator_layouts(),
-                                                         self.elevator_layouts())
+                                                         self.elevator_layouts(), self.ustair_layouts())
 
     def passage_layouts(self) -> list:
         """출구통로별 배치 계산 결과 (PassageLayout). 통로·벽체 엔진이 같은 결과를 쓴다"""

@@ -370,7 +370,8 @@ class IFCExporter:
                 ifc_stair = self.file.create_entity(
                     "IfcStair", GlobalId=ifcopenshell.guid.compress(uuid.UUID(stair.guid).hex),
                     Name=stair.name, Description=f"{stair.level} → 위층, 승강장 위" if stair.on_platform else f"{stair.level} → 위층",
-                    ObjectType=stair.type_name, PredefinedType="STRAIGHT_RUN_STAIR",
+                    ObjectType=stair.type_name,
+                    PredefinedType="HALF_TURN_STAIR" if stair.family_name == "콘크리트-U자계단" else "STRAIGHT_RUN_STAIR",
                     ObjectPlacement=self._create_local_placement(s0, t0, stair.pos_z) if self.config.align.is_straight
                     else self._placement(stair.pos_z))
                 parts = []

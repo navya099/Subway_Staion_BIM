@@ -13,7 +13,7 @@ xvfb-run -a python -m pytest -q     # 전체 테스트 (GUI 포함, 디스플레
 python -m pyflakes <소스 디렉터리>   # 소스는 경고 0 유지 (tests/ 에는 기존 미사용 import 경고가 일부 있음)
 ```
 
-- 현재 기준 **테스트 1665개 통과** (GUI 154개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
+- 현재 기준 **테스트 1670개 통과** (GUI 155개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
 - 코드 전체에서 길이 단위는 **m**, 각도 내부 단위는 rad.
 - 패키지 폴더에는 `__init__.py` 를 두지 않는다 (네임스페이스 패키지로 통일).
 
@@ -69,7 +69,7 @@ trains/                     열차: spec(CarDoor·Car·Train·TrainStop·TrainSe
 tactiles/                   점자블록: spec(TactileSettings·TactilePathSpec), layout(자동 점형·유도 경로 → 층별 겹치지 않는 평면 사각형 + 검증), engine
 openings/                   슬래브 오프닝: kind, spec(입력), data(BIM), decompose(분해), opening_check(검증)
 girders/                    보강 거더(슬래브 아래 보): girder_spec(직접 입력 GirderSpec·자동 GirderSettings·girder_drop), girder_layout(직접·오프닝 둘레 자동 배치 + 검사, girder_rects), girder_engine(BIM·3D·2D)
-stairs/                     직선 계단: spec(입력), layout(단수·런/계단참·띠·자동 오프닝 계산), finish(계단 마감: 경사 슬래브 + 계단석), enclosure(옆 벽체·하부 창고 = 자동 실), check(검증), data/shape/package/engine
+stairs/                     직선 계단: spec(입력), layout(단수·런/계단참·띠·자동 오프닝 계산), ustair_spec·ustair_layout(U자 꺾임 계단 = 특별피난계단, 층별 배치·검사), finish(계단 마감: 경사 슬래브 + 계단석), enclosure(옆 벽체·하부 창고 = 자동 실), check(검증), data/shape/package/engine
 escalators/                 에스컬레이터: spec(입력·형상 상수), layout(WP·부재 띠·위층 오프닝·하부 피트), check(검증·간섭), data/package/engine
 elevators/                  엘리베이터: spec(승강로·카·문 입력), layout(정지 바닥·피트/천장 채움·출입구·슬래브 오프닝), check(검증·간섭), data/engine; 외부 EV: ext_ev(입력·위치 기준·배치), ext_ev_engine, ext_ev_overlap(입체 겹침)
 passages/                   출구통로: spec(경로 꼭짓점 입력), layout(경로 해석·연귀·부재 조각·측벽 오프닝), stair(통로 안 계단 구간 → 출입구 모양 배치), check(검증·간섭), data/package/engine
@@ -159,7 +159,15 @@ samples/                    예제 선형(JSON/xyz/LandXML, 실제 Civil 3D 파�
   - 함께 고친 결함: `@cached_layout("escalators")` 가 `layout_escalators` 가 아닌 `check_escalator_shape` 에 붙어 있어 에스컬레이터 배치가 캐시되지 않았음.
   - 단순화: 직접 거더끼리 교차·기둥 속 거더 체적 중복, 칸막이벽과 거더·피트 박스 간섭 검사 없음, 피트 박스 벽 마감 없음.
   - 검증(테스트): 수직구 지그재그 ESC 4대 피트 박스·자동 거더 16개 + 직접 거더 체적 = 공식 = 메쉬 = IFC, 무작위 점 12만 개로 트러스·피트 박스·거더·슬래브 겹침 없음, 입구 거더 하면 ~ 스텝 코 선 ≥ 머리 높이, 제연경계벽 윗면 = 거더 하면, 천장판 넓이 감소 = 거더 평면, 오류.
-  - 다음(사용자 지정 단계): 2단계-2 U자 특별피난계단(층마다 두 런 + 계단참, 자동 오프닝), EV 6대(기존 엘리베이터 입력으로 배치), 3단계 원에 맞춘 실·마감, 4단계 6호선 연결통로·외부 E/S·계단·환기구.
+- **원형 수직구 2단계-2: U자 꺾임 계단 = 특별피난계단(`stairs/ustair_spec.py`·`ustair_layout.py`, 사용자 지정 — 층마다 두 런 + 반층 계단참, 자동 오프닝, 계단실 벽은 3단계)**: `cfg.ustairs = [UStairSpec(lower_floor ~ upper_floor, s_start = 첫 챌판 = 위층 도착 선, direction 첫 런, t_center = 계단실 가운데, turn = 둘째 런이 첫 런의 왼쪽 +1 / 오른쪽 −1, width 1.2 런 폭, gap 0.2 두 줄 사이, riser_max 0.18, tread 0.28, landing_len 1.4 (≥ 런 폭), waist_t, headroom, name — 비우면 US{k})]` (개착 정거장에도 쓸 수 있음).
+  - 층 k(시작 ~ 끝 − 1)마다 `UStairLayout`(이름 `{이름}_{층}`, 직선 계단 StairLayout 과 같은 속성 — 띠·걷는 면이 이미 s 좌표, `s_at` = 그대로): 단수 = 올림(층 높이 / 단높이 상한)(≥ 4), A 런 = 올림(n/2) 단, B 런 = 나머지. A 런(A 줄)은 직선 계단 띠(`stair_part_strips`)로 s_start 에서 반층까지(마지막 디딤판 끝 = 계단참 시작), 계단참 = 계단실 폭 전체 × landing_len(상면 반층, 연직 두께 = 런과 같은 허리 두께/cos), B 런(B 줄)은 반대 방향으로 위층 바닥까지 — 첫 챌판을 s_start + d·nB·g 에 두어 **위층 도착 = s_start**(nA > nB 면 B 줄 첫 챌판 앞 한 칸은 계단참 높이 띠). 높이차는 같은 s 에서 재서 종단구배 무관.
+  - 오프닝: 슬래브 k 에 계단실 전체(s_start ~ 계단참 끝 × 두 줄 + 사이, `OpeningKind.STAIR`, 이름 = 층 배치 이름) → `all_openings`. 그래서 위층 첫 런은 바닥 없이 매달림(하면 = 디딤판 안쪽 모서리 선 − 연직 두께, 슬래브 끝면에 맞닿음), 최하층 첫 런만 바닥 위에서 잘림.
+  - 계단 엔진이 직선 계단과 함께(`stair_layouts() + ustair_layouts()`): StairData(가족 `콘크리트-U자계단`, 런 2 + 계단참 1, 부재마다 줄 t 범위), 3D STRUCT_STAIR, 횡단·종단·평면(런마다 그 줄), IFC IfcStair **HALF_TURN_STAIR** ⊃ IfcStairFlight·IfcSlab LANDING. 바닥 마감은 이 층에서 오르는 계단처럼 접지 구간을 뺌.
+  - 검사: 형식·층 범위(시작 < 끝)·방향·둘째 런 쪽·치수·계단참 ≥ 런 폭, 계단실·층 계단참(첫 챌판 앞 런 폭)이 그 층 내공 안(원형 층은 원), **층 사이 머리 높이**(걷는 면 ~ 위층 U자 계단 부재 하면, 맨 위층은 그 위 슬래브 하면, 같은 줄끼리), 같은 층 직선 계단·다른 U자 계단과 겹침, 서 있는 슬래브의 다른 오프닝 위(자기 아래층 계단실 제외), 그 계단실 오프닝 위에 서는 직선 계단, 벽 마감 표면(`check_wall_clearance`), 그리고 계단 목록으로 넘겨 ESC·EV·칸막이벽·피트 박스 겹침.
+  - 단순화(3단계 이후): 계단실 벽·문(부속실), 계단 마감·난간·점자·제연경계벽·자동 거더는 직선 계단만, 오프닝 둘레 천장 막이는 네 변 모두.
+  - GUI 7.계단 탭 [+ U자 계단] → 'U자 계단 k (특별피난계단)' 묶음(이름·층 ~ 층·첫 런 방향·둘째 런 왼쪽/오른쪽·첫 챌판 STA·계단실 가운데 t·런 폭·두 줄 사이·단높이 상한·단너비·계단참 길이·슬래브 두께·머리 높이·[위치 선택], 층 높이별 단수·계단실 길이 안내), `UStairDraft`(gui/ustair_draft.py), 프로젝트 파일 `ustair_drafts`.
+  - 검증(테스트): 두 방향·두 쪽에서 층마다 단높이 × 단수 = 층 높이, 계단참 높이·하면, 위층 도착 = 첫 챌판 선, 위층 첫 런 매달림, 부재 체적 띠 = 메쉬 = IFC, 슬래브 체적 감소 = Σ 계단실 넓이 × 중간 슬래브 두께, 무작위 점 15만 개로 U자 계단·슬래브 겹침 없음, 오류.
+  - 다음(사용자 지정 단계): EV 6대(기존 엘리베이터 입력으로 배치), 3단계 원에 맞춘 실·마감, 4단계 6호선 연결통로·외부 E/S·계단·환기구.
 - **지표 EL(정거장 공통)**: `StationParameters.ground_el`(절대 표고, None = 지표 없음 — 평탄 지표 하나). 1.선형 탭 '지표 EL'(비우면 없음). 쓰는 곳: 수직구로 끝나는 환기구 상단(= 지표 + `VentSpec.protrusion`), 출입구(`EntranceSpec.ground_el` 이 None 이면 공통값, 둘 다 없으면 오류). 본체 토피 검사·지형 자료는 아직 없음.
 - **구조물 확폭(1단계: 구조, `config/widening.py`, `cfg.widenings`)**: `WidenSpec`(쪽 +1 = +t / −1 = −t, 적용 층(비면 모든 층), 완전 확폭 구간 `s_start`~`s_end`(None = 시점·종점 끝까지, 단부 벽도 넓어짐), 확폭량, 시작/끝 사선 전이 길이(None = 확폭량 = 45°, 0 = 직각 계단)). 실무 도면 사례: ESC 구간 국부 확폭(사선 전이), 정거장 끝까지 넓어지는 구간. 벽 밖 엘리베이터·특별피난계단 박스는 '본체 밖 구조물' 단계에서.
   - **종류 `WidenSpec.kind`**: `clear` = 내공 확폭(내공면이 이동, 아래 설명) | `wall` = **벽체 두께 증가**(내공면 고정, 벽 바깥면만 W/2 + 벽 두께 + e(s), 전이부는 바깥면만 사선 — 실무 ESC 구간 사례). 바깥면 = `outer_polyline` = 내공면을 띄운 선과 두께 증가 선의 위 포락선(`_envelope`). `wall` 은 측벽·단부 벽·바닥/천장 슬래브 외곽·위층이 두꺼워질 때의 중간 슬래브 받침만 바뀌고 내공(승강장·실·마감·검사)은 그대로 — 승강장은 `clear` 만(`specs_for(..., kind)`). 같은 층·쪽은 종류가 달라도 겹치면 오류. GUI 확폭 표 '종류' 칸(내공 확폭 | 벽체 두께).

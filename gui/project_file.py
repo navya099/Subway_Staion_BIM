@@ -26,6 +26,7 @@ from gui.finish_draft import FinishTypeDraft, StairFinishDraft, default_drafts
 from gui.railing_draft import RailingDraft
 from gui.enclosure_draft import EnclosureDraft
 from gui.smoke_draft import SmokeDraft
+from gui.ustair_draft import UStairDraft, UStairDrafts
 from gui.girder_draft import GirderDraft, GirderDrafts, GirderSettingsDraft
 from gui.opening_draft import OpeningDraft, OpeningDrafts
 from gui.passage_draft import PassageDraft, PassageDrafts, StairSegDraft, VertexDraft
@@ -65,7 +66,7 @@ LIST_DRAFTS = {"opening_drafts": (OpeningDrafts, OpeningDraft), "stair_drafts": 
                "prop_drafts": (PropDrafts, PropDraft), "prop_models": (ModelDrafts, ModelDraft),
                "annex_drafts": (AnnexDrafts, AnnexDraft), "link_drafts": (LinkDrafts, LinkDraft),
                "transfer_drafts": (TransferDrafts, TransferDraft), "incline_drafts": (InclineDrafts, InclineDraft),
-               "girder_drafts": (GirderDrafts, GirderDraft)}
+               "girder_drafts": (GirderDrafts, GirderDraft), "ustair_drafts": (UStairDrafts, UStairDraft)}
 
 
 # ====================================================================== 초안 dataclass ↔ JSON
@@ -256,6 +257,7 @@ class ProjectState:
     link_drafts: list = field(default_factory=list)                              # 정거장 연결 측벽 개구부 (LinkDraft)
     transfer_drafts: list = field(default_factory=list)                          # 환승통로 (TransferDraft)
     incline_drafts: list = field(default_factory=list)                           # 경사갱 (InclineDraft)
+    ustair_drafts: list = field(default_factory=list)                            # U자 꺾임 계단 (UStairDraft, 계단 탭)
     girder_drafts: list = field(default_factory=list)                            # 보강 거더 직접 입력 (GirderDraft, 오프닝 탭)
     girder_settings: GirderSettingsDraft = field(default_factory=GirderSettingsDraft)   # 오프닝 둘레 자동 거더
     prop_models: list = field(default_factory=list)                              # 비품 외부 모델 (ModelDraft, 파일 경로만)

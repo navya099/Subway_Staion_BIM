@@ -10,6 +10,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import math
+
 import ifcopenshell
 import numpy as np
 import pytest
@@ -211,3 +213,132 @@ def test_girder_drawings():
     if doc is not None:
         layers = {x.dxf.layer for x in doc.modelspace()}
         assert "STRUCT_GIRDER" in layers
+
+
+# ====================================================================== 2단계-2: U자 꺾임 계단 (특별피난계단)
+from stairs.ustair_spec import UStairSpec                                     # noqa: E402
+from stairs.stair_spec import StairSpec                                       # noqa: E402
+
+
+def ucfg(**kw):
+    cfg = shaft_cfg()
+    args = dict(lower_floor=1, upper_floor=5, s_start=9.0, direction=1, t_center=-8.0, turn=1)
+    args.update(kw)
+    cfg.ustairs = [UStairSpec(**args)]
+    return cfg
+
+
+@pytest.mark.parametrize("d,turn", [(1, 1), (-1, -1)])
+def test_ustair_floors_geometry_volumes_ifc(tmp_path, d, turn):
+    """층마다 A 런 → 반층 계단참 → B 런, 위층 도착 = 첫 챌판 선, 계단실 전체 오프닝, 위층 첫 런은 매달림.
+    체적 띠 공식 = 메쉬 = IFC, 슬래브 체적 감소 = 계단실 넓이 × 중간 슬래브 두께, 무작위 점으로 계단·슬래브 겹침 없음"""
+    s0 = 9.0 if d > 0 else 21.0
+    cfg = ucfg(s_start=s0, direction=d, turn=turn)
+    e = StationCADEngine(cfg)
+    st = cfg.station
+    lays = cfg.ustair_layouts()
+    sp = cfg.ustairs[0]
+    assert [x.name for x in lays] == [f"US1_{st.level_name(k)}" for k in range(1, 5)]
+    ta, tb = sp.lane_t("A"), sp.lane_t("B")
+    assert (tb - ta) * d * turn > 0                                     # 둘째 런 = 첫 런 왼쪽(turn +1) — 진행방향 기준
+    lv = cfg.lv(s0) - st.offset
+    for lay in lays:
+        k = lay.lower_floor
+        fa, land, fb = lay.parts
+        na, nb = lay.flight_risers
+        r, g = lay.riser, sp.tread
+        assert na + nb == lay.n_risers and na - nb in (0, 1) and r <= sp.riser_max + 1e-12
+        assert r * lay.n_risers == pytest.approx(st.floor_heights[k - 1])
+        e0 = lv + st.floor_level(k)
+        assert land.strips[0].zt == pytest.approx(e0 + na * r)
+        band = sp.waist_t * math.hypot(1.0, r / g)
+        assert land.strips[0].zb0 == pytest.approx(e0 + na * r - band)
+        assert land.t_range == pytest.approx((sp.t_lo, sp.t_hi))
+        assert fa.t_range == pytest.approx((ta - sp.width / 2, ta + sp.width / 2))
+        top = max(fb.strips, key=lambda x: x.zt)                        # B 런 위층 도착 디딤판 끝 = 첫 챌판 선
+        assert top.zt == pytest.approx(lv + st.floor_level(k + 1))
+        assert (top.s0 if d > 0 else top.s1) == pytest.approx(s0)
+        first = min(fa.strips, key=lambda x: x.zt)                       # A 런 첫 띠
+        edge = first.zb0 if d > 0 else first.zb1
+        if k == 1:
+            assert edge == pytest.approx(e0)                            # 최하층: 바닥 위에서 잘림
+        else:
+            assert edge == pytest.approx(e0 - band)                     # 위층: 매달림 (그 아래 계단실 오프닝)
+        op = lay.opening
+        assert op.slabs == [k] and (op.s_start, op.s_end) == pytest.approx(lay.s_range)
+        assert lay.s_range[1] - lay.s_range[0] == pytest.approx(na * g + sp.landing_len)
+    stairs = {s.name: s for s in e.stairs.all_stairs()}
+    for lay in lays:
+        s = stairs[lay.name]
+        assert s.family_name == "콘크리트-U자계단" and len(s.parts) == 3
+        for p in s.parts:
+            mesh = PM.mesh_volume([f for q in part_faces(cfg, p) for f in q])
+            assert mesh == pytest.approx(p.shape.volume, rel=1e-9)
+    path = str(tmp_path / "u.ifc")
+    e.generate_ifc(path)
+    f = ifcopenshell.open(path)
+    us = [x for x in f.by_type("IfcStair") if x.PredefinedType == "HALF_TURN_STAIR"]
+    assert len(us) == 4
+    vols = {x.Name: ifc_world_volume(x) for t in ("IfcStairFlight", "IfcSlab") for x in f.by_type(t)}
+    for s in stairs.values():
+        for p in s.parts:
+            assert vols[p.name] == pytest.approx(p.shape.volume, rel=1e-6), p.name
+    # 슬래브 체적 감소 = Σ 계단실 넓이 × 중간 슬래브 두께
+    base = StationCADEngine(shaft_cfg())
+
+    def slab_vol(eng):
+        return sum(s.net_volume for pk in eng.slabs.slab_packages for s in pk.slabs)
+    holes = sum((x.s_range[1] - x.s_range[0]) * sp.well_width * st.mid_t for x in lays)
+    assert slab_vol(base) - slab_vol(e) == pytest.approx(holes, rel=1e-9)
+    # 무작위 점: U자 계단 띠(층마다)·슬래브 서로 겹침 없음
+    members = [(p.name, _convex(q)) for s in stairs.values() for p in s.parts for q in part_faces(cfg, p)]
+    members += [(sl.name, _convex(fc)) for pk in e.slabs.slab_packages for sl in pk.slabs for m in sl.members
+                for fc in _chunks_of(cfg, m)]
+    rng = np.random.default_rng(7)
+    n = 150000
+    lo = np.array(cfg.to_world(min(lay.s_range[0] for lay in lays), sp.t_lo))
+    hi = np.array(cfg.to_world(max(lay.s_range[1] for lay in lays), sp.t_hi))
+    a, b = np.minimum(lo, hi) - 0.5, np.maximum(lo, hi) + 0.5
+    P = np.column_stack([rng.uniform(a[0], b[0], n), rng.uniform(a[1], b[1], n), rng.uniform(74.0, 106.0, n)])
+    owner, bad = _overlaps(members, P)
+    assert not bad, bad[:5]
+    hit = {members[k][0] for k in set(owner.tolist()) if k >= 0}
+    assert any("_FLIGHT2" in h for h in hit) and any("_LANDING1" in h for h in hit)
+
+
+def test_ustair_plan_section_profile():
+    cfg = ucfg()
+    e = StationCADEngine(cfg)
+    sp = cfg.ustairs[0]
+    plan = [it for it in e.stairs.plan_items(2.0, 2) if it.name.startswith("US1_B5F_")]
+    lanes = {round((it.pts[0][1] + it.pts[2][1]) / 2, 6) for it in plan if "FLIGHT" in it.name} if plan and plan[0].pts else None
+    assert plan
+    if lanes:
+        assert lanes == {round(sp.lane_t("A"), 6), round(sp.lane_t("B"), 6)}
+    assert any(it.name.startswith("US1_") for it in e.stairs.section_items(12.0))
+    assert any(it.layer == "PROF_CONCRETE" for it in e.stairs.profile_items(sp.lane_t("A")) if it.name.startswith("US1_"))
+
+
+def test_ustair_errors():
+    def bad(msg, **kw):
+        cfg = ucfg(**kw)
+        with pytest.raises(ValueError, match=msg):
+            cfg.validate()
+    bad("범위", lower_floor=3, upper_floor=3)
+    bad("범위", upper_floor=7)
+    bad("내공", t_center=-12.5)                                         # 원 밖
+    bad("계단참 길이", landing_len=1.0)
+    bad("머리 높이", headroom=6.5)
+    bad("둘째 런", turn=0)
+    cfg = ucfg(lower_floor=3)
+    cfg.stairs = [StairSpec(lower_floor=3, s_start=10.0, t_center=-8.0, width=2.0)]
+    with pytest.raises(ValueError, match="서로 겹칩니다"):
+        cfg.validate()
+    cfg = ucfg(upper_floor=2)                                           # B6F 만 — B5F 계단이 계단실 오프닝 위
+    cfg.stairs = [StairSpec(lower_floor=2, s_start=10.0, t_center=-8.0, width=2.0)]
+    with pytest.raises(ValueError, match="계단실 오프닝 위"):
+        cfg.validate()
+    cfg = ucfg()
+    cfg.ustairs.append(UStairSpec(lower_floor=2, upper_floor=4, s_start=9.0, t_center=-7.0, name="X"))
+    with pytest.raises(ValueError, match="겹칩니다"):
+        cfg.validate()

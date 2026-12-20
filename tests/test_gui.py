@@ -2479,3 +2479,31 @@ def test_girder_input_in_opening_tab_and_project_file(app, monkeypatch, tmp_path
     tab._vars[("g", 0, "t1")].set("-4")                                 # 사선 → 오류
     with pytest.raises(ValueError, match="s 방향"):
         TkAdapter.collect_entries(app.entries)
+
+
+def test_ustair_input_in_stair_tab_and_project_file(app, monkeypatch, tmp_path):
+    """계단 탭 '+ U자 계단': 층 범위·방향·둘째 런 쪽·첫 챌판 STA·치수 → UStairSpec (STA → s), 프로젝트 파일 저장·복원"""
+    set_floors(app, 3)
+    set_entry(app, "start_station", "100")
+    tab = app.stair_tab
+    tab.add_ustair()
+    app.root.update()
+    it = tab.ustairs.items[0]
+    assert (it.lower_floor, it.upper_floor) == (1, 3)
+    for key, text in (("name", "피난1"), ("sta_start", "120"), ("t_center", "-5"), ("width", "1.3")):
+        tab._vars[("u", 0, key)].set(text)
+    tab._combos[("u", 0, "turn")].set("오른쪽")
+    tab._combos[("u", 0, "turn")].event_generate("<<ComboboxSelected>>")
+    app.root.update()
+    assert "단" in tab._u_info[0][0].get()
+    cfg = TkAdapter.collect_entries(app.entries, validate=False)
+    (u,) = cfg.ustairs
+    assert (u.name, u.lower_floor, u.upper_floor, u.turn, u.width) == ("피난1", 1, 3, -1, 1.3)
+    assert u.s_start == pytest.approx(20.0) and u.t_center == -5.0
+    before = app.collect_state()
+    path = str(tmp_path / "u.ssbim")
+    patch_files(monkeypatch, save_path=path, answer=False)
+    assert app.on_save() and app.on_new() and tab.ustairs.items == []
+    assert app.on_open(path)
+    assert app.collect_state().key() == before.key()
+    assert tab._vars[("u", 0, "sta_start")].get() == "120" and tab._combos[("u", 0, "turn")].get() == "오른쪽"

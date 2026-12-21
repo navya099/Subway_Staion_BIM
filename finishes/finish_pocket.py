@@ -8,6 +8,7 @@ trap 이 있으면 사다리꼴 (helper.trap_region 형식의 (t0, t1 @ s0, t0, 
 from config.widening import band, inner_polyline, offset_polyline, on_inner_face
 from helper import trap_region as T
 from openings import decompose
+from shafts.shaft_layout import circular_floor, ring_bands
 
 _EPS = 1e-6
 
@@ -114,6 +115,15 @@ def finish_trap_room(cfg, room, rf, ft, ctx):
             primary += [(p, "side", side) for p in T.intersect(pick(band_face), region)]
             gaps += T.intersect(pick(band_gap), region) if band_gap else []
             face_regs += T.intersect(pick(band_full), region)
+        # 원형 수직구 층: 라이닝 안쪽 면 (다각형 변마다 곧은 패널, 꼭짓점 연귀 — 사용자 지정), 연결통로 자리는 구멍
+        ring = []
+        if circular_floor(cfg, n):
+            for poly, holes in ring_bands(cfg, gap, face):
+                ring += [(p, "ring", holes) for p in T.intersect(T.polygon(poly), region)]
+            if gap > _EPS:
+                gaps += T.intersect([p for poly, _ in ring_bands(cfg, 0.0, gap) for p in T.polygon(poly)], region)
+            face_regs += T.intersect([p for poly, _ in ring_bands(cfg, 0.0, face) for p in T.polygon(poly)], region)
+        ring_regs = [x[0] for x in ring]
         lines = ctx["lines"]
         for a, b, nrm in segs:
             vertical = abs(a[0] - b[0]) < _EPS
@@ -154,16 +164,28 @@ def finish_trap_room(cfg, room, rf, ft, ctx):
         prim_regs = [x[0] for x in primary]
         pieces = []
         wall_ops = ctx["wall_ops"]
-        for group, cut_by in ((primary, []), (secondary, prim_regs)):
+        for group, cut_by in ((ring, []), (primary, ring_regs), (secondary, prim_regs + ring_regs)):
             for item in group:
                 p = item[0]
-                for q in T.subtract(T.subtract(T.subtract([p], obstacles), gaps), cut_by) if (obstacles or gaps or cut_by) else [p]:
+                own_gaps = [] if item[1] == "ring" else gaps         # 원 띠가 우선 (다른 벽 마감 이격 공간에 걸려도 그대로)
+                for q in T.subtract(T.subtract(T.subtract([p], obstacles), own_gaps), cut_by) if (obstacles or own_gaps or cut_by) else [p]:
                     for zt, zb in zones:
                         for zz in T.intersect([q], [zt]):
                             z0 = zb + ft.ffl + w.z0
                             z1 = wall_top if w.z1 is None else min(wall_top, zb + ft.ffl + w.z1)
                             if wall_top <= z0 + _EPS:
                                 raise ValueError(f"실 {room.name}: 벽 마감 높이가 0 이하입니다 (바닥 마감 높이·걸레받이 높이·천장 높이 확인)")
+                            if item[1] == "ring":                    # 라이닝: 연결통로 높이 구멍
+                                lo = z0
+                                for h0, h1 in sorted(item[2]):
+                                    if h0 > lo + _EPS:
+                                        pieces.append(_out(zz, lo, min(h0, z1)))
+                                    lo = max(lo, h1)
+                                    if lo >= z1 - _EPS:
+                                        break
+                                if lo < z1 - _EPS:
+                                    pieces.append(_out(zz, lo, z1))
+                                continue
                             if item[1] == "side":                    # 측벽: 본체 측벽 오프닝 (출구통로·환기구)
                                 side = item[2]
                                 holes = [x for o in wall_ops if o[1] == n and o[2] == side for x in room_wall_holes(cfg, o, w.skirt)]

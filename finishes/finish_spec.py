@@ -152,6 +152,8 @@ def default_finishes() -> dict:
                    ceiling_material="방수 천장판"),
         FinishType("창고", floor_material="타일", wall_t=0.0, wall_material="콘크리트 면처리", ceiling=False),
         FinishType("통로", **panel),
+        FinishType("특별피난계단", wall_t=0.0, wall_material="도장", ceiling=False),    # 계단실: 벽 도장·천장 없음 (U자 계단)
+        FinishType("부속실", **panel),
         FinishType("기타", **panel),
         FinishType(FALLBACK, **panel),
     ]

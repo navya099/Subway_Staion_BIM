@@ -44,6 +44,23 @@ class StairFinishData(CommonBIMData):
 
 
 @dataclass
+class StairRailingData(CommonBIMData):
+    """U자 계단 난간 부재 1종 (stairs.ustair_railing.RailPart — 가운데 난간 기둥·핸드레일·하부 레일·살대·꺾임, 벽 핸드레일·받침).
+    IFC: group 마다 IfcRailing(GUARDRAIL / HANDRAIL) ⊃ IfcMember. shape.strips 는 서로 떨어져 있음 (면 집합)
+    Attributes:
+        code: ustair_railing.CODES 키, group: GUARD_A / GUARD_B / WALL_A / WALL_B
+    """
+    code: str = ""
+    group: str = ""
+    t_range: tuple = (0.0, 0.0)
+    shape: Optional[StairPartShape] = None
+
+    @property
+    def volume(self) -> float:
+        return self.shape.volume if self.shape else 0.0
+
+
+@dataclass
 class StairData(CommonBIMData):
     """직선 계단 1개 (IFC: IfcStair 가 런·계단참을 묶음). level = 계단이 시작되는 층 이름
     Attributes:
@@ -67,6 +84,7 @@ class StairData(CommonBIMData):
     opening_name: str = ""
     parts: list = field(default_factory=list)
     finishes: list = field(default_factory=list)
+    railings: list = field(default_factory=list)      # StairRailingData (U자 계단 난간)
 
     @property
     def flights(self) -> list:

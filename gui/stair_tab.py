@@ -5,7 +5,7 @@ from gui import pick_buttons as PB
 from gui.stair_draft import DIRECTIONS, StairDraft, StairDrafts, floor_choice_label, preview
 from gui.enclosure_draft import NUM_FIELDS as ENC_NUM, EnclosureDraft, preview as enc_preview
 from gui.smoke_draft import NUM_FIELDS as SMOKE_NUM, SmokeDraft, preview as smoke_preview
-from gui.ustair_draft import NUM_FIELDS as U_NUM, TURNS, UStairDraft, UStairDrafts, floor_label, preview as u_preview
+from gui.ustair_draft import ENC_FIELDS as U_ENC, NUM_FIELDS as U_NUM, TURNS, UStairDraft, UStairDrafts, floor_label, preview as u_preview
 from gui.railing_draft import NUM_FIELDS as RAIL_NUM, TEXT_FIELDS as RAIL_TEXT, RailingDraft, preview as rail_preview
 
 FONT = ("Malgun Gothic", 9)
@@ -272,6 +272,25 @@ class StairTab:
             tk.Label(grid, text=label, font=FONT).grid(row=r, column=col * 2, sticky="w")
             self._entry(grid, it, attr, ("u", i, attr), ENTRY_W).grid(row=r, column=col * 2 + 1, padx=(2, 12), pady=1)
         PB.button(grid, "위치 선택", lambda k=i, d=it: self.pick_ustair(k, d)).grid(row=0, column=4, padx=(8, 0))
+        chk = tk.Frame(box)
+        chk.pack(fill="x", pady=(4, 0))
+        for attr, text in (("enclose", "계단실 벽·부속실"), ("rail", "가운데 난간"), ("wall_rail", "벽 핸드레일")):
+            var = tk.BooleanVar(value=bool(getattr(it, attr)))
+            self._vars[("u", i, attr)] = var                # 지역 변수면 GC 로 trace 가 사라짐
+
+            def on_chk(*_, a=attr, v=var, d=it):
+                setattr(d, a, bool(v.get()))
+                self.refresh_info()
+            var.trace_add("write", on_chk)
+            tk.Checkbutton(chk, text=text, variable=var, font=FONT).pack(side="left", padx=(0, 8))
+        enc = tk.Frame(box)
+        enc.pack(fill="x", pady=(2, 0))
+        for n, (attr, label) in enumerate(U_ENC):
+            r, col = divmod(n, 3)
+            tk.Label(enc, text=label, font=FONT).grid(row=r, column=col * 2, sticky="w")
+            self._entry(enc, it, attr, ("u", i, attr), ENTRY_W).grid(row=r, column=col * 2 + 1, padx=(2, 10), pady=1)
+        tk.Label(enc, text="(층 계단참 비우면 런 폭, 부속실 0 = 없음)", font=FONT, fg="#666").grid(row=1, column=4, columnspan=2,
+                                                                                    sticky="w")
         info = tk.StringVar(value="")
         self._u_info.append((info, it))
         tk.Label(box, textvariable=info, font=FONT, fg="#1565C0", anchor="w", justify="left").pack(fill="x", pady=(2, 0))

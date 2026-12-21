@@ -24,7 +24,8 @@ from openings.opening_spec import OpeningSpec
 from stairs.stair_layout import PartLayout, base_level, riser_count, stair_part_strips
 from stairs.stair_shape import StairStrip
 from stairs.stair_type import StairPartKind
-from stairs.ustair_spec import UStairSpec, resolve_ustair_names
+from stairs.ustair_railing import lane_lines, layout_ustair_railing
+from stairs.ustair_spec import POST_D, STAIRWELL_USE, UStairSpec, resolve_ustair_names
 
 FAMILY = "콘크리트-U자계단"
 _EPS = 1e-6
@@ -51,6 +52,7 @@ class UStairLayout:
     opening: OpeningSpec
     finish: list = field(default_factory=list)
     finish_base: float = None
+    railing: list = field(default_factory=list)      # ustair_railing.RailPart (가운데 난간·벽 핸드레일)
     family: str = FAMILY
 
     @property
@@ -90,9 +92,12 @@ def layout_ustair_floor(cfg, spec, group: str, k: int) -> UStairLayout:
     ffl_lo = ffl_hi = 0.0
     if fin is not None:
         fin.check()
-        from finishes.finish_layout import floor_ffl_at
-        ffl_lo = floor_ffl_at(cfg, k, s0 - d * 0.01, ta)              # A 런 첫 챌판 앞
-        ffl_hi = floor_ffl_at(cfg, k + 1, s0 - d * 0.01, tb)          # B 런 위층 도착 뒤
+        if spec.enclose and fs.enabled:                    # 계단실 자동 실 바닥 마감 (실을 붙이기 전·후 같은 값)
+            ffl_lo = ffl_hi = fs.for_room(STAIRWELL_USE).ffl
+        else:
+            from finishes.finish_layout import floor_ffl_at
+            ffl_lo = floor_ffl_at(cfg, k, s0 - d * 0.01, ta)          # A 런 첫 챌판 앞
+            ffl_hi = floor_ffl_at(cfg, k + 1, s0 - d * 0.01, tb)      # B 런 위층 도착 뒤
     z_fin = z_base + ffl_lo                                            # 디딤판 높이 기준 = 아래층 바닥 마감면
     e_base = elev(s0, z_fin)
     height = elev(s0, st.floor_level(k + 1) + ffl_hi) - e_base     # 위층 도착 = 첫 챌판과 같은 s → 종단구배 무관
@@ -143,6 +148,9 @@ def layout_ustair_floor(cfg, spec, group: str, k: int) -> UStairLayout:
         fb.surfaces.append((pa, pb, e_land))
     fb.t_range = (tb - hw, tb + hw)
 
+    lines = lane_lines(spec, e_base, e_land, e_base + n * r, r, na, nb)
+    railing = layout_ustair_railing(spec, lines, cf, (lambda s: elev(s, z_fin)) if lowest else None)
+
     length = na * g + spec.landing_len
     s_lo, s_hi = sorted((s0, s_a(length)))
     opening = OpeningSpec(kind=OpeningKind.STAIR, s_start=s_lo, length=s_hi - s_lo, t_center=spec.t_center,
@@ -150,7 +158,7 @@ def layout_ustair_floor(cfg, spec, group: str, k: int) -> UStairLayout:
     return UStairLayout(name=name, group=group, spec=spec, lower_floor=k, on_platform=on_pf, base_level=z_base,
                         n_risers=n, riser=r, flight_risers=[na, nb], run=length, length=length,
                         s_range=(s_lo, s_hi), t_range=(spec.t_lo, spec.t_hi), parts=[fa, land, fb], opening=opening,
-                        finish=finish, finish_base=z_fin if fin is not None else None)
+                        finish=finish, finish_base=z_fin if fin is not None else None, railing=railing)
 
 
 def _lane(spec, tc):
@@ -216,6 +224,15 @@ def check_ustair_spec(station, spec, name: str):
             raise ValueError(f"U자 계단 {name}: {label}은(는) 0보다 커야 합니다 ({v})")
     if not spec.gap >= 0:
         raise ValueError(f"U자 계단 {name}: 두 줄 사이 폭은 0 이상이어야 합니다 ({spec.gap})")
+    for label, v in (("방화문 폭", spec.door_w), ("방화문 높이", spec.door_h), ("핸드레일 높이", spec.rail_h)):
+        if not v > 0:
+            raise ValueError(f"U자 계단 {name}: {label}은(는) 0보다 커야 합니다 ({v})")
+    if spec.front_len is not None and spec.front_len < spec.width - _EPS:
+        raise ValueError(f"U자 계단 {name}: 층 계단참 길이({spec.front_len:g}m)는 런 폭({spec.width:g}m) 이상이어야 합니다")
+    if not spec.vestibule_len >= 0:
+        raise ValueError(f"U자 계단 {name}: 부속실 길이는 0 이상이어야 합니다 ({spec.vestibule_len})")
+    if spec.rail and spec.gap < 2 * POST_D + 0.02 - _EPS:
+        raise ValueError(f"U자 계단 {name}: 두 줄 사이 폭({spec.gap:g}m)이 가운데 난간(기둥 {POST_D:g}m × 2 + 0.02)보다 좁습니다")
     if spec.landing_len < spec.width - _EPS:
         raise ValueError(f"U자 계단 {name}: 계단참 길이({spec.landing_len:g}m)는 런 폭({spec.width:g}m) 이상이어야 합니다")
 
@@ -231,9 +248,9 @@ def layout_ustairs(cfg) -> list:
         lays = [layout_ustair_floor(cfg, spec, group, k) for k in range(spec.lower_floor, spec.upper_floor)]
         well = (*lays[0].s_range, spec.t_lo, spec.t_hi)
         d = spec.direction
-        front = (*sorted((spec.s_start, spec.s_start - d * spec.width)), spec.t_lo, spec.t_hi)   # 층 계단참 (첫 챌판 앞)
+        front = (*sorted((spec.s_start, spec.s_start - d * spec.front)), spec.t_lo, spec.t_hi)   # 층 계단참 (첫 챌판 앞)
         for n in range(spec.lower_floor, spec.upper_floor + 1):
-            for what, rect in (("계단실", well), ("층 계단참(첫 챌판 앞 런 폭)", front)):
+            for what, rect in (("계단실", well), ("층 계단참(첫 챌판 앞)", front)):
                 if n == spec.upper_floor and what == "계단실":
                     continue
                 if not _inside(cfg, n, rect):

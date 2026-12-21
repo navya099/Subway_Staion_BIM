@@ -158,7 +158,8 @@ class StationProjectConfig:
         from stairs.ustair_layout import check_ustair_layouts, layout_ustairs
         ustairs = layout_ustairs(self)                                         # U자 계단 (층마다 한 배치 — 계단처럼 검사)
         # 계단·ESC 옆 벽체 + 하부 창고 = 자동 실 (계단 시작 앞·도착 지점의 실과 천장은 바뀌지 않아 배치는 그대로)
-        self.rooms = self.rooms + enclosure_rooms(self, stairs, escs, evs)
+        from stairs.ustair_enclosure import ustair_rooms
+        self.rooms = self.rooms + enclosure_rooms(self, stairs, escs, evs) + ustair_rooms(self, ustairs)   # U자 계단 계단실·부속실
         setattr(self, ATTR, {})
         all_ops = self.openings + self._auto_openings(stairs, escs, evs, ustairs)
         check_openings(self.station, all_ops, self)

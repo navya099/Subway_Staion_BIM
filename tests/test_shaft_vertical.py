@@ -597,3 +597,203 @@ def test_ustair_finish_no_overlap_with_slabs_and_floor_finish():
     assert not bad, bad[:5]
     hit = {members[k][0] for k in set(owner.tolist()) if k >= 0}
     assert any("_FIN_TREAD" in h for h in hit) and any("_FIN_SIDE" in h for h in hit)
+
+
+# ====================================================================== U자 계단 계단실 벽·부속실·난간
+from stairs.ustair_spec import (BAR_D, BAR_GAP, POST_D, POST_SPACING, RAIL_D, STAIRWELL_USE,           # noqa: E402
+                                VESTIBULE_USE, WALL_GAP)
+
+
+def ecfg(**kw):
+    cfg = ucfg(**kw)
+    cfg.finish_settings.enabled = True
+    sp = cfg.ustairs[0]
+    sp.enclose, sp.rail = True, True
+    return cfg
+
+
+@pytest.mark.parametrize("d,turn", [(1, 1), (-1, -1)])
+def test_ustair_enclosure_rooms_walls_doors(tmp_path, d, turn):
+    """층마다 계단실(층 계단참 + 그 층을 지나는 계단실 오프닝) + 첫 챌판 앞 부속실, 칸막이벽 면 = 계단실 변(도장 — 마감 표면 거리 0),
+    방화문 2개(부속실 앞 벽·계단실 앞 벽 가운데, 계단 쪽으로 열림). 계단실 실 바닥 마감 = 디딤판 기준, IFC IfcSpace·IfcDoor"""
+    s0 = 9.0 if d > 0 else 21.0
+    cfg = ecfg(s_start=s0, direction=d, turn=turn)
+    cfg.validate()
+    st, sp = cfg.station, cfg.ustairs[0]
+    tw = cfg.room_settings.partition_t
+    lays = {x.lower_floor: x for x in cfg.ustair_layouts()}
+    rooms = {r.name: r for r in cfg.rooms if r.auto == "UST:US1"}
+    assert len(rooms) == 2 * 5
+    for n in range(1, 6):
+        lvl = st.level_name(n)
+        well, vest = rooms[f"US1_{lvl}_계단실"], rooms[f"US1_{lvl}_부속실"]
+        assert (well.use, vest.use) == (STAIRWELL_USE, VESTIBULE_USE)
+        assert (well.t0, well.t1) == pytest.approx((sp.t_lo - tw / 2, sp.t_hi + tw / 2))
+        far = max(abs(x.s_range[1] - x.s_range[0]) for k, x in lays.items() if k in (n - 1, n))
+        front, back = s0 - d * (sp.front + tw / 2), s0 + d * (far + tw / 2)
+        assert (well.s0, well.s1) == pytest.approx(tuple(sorted((front, back))))
+        vs = sorted((front, front - d * (sp.vestibule_len + tw)))
+        assert (vest.s0, vest.s1) == pytest.approx(tuple(vs))
+        for r, nm in ((well, "D1"), (vest, "D2")):
+            (door,) = r.doors
+            assert (door.name, door.kind, door.swing, door.side) == (f"US1_{lvl}_{nm}", "방화문", "in", "-s" if d > 0 else "+s")
+            assert door.center == pytest.approx(sp.t_center)
+    # 계단실 오프닝 위에 벽이 서지 않음 (실 검사 통과) + 디딤판 기준 = 계단실 바닥 마감 (도장 실 ffl)
+    ffl = cfg.finish_settings.for_room(STAIRWELL_USE).ffl
+    for k, lay in lays.items():
+        assert lay.finish_base == pytest.approx(st.floor_level(k) + ffl)
+    e = StationCADEngine(cfg)
+    walls = [pw for pw in e.rooms.partitions if any(p.name.startswith("PW_") for p in [pw])]
+    lvl1 = st.level_name(1)
+    w1 = [pw for pw in walls if pw.floor == 1]
+    assert any(abs(min(p.pos_y for p in pw.pieces) - (sp.t_lo - tw / 2)) < 1e-6 for pw in w1 if pw.axis == "s")
+    f = ifcopenshell.open(e.generate_ifc(tmp_path / "enc.ifc"))
+    doors = {x.Name for x in f.by_type("IfcDoor")}
+    assert {f"US1_{lvl1}_D1", f"US1_{lvl1}_D2"} <= doors
+    assert {f"US1_{lvl1}_계단실", f"US1_{lvl1}_부속실"} <= {x.Name for x in f.by_type("IfcSpace")}
+
+
+def _pitch(lay, lane, s):
+    """코 선 (디딤판 앞 코를 잇는 선) — 독립 계산: 걷는 면 칸에서"""
+    sp = lay.spec
+    g, d = sp.tread, sp.direction
+    p = lay.parts[0] if lane == "A" else lay.parts[2]
+    nos = []
+    z_land = lay.parts[1].surfaces[0][2]
+    for a, b, z in p.surfaces:
+        if abs(z - z_land) < 1e-9:                                       # B 첫 챌판 앞 계단참 높이 칸
+            continue
+        nos.append(((a if d > 0 else b) if lane == "A" else (b if d > 0 else a), z))
+    nos.sort()
+    for (s1, z1), (s2, z2) in zip(nos, nos[1:]):
+        if s1 - 1e-9 <= s <= s2 + 1e-9 and abs(z2 - z1) > 1e-9 and abs(abs(s2 - s1) - g) < 1e-9:
+            return z1 + (z2 - z1) * (s - s1) / (s2 - s1)
+    return None
+
+
+@pytest.mark.parametrize("d,turn", [(1, 1), (-1, 1)])
+def test_ustair_railing_geometry_volumes_ifc(tmp_path, d, turn):
+    """가운데 난간: 핸드레일 윗면 = 코 선 + 높이(경사부), 기둥 간격 ≤ 1.2, 살대 빈 간격 ≤ 0.1, 두 줄 기둥은 틈 안,
+    꺾임 = 두 핸드레일 사이. 벽 핸드레일 = 벽 마감 표면(계단실 변)에서 WALL_GAP. 체적 띠 = 메쉬 = IFC (IfcRailing ⊃ IfcMember)"""
+    s0 = 9.0 if d > 0 else 21.0
+    cfg = ecfg(s_start=s0, direction=d, turn=turn)
+    cfg.validate()
+    sp = cfg.ustairs[0]
+    ta, tb = sp.lane_t("A"), sp.lane_t("B")
+    gs = 1.0 if ta < sp.t_center else -1.0
+    for lay in cfg.ustair_layouts():
+        parts = {(p.group, p.code): p for p in lay.railing}
+        assert set(parts) == {(f"{g}_{x}", c) for g, x in (("GUARD", "A"), ("GUARD", "B")) for c in ("POST", "RAIL", "BOTTOM", "BAR")} \
+            | {(f"WALL_{x}", c) for x in "AB" for c in ("WALL_RAIL", "BRACKET")} | {("GUARD_A", "CROSS")}
+        for lane, tc, sg in (("A", ta, gs), ("B", tb, -gs)):
+            post = parts[(f"GUARD_{lane}", "POST")]
+            edge = tc + sg * sp.width / 2
+            assert sorted(post.t_range) == pytest.approx(sorted((edge, edge + sg * POST_D)))
+            rail = parts[(f"GUARD_{lane}", "RAIL")]
+            n_chk = 0
+            for x in rail.strips:
+                for s in (x.s0 + 0.3 * (x.s1 - x.s0), x.s0 + 0.7 * (x.s1 - x.s0)):
+                    z = _pitch(lay, lane, s)
+                    if z is not None:
+                        assert x.zt_at(s) == pytest.approx(z + sp.rail_h, abs=1e-9)
+                        n_chk += 1
+            assert n_chk >= 2
+            centers = sorted((x.s0 + x.s1) / 2 for x in post.strips)
+            cs = sorted({round(c, 6) for c in centers})
+            assert max(b - a for a, b in zip(cs, cs[1:])) <= POST_SPACING + 1e-9
+            bars = sorted({(round(x.s0, 9), round(x.s1, 9)) for x in parts[(f"GUARD_{lane}", "BAR")].strips})
+            posts = sorted({(round(x.s0, 9), round(x.s1, 9)) for x in post.strips})
+            solid = sorted(bars + posts)
+            merged = [list(solid[0])]
+            for a, b in solid[1:]:
+                if a <= merged[-1][1] + 1e-9:
+                    merged[-1][1] = max(merged[-1][1], b)
+                else:
+                    merged.append([a, b])
+            assert max(b[0] - a[1] for a, b in zip(merged, merged[1:])) <= BAR_GAP + 1e-9
+            assert all(abs(b - a - BAR_D) < 1e-9 for a, b in bars)
+            wr = parts[(f"WALL_{lane}", "WALL_RAIL")]
+            out = tc - sg * sp.width / 2
+            assert sorted(wr.t_range) == pytest.approx(sorted((out + sg * WALL_GAP, out + sg * (WALL_GAP + RAIL_D))))
+        cross = parts[("GUARD_A", "CROSS")]
+        a_post, b_post = parts[("GUARD_A", "POST")].t_range, parts[("GUARD_B", "POST")].t_range
+        lo_p, hi_p = sorted((a_post, b_post))
+        assert cross.t_range == pytest.approx((lo_p[1], hi_p[0]))          # 두 핸드레일 줄 사이 (틈 가로)
+    e = StationCADEngine(cfg)
+    e.build_3d_doc()
+    f = ifcopenshell.open(e.generate_ifc(tmp_path / "rail.ifc"))
+    mem = {m.Name: m for m in f.by_type("IfcMember")}
+    rails = e.stairs.railing_elements()
+    assert len({r.Name for r in f.by_type("IfcRailing")}) == 4 * 4
+    for rl in rails[:13]:
+        mesh = PM.mesh_volume([q for p in part_faces(cfg, rl) for q in p])
+        assert mesh == pytest.approx(rl.volume, rel=1e-6, abs=1e-10), rl.name
+        assert ifc_world_volume(mem[rl.name]) == pytest.approx(rl.volume, rel=1e-6, abs=1e-9), rl.name
+    assert all(rl.source_element for rl in rails)
+    secs = [i for i in e.stairs.section_items(s0 + d * 2.0) if i.layer == "SEC_RAILING"]
+    plan = [i for i in e.stairs.plan_items(2.0, 1) if i.layer == "PLAN_RAILING"]
+    prof = [i for i in e.stairs.profile_items((ta + tb) / 2 + gs * (sp.gap / 2 - POST_D / 2)) if i.layer == "SEC_RAILING"]
+    assert secs and plan and prof
+
+
+def test_ustair_enclosure_railing_no_overlap():
+    """무작위 점: U자 계단 구조·마감·난간, 슬래브, 계단실·부속실 칸막이벽·문, 실 바닥·벽 마감 서로 겹침 없음"""
+    cfg = ecfg()
+    e = StationCADEngine(cfg)
+    sp = cfg.ustairs[0]
+    us = [s for s in e.stairs.all_stairs() if s.family_name == "콘크리트-U자계단"]
+    members = [(p.name, _convex(q)) for s in us for p in s.parts for q in part_faces(cfg, p)]
+    members += [(fe.name, _convex(q)) for s in us for fe in s.finishes for q in part_faces(cfg, fe)]
+    members += [(f"{rl.name}{k}", _convex(q)) for s in us for rl in s.railings for k, q in enumerate(part_faces(cfg, rl))]
+    members += [(sl.name, _convex(fc)) for pk in e.slabs.slab_packages for sl in pk.slabs for m in sl.members
+                for fc in _chunks_of(cfg, m)]
+    members += [(f"{pw.name}{k}", _convex(PM.mesh_faces(cfg, p))) for pw in e.rooms.partitions for k, p in enumerate(pw.pieces)]
+    members += [(f"{dp.name}", _convex(PM.mesh_faces(cfg, dp.piece))) for dr in e.rooms.doors for dp in dr.parts]
+    members += [(f"{el.name}{k}", _convex(PM.mesh_faces(cfg, p))) for r in e.finishes.rooms for el in r.elements
+                if el.code in ("FLOOR", "FILL", "WALL", "SKIRT", "CEILING") for k, p in enumerate(el.pieces)]
+    lays = cfg.ustair_layouts()
+    lo = np.array(cfg.to_world(min(x.s_range[0] for x in lays) - 4.5, sp.t_lo - 0.6))
+    hi = np.array(cfg.to_world(max(x.s_range[1] for x in lays) + 0.8, sp.t_hi + 0.6))
+    a, b = np.minimum(lo, hi), np.maximum(lo, hi)
+    rng = np.random.default_rng(11)
+    n = 250000
+    P = np.column_stack([rng.uniform(a[0], b[0], n), rng.uniform(a[1], b[1], n), rng.uniform(74.0, 106.0, n)])
+    owner, bad = _overlaps(members, P)
+    assert not bad, bad[:5]
+    hit = {members[k][0] for k in set(owner.tolist()) if k >= 0}
+    for key in ("_RAIL_GUARD_A_POST", "_RAIL_GUARD_B_BAR", "_RAIL_WALL_A_WALL_RAIL", "PW_", "US1_B6F_D1"):
+        assert any(key in h for h in hit), key
+    # 핸드레일·기둥 조각만 따로: 좁은 상자 안 점으로 다시 (난간은 가늘어 무작위로 잘 안 맞음)
+    rails = [m for m in members if "_RAIL_" in m[0]]
+    others = [m for m in members if "_RAIL_" not in m[0]]
+    pts = []
+    for s in us[:2]:
+        for rl in s.railings:
+            for st_ in rl.shape.strips[:6]:
+                for _ in range(40):
+                    ss = rng.uniform(st_.s0, st_.s1)
+                    tt = rng.uniform(*rl.t_range)
+                    zz = rng.uniform(st_.zb_at(ss) - 0.02, st_.zt_at(ss) + 0.02)     # 띠 표고 = 절대 표고
+                    x, y = cfg.to_world(ss, tt)
+                    pts.append((x, y, zz))
+    owner, bad = _overlaps(rails + others, np.array(pts))
+    assert not bad, bad[:5]
+
+
+def test_ustair_enclosure_errors():
+    cfg = ecfg()
+    cfg.ustairs[0].front_len = 0.5
+    with pytest.raises(ValueError, match="층 계단참 길이"):
+        cfg.validate()
+    cfg = ecfg()
+    cfg.ustairs[0].gap = 0.1
+    with pytest.raises(ValueError, match="가운데 난간"):
+        cfg.validate()
+    cfg = ecfg()
+    cfg.ustairs[0].vestibule_len = 12.0                                  # 부속실이 원(내공) 밖
+    with pytest.raises(ValueError):
+        cfg.validate()
+    cfg = ecfg()
+    cfg.ustairs[0].door_w = 0.0
+    with pytest.raises(ValueError, match="방화문 폭"):
+        cfg.validate()

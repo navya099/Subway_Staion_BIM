@@ -13,6 +13,8 @@ TURNS = [TURN_LEFT, TURN_RIGHT]
 _TURN = {TURN_LEFT: 1, TURN_RIGHT: -1}
 NUM_FIELDS = [("width", "런 폭"), ("gap", "두 줄 사이"), ("riser_max", "단높이 상한"), ("tread", "단너비"),
               ("landing_len", "계단참 길이"), ("waist_t", "계단 슬래브 두께"), ("headroom", "머리 높이")]
+ENC_FIELDS = [("front_len", "층 계단참 길이"), ("vestibule_len", "부속실 길이"), ("door_w", "방화문 폭"), ("door_h", "방화문 높이"),
+              ("rail_h", "핸드레일 높이")]
 
 
 @dataclass
@@ -33,6 +35,14 @@ class UStairDraft:
     landing_len: str = f"{_SPEC.landing_len:g}"
     waist_t: str = f"{_SPEC.waist_t:g}"
     headroom: str = f"{_SPEC.headroom:g}"
+    enclose: bool = True                      # 계단실 벽·부속실 (자동 실 — GUI 기본 켬, 옛 프로젝트도)
+    front_len: str = ""                       # 층 계단참 길이 (비우면 런 폭)
+    vestibule_len: str = f"{_SPEC.vestibule_len:g}"
+    door_w: str = f"{_SPEC.door_w:g}"
+    door_h: str = f"{_SPEC.door_h:g}"
+    rail: bool = True                         # 가운데 난간 + 벽 핸드레일
+    rail_h: str = f"{_SPEC.rail_h:g}"
+    wall_rail: bool = True
 
     def to_spec(self, where: str, start_station: float) -> UStairSpec:
         if self.direction not in _DIR:
@@ -40,10 +50,17 @@ class UStairDraft:
         if self.turn not in _TURN:
             raise ValueError(f"{where}: 둘째 런 쪽이 올바르지 않습니다 ('{self.turn}')")
         vals = {a: _num(getattr(self, a), where, lb, positive=a != "gap", nonneg=a == "gap") for a, lb in NUM_FIELDS}
+        front = str(self.front_len).strip()
+        extra = dict(enclose=bool(self.enclose), front_len=_num(front, where, "층 계단참 길이", positive=True) if front else None,
+                     vestibule_len=_num(self.vestibule_len, where, "부속실 길이", nonneg=True),
+                     door_w=_num(self.door_w, where, "방화문 폭", positive=True),
+                     door_h=_num(self.door_h, where, "방화문 높이", positive=True),
+                     rail=bool(self.rail), rail_h=_num(self.rail_h, where, "핸드레일 높이", positive=True),
+                     wall_rail=bool(self.wall_rail))
         return UStairSpec(lower_floor=int(self.lower_floor), upper_floor=int(self.upper_floor),
                           s_start=_num(self.sta_start, where, "첫 챌판 STA") - start_station, direction=_DIR[self.direction],
                           t_center=_num(self.t_center, where, "계단실 가운데 t"), turn=_TURN[self.turn],
-                          name=self.name.strip(), **vals)
+                          name=self.name.strip(), **vals, **extra)
 
 
 class UStairDrafts:
@@ -85,5 +102,11 @@ def preview(it: UStairDraft, heights: list, start_station: float) -> str:
         na = (n + 1) // 2
         parts.append(f"층 높이 {h:g}: {n}단 ({na}+{n - na}), 계단실 길이 {na * sp.tread + sp.landing_len:.2f}m")
     sta = sp.s_start + start_station
+    enc = ""
+    if sp.enclose:
+        enc = f"\n   계단실 벽 + 층 계단참 {sp.front:g}m" + (f" + 부속실 {sp.vestibule_len:g}m" if sp.vestibule_len > 0 else "") + \
+            f", 방화문 {sp.door_w:g}×{sp.door_h:g}"
+    if sp.rail:
+        enc += f"\n   가운데 난간{' + 벽 핸드레일' if sp.enclose and sp.wall_rail else ''} (핸드레일 높이 {sp.rail_h:g}m)"
     return ("→ " + " / ".join(parts) + f"\n   계단실 폭 {sp.well_width:g} (t {sp.t_lo:g} ~ {sp.t_hi:g}), 첫 챌판 STA {sta:g} "
-            f"→ {DIRECTIONS[0 if sp.direction > 0 else 1]}")
+            f"→ {DIRECTIONS[0 if sp.direction > 0 else 1]}" + enc)

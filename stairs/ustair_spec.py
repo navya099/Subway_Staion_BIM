@@ -1,4 +1,18 @@
 import dataclasses
+from typing import Optional
+
+STAIRWELL_USE = "특별피난계단"     # 계단실 자동 실 용도
+VESTIBULE_USE = "부속실"           # 부속실(전실) 자동 실 용도
+# 난간 형상 상수 (m)
+RAIL_D = 0.05            # 핸드레일·하부 레일 단면 (정사각)
+POST_D = 0.05            # 가운데 난간 기둥 단면 (정사각, 두 줄 사이 틈 안 — 런 옆면에 붙음)
+POST_SPACING = 1.2       # 기둥 간격 상한 (평면 s)
+POST_DROP = 0.15         # 기둥 아래 끝 = 코 선 아래 (옆면 고정)
+BAR_D = 0.02             # 살대 단면
+BAR_GAP = 0.1            # 살대 사이 빈 간격 상한
+BOTTOM_UP = 0.05         # 하부 레일 하면 = 코 선 위
+WALL_GAP = 0.05          # 벽 마감 표면 ~ 벽 핸드레일
+BRACKET_D = 0.04         # 벽 핸드레일 받침 (s 폭·높이)
 
 
 @dataclasses.dataclass
@@ -20,6 +34,13 @@ class UStairSpec:
         gap: 두 줄 사이 폭 (m, 0 이상)
         riser_max / tread / waist_t / headroom: 직선 계단과 같음 (단수 = 올림(층 높이 / 단높이 상한), 두 런에 나눔)
         landing_len: 반층 계단참 길이 (m, s 방향)
+        enclose: 계단실 벽·부속실 (층마다 자동 실 — 계단실 '특별피난계단' + 첫 챌판 앞 부속실 '부속실', 칸막이벽·방화문)
+        front_len: 계단실 안 층 계단참 길이 (첫 챌판 앞, None = 런 폭)
+        vestibule_len: 부속실 길이 (s 방향, 0 = 부속실 없음 — 계단실 앞 벽에 바로 방화문)
+        door_w / door_h: 방화문 폭·높이 (부속실 앞 벽·계단실 앞 벽 가운데, 피난 방향(계단 쪽)으로 열림)
+        rail: 난간 — 두 줄 사이 틈의 가운데 난간(기둥·핸드레일·하부 레일·살대, 계단참에서 꺾임) + 계단실 벽 핸드레일
+        rail_h: 핸드레일 윗면 높이 (디딤판 코 선 위)
+        wall_rail: 벽 핸드레일 (계단실 벽이 있을 때 런 바깥쪽)
         name: 비우면 US + 일련번호 (층마다 '{이름}_{층}')
     """
     lower_floor: int = 1
@@ -35,7 +56,19 @@ class UStairSpec:
     landing_len: float = 1.4
     waist_t: float = 0.2
     headroom: float = 2.1
+    enclose: bool = False
+    front_len: Optional[float] = None
+    vestibule_len: float = 2.0
+    door_w: float = 0.9
+    door_h: float = 2.1
+    rail: bool = False
+    rail_h: float = 0.9
+    wall_rail: bool = True
     name: str = ""
+
+    @property
+    def front(self) -> float:
+        return self.width if self.front_len is None else self.front_len
 
     @property
     def well_width(self) -> float:

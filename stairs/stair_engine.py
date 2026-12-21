@@ -5,11 +5,12 @@ from helper.strip_member import part_faces, section_spans
 from helper.geometry_helper import CommonHelper
 from helper.view_item import ViewItem
 from slabs.slab_engine import SlabEngine
-from stairs.stair_data import StairData, StairFinishData, StairPartData
+from stairs.stair_data import StairData, StairFinishData, StairPartData, StairRailingData
 from stairs.stair_finish import CODES as FINISH_CODES
 from stairs.stair_package import StairPackage
 from stairs.stair_shape import StairPartShape
 from stairs.stair_type import StairPartKind
+from stairs.ustair_railing import CODES as RAIL_CODES
 
 
 def part_quads(cfg, part: StairPartData) -> list[list[tuple]]:
@@ -72,6 +73,15 @@ class StairEngine:
                     pos_x=(f.strips[0].s0 + f.strips[-1].s1) / 2.0, pos_y=(fa + fb) / 2.0,
                     pos_z=min(min(st.zb0, st.zb1) for st in f.strips), material=f.material, code=f.code, t_range=f.t_range,
                     shape=StairPartShape(strips=f.strips, width=fb - fa), columns=list(f.columns)))
+            railings = []
+            for rp in getattr(lay, "railing", []):          # U자 계단 난간
+                ra, rb = rp.t_range
+                railings.append(StairRailingData(
+                    name=f"{lay.name}_RAIL_{rp.group}_{rp.code}", family_name=f"계단 {RAIL_CODES[rp.code]}",
+                    type_name=f"{rp.material} {int(round(min(rb - ra, 1.0) * 1000))}mm", level=level,
+                    pos_x=(rp.strips[0].s0 + rp.strips[-1].s1) / 2.0, pos_y=(ra + rb) / 2.0,
+                    pos_z=min(min(st.zb0, st.zb1) for st in rp.strips), material=rp.material, code=rp.code,
+                    group=rp.group, t_range=rp.t_range, shape=StairPartShape(strips=rp.strips, width=rb - ra)))
             t0, t1 = lay.t_range
             s0, s1 = lay.s_range
             package.add_stair(StairData(
@@ -81,12 +91,17 @@ class StairEngine:
                 pos_z=self.cfg.lv(spec.s_start) - self.sp.offset + lay.base_level,     # 첫 챌판 아래 시작면 표고
                 material="Concrete_C24", lower_floor=lay.lower_floor, direction=spec.direction,
                 on_platform=lay.on_platform, n_risers=lay.n_risers, riser=lay.riser, tread=spec.tread,
-                s_range=lay.s_range, t_range=lay.t_range, opening_name=lay.opening.name, parts=parts, finishes=finishes))
+                s_range=lay.s_range, t_range=lay.t_range, opening_name=lay.opening.name, parts=parts, finishes=finishes,
+                railings=railings))
         floor_no = {self.sp.level_name(n): n for n in range(1, self.sp.floors + 1)}
         self.stair_packages = sorted(by_level.values(), key=lambda pk: floor_no[pk.level])     # 최하층부터
 
     def all_stairs(self) -> list[StairData]:
         return [s for pk in self.stair_packages for s in pk.stairs]
+
+    def railing_elements(self) -> list:
+        """모든 U자 계단 난간 부재"""
+        return [r for s in self.all_stairs() for r in s.railings]
 
     def finish_elements(self) -> list[StairFinishData]:
         """모든 계단의 마감 부재 (DAE·웹 뷰어 재질 연결)"""
@@ -112,6 +127,9 @@ class StairEngine:
             for part in stair.parts:
                 faces = [f for quads in part_quads(self.cfg, part) for f in quads]
                 part.source_element = [msp.add_3dface(f, dxfattribs={"layer": "STRUCT_STAIR"}) for f in faces]
+            for rl in stair.railings:
+                rl.source_element = [msp.add_3dface(f, dxfattribs={"layer": "STRUCT_RAILING"})
+                                     for quads in part_quads(self.cfg, rl) for f in quads]
             for fe in stair.finishes:
                 fe.source_element, fe.face_frames = [], {}
                 frames = self._tread_frames(stair, fe) if fe.code in TREAD_TEXTURE_CODES else None
@@ -165,6 +183,10 @@ class StairEngine:
                 for t0, t1, zb, zt in section_spans(fe, sta):
                     if zt - zb > 1e-9:
                         items.append(ViewItem.rect(fe.name, "SEC_FINISH", t0, t1, zb, zt))
+            for rl in stair.railings:
+                for t0, t1, zb, zt in section_spans(rl, sta):
+                    if zt - zb > 1e-9:
+                        items.append(ViewItem.rect(rl.name, "SEC_RAILING", t0, t1, zb, zt))
         return items
 
     def profile_items(self, t_cut=0.0):
@@ -187,6 +209,12 @@ class StairEngine:
                 for st in fe.shape.strips:
                     pts = [(st.s0, st.zb0), (st.s1, st.zb1), (st.s1, st.zt_end), (st.s0, st.zt)]
                     items.append(ViewItem(fe.name, "PROF_FINISH", u0=st.s0, u1=st.s1, pts=pts))
+            for rl in stair.railings:                    # 난간: 절단면을 지나는 것만 띠마다 윤곽
+                if not CommonHelper.cut_by_t(*rl.t_range, t_cut):
+                    continue
+                for st in rl.shape.strips:
+                    pts = [(st.s0, st.zb0), (st.s1, st.zb1), (st.s1, st.zt_end), (st.s0, st.zt)]
+                    items.append(ViewItem(rl.name, "SEC_RAILING", u0=st.s0, u1=st.s1, pts=pts))
         return items
 
     def plan_items(self, cut_h, floor=1):
@@ -201,6 +229,10 @@ class StairEngine:
                 pa, pb = part.t_range                     # U자 계단은 런마다 줄이 다름
                 for sa, sb, _ in part.surfaces:
                     items.append(ViewItem.rect(part.name, "PLAN_STAIR", sa, sb, pa, pb))
+            for rl in stair.railings:                    # 난간 평면 (핸드레일·벽 핸드레일 · 꺾임)
+                if rl.code in ("RAIL", "WALL_RAIL", "CROSS"):
+                    st_ = rl.shape.strips
+                    items.append(ViewItem.rect(rl.name, "PLAN_RAILING", st_[0].s0, st_[-1].s1, *rl.t_range))
             arrow = "UP >" if stair.direction > 0 else "< UP"
             items.append(ViewItem.rect(stair.name, "PLAN_STAIR", s0, s1, t0, t1,
                                        label=(f"{stair.name} {arrow}", s0 + 0.3, (t0 + t1) / 2.0, 0.5, "PLAN_TEXT")))

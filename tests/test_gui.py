@@ -2500,6 +2500,15 @@ def test_ustair_input_in_stair_tab_and_project_file(app, monkeypatch, tmp_path):
     (u,) = cfg.ustairs
     assert (u.name, u.lower_floor, u.upper_floor, u.turn, u.width) == ("피난1", 1, 3, -1, 1.3)
     assert u.s_start == pytest.approx(20.0) and u.t_center == -5.0
+    assert (u.enclose, u.rail, u.wall_rail, u.front_len, u.vestibule_len) == (True, True, True, None, 2.0)   # GUI 기본 켬
+    tab._vars[("u", 0, "wall_rail")].set(False)                          # 계단실 벽·난간 입력
+    tab._vars[("u", 0, "front_len")].set("1.5")
+    tab._vars[("u", 0, "vestibule_len")].set("0")
+    tab._vars[("u", 0, "door_w")].set("1.0")
+    app.root.update()
+    assert "부속실" not in tab._u_info[0][0].get() and "가운데 난간" in tab._u_info[0][0].get()
+    (u,) = TkAdapter.collect_entries(app.entries, validate=False).ustairs
+    assert (u.wall_rail, u.front_len, u.vestibule_len, u.door_w) == (False, 1.5, 0.0, 1.0)
     before = app.collect_state()
     path = str(tmp_path / "u.ssbim")
     patch_files(monkeypatch, save_path=path, answer=False)
@@ -2507,3 +2516,4 @@ def test_ustair_input_in_stair_tab_and_project_file(app, monkeypatch, tmp_path):
     assert app.on_open(path)
     assert app.collect_state().key() == before.key()
     assert tab._vars[("u", 0, "sta_start")].get() == "120" and tab._combos[("u", 0, "turn")].get() == "오른쪽"
+    assert tab._vars[("u", 0, "wall_rail")].get() is False and tab._vars[("u", 0, "front_len")].get() == "1.5"

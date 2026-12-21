@@ -407,6 +407,7 @@ class IFCExporter:
                     self.file.create_entity("IfcRelCoversBldgElements", GlobalId=ifcopenshell.guid.new(),
                                             RelatingBuildingElement=ifc_stair, RelatedCoverings=covers)
                     elements.extend(covers)
+                elements.extend(self._stair_railings(stair))
             if elements:
                 self.file.create_entity("IfcRelContainedInSpatialStructure", GlobalId=ifcopenshell.guid.new(),
                                         RelatingStructure=storey, RelatedElements=elements)
@@ -616,6 +617,36 @@ class IFCExporter:
             self.file.create_entity("IfcRelAggregates", GlobalId=ifcopenshell.guid.new(), RelatingObject=asm, RelatedObjects=shaft)
             self.file.create_entity("IfcRelContainedInSpatialStructure", GlobalId=ifcopenshell.guid.new(),
                                     RelatingStructure=self.storeys[x.level], RelatedElements=[asm])
+
+    def _stair_railings(self, stair) -> list:
+        """U자 계단 난간: 묶음(group)마다 IfcRailing (가운데 GUARDRAIL / 벽 HANDRAIL) ⊃ 부재 IfcMember (면 집합)"""
+        groups = {}
+        for rl in stair.railings:
+            groups.setdefault(rl.group, []).append(rl)
+        out = []
+        member_type = {"POST": ("POST", None), "BAR": ("USERDEFINED", "BALUSTER"), "BRACKET": ("USERDEFINED", "BRACKET")}
+        for group, rls in groups.items():
+            rail = self.file.create_entity(
+                "IfcRailing", GlobalId=ifcopenshell.guid.new(), Name=f"{stair.name}_RAIL_{group}",
+                Description=f"{stair.name} {'가운데 난간' if group.startswith('GUARD') else '벽 핸드레일'}",
+                ObjectPlacement=self._placement(),
+                PredefinedType="GUARDRAIL" if group.startswith("GUARD") else "HANDRAIL")
+            members = []
+            for rl in rls:
+                pre, obj = member_type.get(rl.code, ("USERDEFINED", "HANDRAIL"))
+                el = self.file.create_entity(
+                    "IfcMember", GlobalId=ifcopenshell.guid.compress(uuid.UUID(rl.guid).hex), Name=rl.name,
+                    ObjectType=obj, ObjectPlacement=self._placement(),
+                    Representation=self._product_shape([self._face_set(q) for q in part_faces(self.config, rl)],
+                                                       "Tessellation"),
+                    PredefinedType=pre)
+                if rl.material:
+                    self._assign_material(el, rl.material)
+                members.append(el)
+            self.file.create_entity("IfcRelAggregates", GlobalId=ifcopenshell.guid.new(), RelatingObject=rail,
+                                    RelatedObjects=members)
+            out.append(rail)
+        return out
 
     def _entrance_stair(self, ent, st, members):
         """출입구 계단: IfcStair ⊃ 런·계단참, 계단 마감 IfcCovering → IfcRelCoversBldgElements"""

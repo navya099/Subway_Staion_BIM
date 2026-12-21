@@ -238,7 +238,7 @@ def shaft_walls(cfg, n: int, openings: list, stairs: list, escalators: list) -> 
         lay = by_name.get(o.name)
         if lay is None or n not in o.slabs:
             continue
-        sc = lay.spec.side_clear
+        sc = getattr(lay.spec, "side_clear", 0.0)               # U자 계단: 오프닝 = 계단실 (옆 여유 없음)
         lo, hi = lay.t_range[0] - sc, lay.t_range[1] + sc
         mid = (o.s_start + o.s_end) / 2.0
         if o.t_hi > hi + 1e-5:
@@ -372,7 +372,8 @@ def layout_room_finishes(cfg, settings, floors: list, room_specs: dict, columns:
             # 보강 거더가 천장판·천장틀보다 깊이 내려오면 그 평면만큼 천장을 뺌 (얕은 거더는 천장 속에 숨음)
             above_r = above + ([r for r, gz in gird if gz < rf.ceiling_rel + ft.board_t + ft.frame_depth - _EPS]
                                if ft.ceiling else [])
-            linings, lining_fp = opening_linings(cfg, n, room, ft, rf.ceiling_rel, openings, stairs, escalators,
+            linings, lining_fp = opening_linings(cfg, n, room, ft, rf.ceiling_rel, openings,
+                                                 list(stairs) + cfg.ustair_layouts(), escalators,
                                                  skip_ops, obstacles) if ft.ceiling else ([], [])
             if room.traps is not None:                       # 구조물 내공 확폭 층: 사다리꼴 영역 마감
                 from config.widening import clear_traps

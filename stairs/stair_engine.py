@@ -127,7 +127,7 @@ class StairEngine:
         """디딤판마다 계단석 이미지 한 장을 맞추는 텍스처 틀: 띠 → (원점 세계 좌표, u 방향, v 방향, 한 장 폭, 깊이).
         u = 계단 폭 방향(+t, 한 장 폭마다 반복), v = 앞 코 → 안쪽 (이미지 아래쪽 = 앞 코), 계단참은 None(일반 타일).
         앞 코 위치의 접선 기준 (곡선은 근사)"""
-        cfg, d = self.cfg, stair.direction
+        cfg = self.cfg
         n_len = cfg.finish_settings.stair.stone_len
 
         def unit(a, b):
@@ -143,7 +143,8 @@ class StairEngine:
             s0, s1, nose, t0, t1, _ = col
             o = cfg.to_world(nose, t0)
             u = unit(o, cfg.to_world(nose, t0 + 1.0))
-            v = unit(o, cfg.to_world(nose + d * 0.5, t0))
+            dd = 1.0 if (s0 + s1) / 2.0 >= nose else -1.0     # 앞 코 → 안쪽 (U자 계단 B 줄은 계단 방향과 반대)
+            v = unit(o, cfg.to_world(nose + dd * 0.5, t0))
             pieces = max(1, round((t1 - t0) / n_len))
             return ((o[0], o[1], 0.0), u, v, (t1 - t0) / pieces, s1 - s0)
         return frame

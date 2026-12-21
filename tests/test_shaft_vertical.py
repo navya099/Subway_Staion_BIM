@@ -492,3 +492,108 @@ def test_lining_finish_passage_hole_no_overlap(off):
         lost += poly_area(poly) * h
     assert lost > 0
     assert r1.element("WALL").volume == pytest.approx(full - lost, rel=1e-9)
+
+
+# ====================================================================== 3단계: U자 계단 마감 (계단석 분리 구조)
+@pytest.mark.parametrize("method,d,turn", [("plate", 1, 1), ("solid", -1, -1), ("concrete", 1, -1)])
+def test_ustair_finish_levels_stack_volumes(tmp_path, method, d, turn):
+    """마감을 켜면 디딤판 = 아래층 ~ 위층 바닥 마감면을 같은 단높이로, 구조 = 매끈한 경사 슬래브 + 계단석·채움·논슬립, 계단참 = 계단실
+    폭 전체 판석, 두 줄 사이 틈 쪽 옆면 마감. 무작위 (s, t) 에서 연직으로 겹침·빈틈 없고 맨 위 = 디딤판 높이, 체적 띠 = 메쉬 = IFC"""
+    import random
+    cfg = ucfg(s_start=9.0 if d > 0 else 21.0, direction=d, turn=turn)
+    cfg.finish_settings.enabled = True
+    cfg.finish_settings.stair.method = method
+    cfg.validate()
+    st = cfg.station
+    sp = cfg.ustairs[0]
+    g = sp.tread
+    lv = cfg.lv(sp.s_start) - st.offset
+    ta, tb = sp.lane_t("A"), sp.lane_t("B")
+    gap_side_b = 1 if tb < sp.t_center else 0
+    rnd = random.Random(3)
+    for lay in cfg.ustair_layouts():
+        k = lay.lower_floor
+        e0 = lv + lay.finish_base
+        assert lay.finish_base == pytest.approx(st.floor_level(k) + 0.1)                # 대합실·승강장층 바닥 마감 0.1
+        assert e0 + lay.n_risers * lay.riser == pytest.approx(lv + st.floor_level(k + 1) + 0.1)
+        na, nb = lay.flight_risers
+        r = lay.riser
+        e_land = e0 + na * r
+        sides = [f for f in lay.finish if f.code == "SIDE"]
+        gap_edge = tb + sp.width / 2 if gap_side_b else tb - sp.width / 2         # B 줄 틈 쪽 변
+        assert any(abs(f.t_range[gap_side_b] - gap_edge) < 1e-9 for f in sides)
+        boxes = [(x, *p.t_range) for p in lay.parts for x in p.strips] + [(x, *f.t_range) for f in lay.finish for x in f.strips]
+        s0 = sp.s_start
+        sb0 = s0 + d * nb * g
+
+        def expect(s, t):
+            ua, ub = (s - s0) * d, (sb0 - s) * d
+            if abs(t - ta) < sp.width / 2 and 0 <= ua < na * g:
+                return e0 + min(int(ua // g) + 1, na) * r
+            if abs(t - tb) < sp.width / 2 and 0 <= ub < nb * g:
+                return e_land + min(int(ub // g) + 1, nb) * r
+            if na * g <= ua < na * g + sp.landing_len or (abs(t - tb) < sp.width / 2 and ub < 0 and ua < na * g):
+                return e_land
+            return None
+        n_hit = 0
+        for _ in range(2500):
+            s = rnd.uniform(*lay.s_range)
+            t = rnd.uniform(sp.t_lo, sp.t_hi)
+            z = expect(s, t)
+            if z is None:
+                continue
+            hits = [b for b in boxes if b[0].s0 <= s < b[0].s1 and b[1] <= t < b[2] and b[0].zt_at(s) - b[0].zb_at(s) > 1e-12]
+            assert hits, (s, t)
+            tops = [b[0].zt_at(s) for b in hits]
+            assert max(tops) == pytest.approx(z, abs=1e-9), (lay.name, s, t)
+            tot = sum(b[0].zt_at(s) - b[0].zb_at(s) for b in hits)
+            assert tot == pytest.approx(max(tops) - min(b[0].zb_at(s) for b in hits), abs=1e-9)
+            n_hit += 1
+        assert n_hit > 1000
+    e = StationCADEngine(cfg)
+    e.build_3d_doc()
+    f = ifcopenshell.open(e.generate_ifc(tmp_path / "uf.ifc"))
+    cov = {c.Name: c for c in f.by_type("IfcCovering")}
+    us = [s for s in e.stairs.all_stairs() if s.family_name == "콘크리트-U자계단"]
+    if method != "concrete":                                             # 디딤판 텍스처 틀: v = 앞 코 → 안쪽 (B 줄은 반대 방향)
+        seen = set()
+        for fe in us[0].finishes:
+            if fe.code not in ("TREAD", "STONE"):
+                continue
+            for _, (o, u, v, w, dep) in fe.face_frames.items():
+                lane = "A" if abs((fe.t_range[0] + fe.t_range[1]) / 2 - ta) < sp.width / 2 else "B"
+                assert v[0] * d * (1 if lane == "A" else -1) > 0.99           # 수직구 선형 방위 0 = 세계 +x
+                seen.add(lane)
+        assert seen == {"A", "B"}
+    for s in us[:2]:
+        assert s.finishes
+        for fe in s.finishes:
+            mesh = PM.mesh_volume([q for p in part_faces(cfg, fe) for q in p])
+            assert mesh == pytest.approx(fe.volume, rel=1e-7, abs=1e-9), fe.name
+            assert ifc_world_volume(cov[fe.name]) == pytest.approx(fe.volume, rel=1e-6, abs=1e-8), fe.name
+
+
+def test_ustair_finish_no_overlap_with_slabs_and_floor_finish():
+    """무작위 점: U자 계단 구조·마감, 슬래브, 바닥·벽 마감 서로 겹침 없음 (층 도착부 맞닿음)"""
+    cfg = ucfg()
+    cfg.finish_settings.enabled = True
+    e = StationCADEngine(cfg)
+    sp = cfg.ustairs[0]
+    us = [s for s in e.stairs.all_stairs() if s.family_name == "콘크리트-U자계단"]
+    members = [(p.name, _convex(q)) for s in us for p in s.parts for q in part_faces(cfg, p)]
+    members += [(fe.name, _convex(q)) for s in us for fe in s.finishes for q in part_faces(cfg, fe)]
+    members += [(sl.name, _convex(fc)) for pk in e.slabs.slab_packages for sl in pk.slabs for m in sl.members
+                for fc in _chunks_of(cfg, m)]
+    members += [(f"{el.name}{k}", _convex(PM.mesh_faces(cfg, p))) for r in e.finishes.rooms for el in r.elements
+                if el.code in ("FLOOR", "FILL", "WALL", "SKIRT") for k, p in enumerate(el.pieces)]
+    lays = cfg.ustair_layouts()
+    lo = np.array(cfg.to_world(min(x.s_range[0] for x in lays) - 1.5, sp.t_lo - 0.5))
+    hi = np.array(cfg.to_world(max(x.s_range[1] for x in lays) + 1.5, sp.t_hi + 0.5))
+    a, b = np.minimum(lo, hi), np.maximum(lo, hi)
+    rng = np.random.default_rng(9)
+    n = 200000
+    P = np.column_stack([rng.uniform(a[0], b[0], n), rng.uniform(a[1], b[1], n), rng.uniform(74.0, 106.0, n)])
+    owner, bad = _overlaps(members, P)
+    assert not bad, bad[:5]
+    hit = {members[k][0] for k in set(owner.tolist()) if k >= 0}
+    assert any("_FIN_TREAD" in h for h in hit) and any("_FIN_SIDE" in h for h in hit)

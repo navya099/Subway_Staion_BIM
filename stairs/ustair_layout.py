@@ -60,6 +60,11 @@ class UStairLayout:
     def s_at(self, u: float) -> float:
         return u
 
+    @property
+    def arrive_s(self) -> float:
+        """위층 도착 선 (= 첫 챌판 s) — 오프닝 둘레 마감에서 도착 쪽 가장자리"""
+        return self.spec.s_start
+
 
 def _surfaces(p, s_at):
     p.surfaces = [(*sorted((s_at(ua), s_at(ub))), zt) for ua, ub, zt in p.surfaces]
@@ -79,8 +84,18 @@ def layout_ustair_floor(cfg, spec, group: str, k: int) -> UStairLayout:
     def elev(s, z):
         return cfg.lv(s) - st.offset + z
 
-    e_base = elev(s0, z_base)
-    height = elev(s0, st.floor_level(k + 1)) - e_base      # 위층 도착 = 첫 챌판과 같은 s → 종단구배 무관
+    fs = getattr(cfg, "finish_settings", None)
+    fin = fs.stair_finish() if fs is not None else None
+    ta, tb = spec.lane_t("A"), spec.lane_t("B")
+    ffl_lo = ffl_hi = 0.0
+    if fin is not None:
+        fin.check()
+        from finishes.finish_layout import floor_ffl_at
+        ffl_lo = floor_ffl_at(cfg, k, s0 - d * 0.01, ta)              # A 런 첫 챌판 앞
+        ffl_hi = floor_ffl_at(cfg, k + 1, s0 - d * 0.01, tb)          # B 런 위층 도착 뒤
+    z_fin = z_base + ffl_lo                                            # 디딤판 높이 기준 = 아래층 바닥 마감면
+    e_base = elev(s0, z_fin)
+    height = elev(s0, st.floor_level(k + 1) + ffl_hi) - e_base     # 위층 도착 = 첫 챌판과 같은 s → 종단구배 무관
     n = riser_count(height, spec.riser_max)
     if n < 4:
         raise ValueError(f"U자 계단 {name}: 층 높이 {height:.3f}m 에 비해 단높이 상한이 커서 단수가 4 미만입니다")
@@ -88,32 +103,42 @@ def layout_ustair_floor(cfg, spec, group: str, k: int) -> UStairLayout:
     na = (n + 1) // 2
     nb = n - na
     cf = lambda sa, sb, t: PM.curve_factor(cfg, sa, sb, t)
-    ta, tb = spec.lane_t("A"), spec.lane_t("B")
 
     def s_a(u):
         return s0 + d * u
     floor_a = (lambda u: elev(s_a(u), z_base)) if lowest else (lambda u: _NO_FLOOR)
-    (fa,) = stair_part_strips(SimpleNamespace(tread=g, waist_t=spec.waist_t, t_center=ta), [na], r, e_base, floor_a, s_a, cf)
-    _surfaces(fa, s_a)
-    fa.t_range = (ta - hw, ta + hw)
-
     e_land = e_base + na * r
     band = spec.waist_t * math.sqrt(1.0 + (r / g) ** 2)
-    sl0, sl1 = sorted((s_a(na * g), s_a(na * g + spec.landing_len)))
-    land = PartLayout(StairPartKind.LANDING, [StairStrip(sl0, sl1, e_land - band, e_land - band, e_land,
-                                                          curve_factor=cf(sl0, sl1, spec.t_center))],
-                      surfaces=[(sl0, sl1, e_land)], t_range=(spec.t_lo, spec.t_hi))
-
     sb0 = s_a(nb * g)                                     # B 줄 첫 챌판 (위층 도착이 s_start 가 되게)
 
     def s_b(u):
         return sb0 - d * u
-    (fb,) = stair_part_strips(SimpleNamespace(tread=g, waist_t=spec.waist_t, t_center=tb), [nb], r, e_land,
-                              lambda u: _NO_FLOOR, s_b, cf)
+    sl0, sl1 = sorted((s_a(na * g), s_a(na * g + spec.landing_len)))
+    pa, pb = sorted((sb0, s_a(na * g)))                   # nA > nB: B 줄 첫 챌판 앞 한 칸 = 계단참 높이
+    finish = []
+    if fin is None:
+        (fa,) = stair_part_strips(SimpleNamespace(tread=g, waist_t=spec.waist_t, t_center=ta), [na], r, e_base, floor_a, s_a, cf)
+        (fb,) = stair_part_strips(SimpleNamespace(tread=g, waist_t=spec.waist_t, t_center=tb), [nb], r, e_land,
+                                  lambda u: _NO_FLOOR, s_b, cf)
+        z_land = e_land                                    # 계단참 구조 상면
+    else:
+        from stairs.stair_finish import finished_stair
+        fin.check(r)
+        sides = {lane: _lane_sides(cfg, spec, fin, k, lane, *sorted((s0, s_a(na * g)))) for lane in ("A", "B")}
+        (fa,), fin_a = finished_stair(_lane(spec, ta), fin, [na], r, e_base, floor_a, s_a, cf, sides["A"])
+        (fb,), fin_b = finished_stair(_lane(spec, tb), fin, [nb], r, e_land, lambda u: _NO_FLOOR, s_b, cf, sides["B"])
+        z_land = e_land - fin.depth
+        finish = fin_a + fin_b + _flat_finish(fin, spec, [(sl0, sl1, spec.t_lo, spec.t_hi, (0.0, 0.0))]
+                                               + ([(pa, pb, tb - hw, tb + hw, sides["B"])] if pb - pa > _EPS else []),
+                                               z_land, e_land, cf)
+    _surfaces(fa, s_a)
+    fa.t_range = (ta - hw, ta + hw)
+    land = PartLayout(StairPartKind.LANDING, [StairStrip(sl0, sl1, z_land - band, z_land - band, z_land,
+                                                          curve_factor=cf(sl0, sl1, spec.t_center))],
+                      surfaces=[(sl0, sl1, e_land)], t_range=(spec.t_lo, spec.t_hi))
     _surfaces(fb, s_b)
-    if na > nb:                                          # B 줄 첫 챌판 앞 한 칸 = 계단참 높이
-        pa, pb = sorted((sb0, s_a(na * g)))
-        fb.strips = sorted(fb.strips + [StairStrip(pa, pb, e_land - band, e_land - band, e_land, curve_factor=cf(pa, pb, tb))],
+    if pb - pa > _EPS:
+        fb.strips = sorted(fb.strips + [StairStrip(pa, pb, z_land - band, z_land - band, z_land, curve_factor=cf(pa, pb, tb))],
                            key=lambda x: x.s0)
         fb.surfaces.append((pa, pb, e_land))
     fb.t_range = (tb - hw, tb + hw)
@@ -124,7 +149,51 @@ def layout_ustair_floor(cfg, spec, group: str, k: int) -> UStairLayout:
                           width=spec.well_width, slabs=[k], name=name)
     return UStairLayout(name=name, group=group, spec=spec, lower_floor=k, on_platform=on_pf, base_level=z_base,
                         n_risers=n, riser=r, flight_risers=[na, nb], run=length, length=length,
-                        s_range=(s_lo, s_hi), t_range=(spec.t_lo, spec.t_hi), parts=[fa, land, fb], opening=opening)
+                        s_range=(s_lo, s_hi), t_range=(spec.t_lo, spec.t_hi), parts=[fa, land, fb], opening=opening,
+                        finish=finish, finish_base=z_fin if fin is not None else None)
+
+
+def _lane(spec, tc):
+    """한 줄(런)을 직선 계단처럼 (stair_finish.finished_stair 입력)"""
+    hw = spec.width / 2.0
+    return SimpleNamespace(tread=spec.tread, waist_t=spec.waist_t, t_center=tc, t_lo=tc - hw, t_hi=tc + hw, width=spec.width)
+
+
+def _lane_sides(cfg, spec, fin, k, lane, s_lo, s_hi) -> tuple:
+    """줄 옆면 마감 두께 (t 작은 쪽, 큰 쪽): 두 줄 사이 틈 쪽은 항상 (사용자 지정), 바깥쪽은 직선 계단처럼 벽에 붙지 않았을 때"""
+    from stairs.stair_layout import _exposed_sides
+    tc = spec.lane_t(lane)
+    lo, hi = _exposed_sides(cfg, _lane(spec, tc), fin, k, s_lo, s_hi)
+    if fin.side_t <= 1e-9:
+        return lo, hi
+    gap_hi = tc < spec.t_center                           # 틈 = 계단실 가운데 쪽
+    return (lo, fin.side_t) if gap_hi else (fin.side_t, hi)
+
+
+def _flat_finish(fin, spec, blocks, z_struct, z_top, cf) -> list:
+    """수평 칸(계단참·B 줄 첫 챌판 앞 한 칸) 마감: 구조 상면 z_struct ~ 마감면 z_top 을 판석(계단참) 방식으로 — 채움 + 디딤판 판석
+    (콘크리트 방식은 채움만). blocks = [(s0, s1, t0, t1, (t0 쪽 옆면, t1 쪽 옆면))]"""
+    from finishes.finish_spec import STEP_CONCRETE
+    from stairs.stair_finish import FinishPart
+    fill_mat = "콘크리트" if fin.method == STEP_CONCRETE else fin.fill_material
+    out = []
+    for s0, s1, t0, t1, (w0, w1) in blocks:
+        a0, a1 = t0 + w0, t1 - w1
+
+        def put(code, mat, ta, tb, z0, z1):
+            if z1 - z0 > 1e-9:
+                out.append(FinishPart(code, mat, (ta, tb), [StairStrip(s0, s1, z0, z0, z1, curve_factor=cf(s0, s1, (ta + tb) / 2.0))],
+                                      [(s0, s1, s0, a0, a1, True)]))
+        if fin.method == STEP_CONCRETE:
+            put("FILL", fill_mat, a0, a1, z_struct, z_top)
+        else:
+            put("FILL", fill_mat, a0, a1, z_struct, z_top - fin.tread_t)
+            put("TREAD", fin.material, a0, a1, z_top - fin.tread_t, z_top)
+        if w0 > 1e-9:
+            put("SIDE", fin.side_material, t0, a0, z_struct, z_top)
+        if w1 > 1e-9:
+            put("SIDE", fin.side_material, a1, t1, z_struct, z_top)
+    return out
 
 
 def check_ustair_spec(station, spec, name: str):

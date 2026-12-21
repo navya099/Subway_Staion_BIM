@@ -413,3 +413,82 @@ def test_shaft_elevator_errors():
     bad("EV1_SHAFT 와 EV2_SHAFT", s_center=12.0)                                  # EV1 ↔ EV2
     bad("US1_B6F 와 EV4_SHAFT", k=3, t_center=-8.0)                           # U자 계단 계단실 위
     bad("ES2 와 EV1_SHAFT", t_center=3.5, s_center=15.0)              # 지그재그 ESC
+
+
+# ====================================================================== 3단계: 라이닝 벽 마감 (원형 층)
+def _ring_area(cfg, d0, d1):
+    from helper.box_piece import polygon_area
+    from shafts import shaft_layout as SL
+    return polygon_area(SL._offset_vertices(cfg, d0)) - polygon_area(SL._offset_vertices(cfg, d1))
+
+
+def test_lining_wall_finish_ring_panels_formula_mesh_ifc(tmp_path):
+    """원형 층 라이닝 안쪽 면: 다각형 변마다 곧은 패널(이격 = face − wall_t, 꼭짓점 연귀) + 걸레받이 — 체적 = (띄운 다각형 넓이 차) × 높이
+    = 메쉬 = IFC, 천장판은 패널 표면까지 (천장 넓이 = 표면 다각형 넓이), 박스 층(전환 높이 위)은 예전 측벽 띠"""
+    import dataclasses as dc
+    from finishes.finish_spec import FinishSettings
+    from shafts import shaft_layout as SL
+    from helper.box_piece import polygon_area
+    cfg = shaft_cfg()
+    fs = FinishSettings(enabled=True)
+    fs.table = {k: (dc.replace(v, skirt_h=0.2) if v.wall_t > 0 else v) for k, v in fs.table.items()}
+    cfg.finish_settings = fs
+    e = StationCADEngine(cfg)
+    assert cfg.finish_settings.enabled                                   # 수직구도 마감을 켤 수 있음
+    f = ifcopenshell.open(e.generate_ifc(tmp_path / "f.ifc"))
+    cov = {x.Name: x for x in f.by_type("IfcCovering")}
+    rooms = {r.floor: r for r in e.finishes.rooms}
+    assert sorted(rooms) == list(range(1, 7))
+    for n in range(1, 6):
+        r = rooms[n]
+        ft = r.finish
+        assert SL.circular_floor(cfg, n) and ft.has_skirt
+        panel = _ring_area(cfg, ft.face - ft.wall_t, ft.face) * (r.ceiling_rel - r.ffl_rel - ft.skirt_h)
+        b, fr = ft.skirt_span(ft.face)
+        skirt = _ring_area(cfg, b, fr) * ft.skirt_h
+        for code, want in (("WALL", panel), ("SKIRT", skirt)):
+            el = r.element(code)
+            assert el.volume == pytest.approx(want, rel=1e-9), (n, code)
+            mesh = sum(PM.mesh_volume(PM.mesh_faces(cfg, p)) for p in el.pieces)
+            assert mesh == pytest.approx(want, rel=1e-7)
+            assert ifc_world_volume(cov[el.name]) == pytest.approx(want, rel=1e-6)
+        ceil = r.element("CEILING")
+        area = sum(PM.mesh_volume(PM.mesh_faces(cfg, p)) for p in ceil.pieces) / ft.board_t
+        assert area == pytest.approx(polygon_area(SL._offset_vertices(cfg, ft.face)), rel=1e-6)
+    top = rooms[6]                                                       # 박스 층: 네 측벽 + 단부벽 마감
+    assert not SL.circular_floor(cfg, 6) and top.element("WALL").volume > 0
+
+
+@pytest.mark.parametrize("off", [60.0, 75.0])
+def test_lining_finish_passage_hole_no_overlap(off):
+    """연결통로가 붙은 변은 현 비율 조각마다 통로 높이만큼 패널을 비움 — 무작위 점으로 마감·라이닝·통로·슬래브 겹침 없음,
+    벽 마감 체적 감소 = 구멍 조각 넓이 × 구멍 높이"""
+    from test_shaft import _members as shaft_members, scene
+    from shafts import shaft_layout as SL
+    from tunnels.section_geom import area as poly_area
+    B, A = scene(off=off)
+    A.finish_settings.enabled = True
+    B.validate()
+    e = StationCADEngine(B)
+    ent, members = shaft_members(B, A, e)
+    ae = e.linked.stations[0].engine
+    r1 = next(r for r in ae.finishes.rooms if r.floor == 1)
+    ft = r1.finish
+    fin = [(f"{el.name}{k}", _convex(PM.mesh_faces(A, p))) for r in ae.finishes.rooms for el in r.elements if el.code != "FRAME"
+           for k, p in enumerate(el.pieces)]
+    rng = np.random.default_rng(5)
+    n = 300000
+    cx, cy = A.to_world(15.0, 0.0)
+    P = np.column_stack([rng.uniform(cx - 16, cx + 16, n), rng.uniform(cy - 16, cy + 16, n), rng.uniform(73.0, 90.0, n)])
+    owner, bad = _overlaps(members + fin, P)
+    assert not bad, bad[:5]
+    hit = {(members + fin)[k][0] for k in set(owner.tolist()) if k >= 0}
+    assert any("_WALL" in h and h.startswith("FIN_") for h in hit)
+    full = _ring_area(A, ft.face - ft.wall_t, ft.face) * (r1.ceiling_rel - r1.ffl_rel)
+    z0, z1 = r1.ffl_rel, r1.ceiling_rel
+    lost = 0.0
+    for poly, holes in SL.ring_bands(A, ft.face - ft.wall_t, ft.face):
+        h = sum(max(0.0, min(b, z1) - max(a, z0)) for a, b in holes)
+        lost += poly_area(poly) * h
+    assert lost > 0
+    assert r1.element("WALL").volume == pytest.approx(full - lost, rel=1e-9)

@@ -187,10 +187,82 @@ def check_shaft(cfg):
 
 
 def normalize_shaft(cfg):
-    """수직구 정거장에서 쓰지 않는 승강장 기능을 끔 (승강장 슬래브·열차·스크린도어·사인, 마감은 3단계까지 끔)"""
+    """수직구 정거장에서 쓰지 않는 승강장 기능을 끔 (승강장 슬래브·열차·스크린도어·사인)"""
     if cfg.platform.plat_thick > 0:
         cfg.platform = dataclasses.replace(cfg.platform, plat_thick=0.0)
-    for attr in ("train_settings", "psd_settings", "sign_settings", "finish_settings"):
+    for attr in ("train_settings", "psd_settings", "sign_settings"):
         x = getattr(cfg, attr, None)
         if x is not None and getattr(x, "enabled", False):
             setattr(cfg, attr, dataclasses.replace(x, enabled=False))
+
+
+def _offset_vertices(cfg, d: float) -> list:
+    """라이닝 안 다각형을 안쪽으로 d 띄운 다각형 꼭짓점 (정거장 로컬 (s, t), 각 순서) — 변마다 평행 이동, 꼭짓점 연귀"""
+    r = radii(cfg)[0]
+    A = angles(cfg)
+    n = len(A)
+    lines = []                                               # 변 k (A[k] → A[k+1]): x·u = h − d (원 중심 기준)
+    for k in range(n):
+        a0, a1 = A[k], A[(k + 1) % n]
+        dl = _norm(a1 - a0)
+        m = a0 + dl / 2.0
+        lines.append((math.cos(m), math.sin(m), r * math.cos(dl / 2.0) - d))
+    c = cfg.station.length / 2.0
+    out = []
+    for k in range(n):
+        ux, uy, h = lines[k - 1]
+        vx, vy, g = lines[k]
+        det = ux * vy - uy * vx
+        x, y = (h * vy - uy * g) / det, (ux * g - h * vx) / det
+        out.append((c + x, y))
+    return out
+
+
+def _clip_half(poly, p, d):
+    """볼록 다각형을 (x − p)·d ≥ 0 쪽만 남김"""
+    out = []
+    side = lambda q: (q[0] - p[0]) * d[0] + (q[1] - p[1]) * d[1]
+    for i, a in enumerate(poly):
+        b = poly[(i + 1) % len(poly)]
+        fa, fb = side(a), side(b)
+        if fa >= -1e-12:
+            out.append(a)
+        if (fa >= -1e-12) != (fb >= -1e-12):
+            w = fa / (fa - fb)
+            out.append((a[0] + w * (b[0] - a[0]), a[1] + w * (b[1] - a[1])))
+    return out
+
+
+def ring_bands(cfg, d0: float, d1: float) -> list:
+    """원형 층 라이닝 안쪽 면에서 d0 ~ d1 안쪽 띠 (벽 마감, 사용자 지정: 다각형 변마다 곧은 패널, 꼭짓점 연귀).
+    [(볼록 다각형 [(s, t)] 반시계, 구멍 [(z0, z1) FL 기준])] — 연결통로 변은 현 비율 조각마다 통로 높이 구멍"""
+    A = angles(cfg)
+    n = len(A)
+    P0, P1 = _offset_vertices(cfg, d0), _offset_vertices(cfg, d1)
+    ro = radii(cfg)[1]
+    out = []
+    for k in range(n):
+        j = (k + 1) % n
+        quad = [P1[k], P1[j], P0[j], P0[k]]                  # 안쪽(d1) 변 → 바깥(d0) 변: 원 중심이 왼쪽 = 반시계
+        sl = sector_cut(cfg, A[k], A[j])
+        if not sl:
+            out.append((quad, []))
+            continue
+        q0, q1 = local_pt(cfg, ro, A[k]), local_pt(cfg, ro, A[j])
+        ln = math.hypot(q1[0] - q0[0], q1[1] - q0[1])
+        cd = ((q1[0] - q0[0]) / ln, (q1[1] - q0[1]) / ln)
+        cuts = sorted({0.0, 1.0} | {f for f0, f1, _, _ in sl for f in (f0, f1) if 0.0 < f < 1.0})
+        for fa, fb in zip(cuts, cuts[1:]):
+            pa = (q0[0] + fa * ln * cd[0], q0[1] + fa * ln * cd[1])
+            pb = (q0[0] + fb * ln * cd[0], q0[1] + fb * ln * cd[1])
+            poly = quad
+            if fa > 0.0:
+                poly = _clip_half(poly, pa, cd)
+            if fb < 1.0:
+                poly = _clip_half(poly, pb, (-cd[0], -cd[1]))
+            if len(poly) < 3:
+                continue
+            fm = (fa + fb) / 2.0
+            holes = [(z0, z1) for f0, f1, z0, z1 in sl if f0 - 1e-9 <= fm <= f1 + 1e-9]
+            out.append((poly, holes))
+    return out

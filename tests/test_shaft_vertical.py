@@ -19,6 +19,7 @@ import pytest
 from engine.cad_engine import StationCADEngine
 from engine.linked_engine import _chunks_of
 from escalators.escalator_spec import EscalatorSpec
+from elevators.elevator_spec import ElevatorSpec
 from girders.girder_spec import GirderSettings, GirderSpec
 from helper import prism_member as PM
 from helper.strip_member import part_faces
@@ -342,3 +343,73 @@ def test_ustair_errors():
     cfg.ustairs.append(UStairSpec(lower_floor=2, upper_floor=4, s_start=9.0, t_center=-7.0, name="X"))
     with pytest.raises(ValueError, match="겹칩니다"):
         cfg.validate()
+
+
+# ====================================================================== 2단계-3: 엘리베이터 6대 (RC 승강로)
+def ev6_cfg():
+    """+t 쪽 3대(문 −t) · −t 쪽 3대(문 +t), 최하층 ~ 최상층 모두 정지 — 지그재그 ESC·U자 계단과 함께"""
+    cfg = zigzag(shaft_cfg())
+    cfg.ustairs = [UStairSpec(lower_floor=1, upper_floor=5, s_start=9.0, direction=1, t_center=-8.0, turn=1)]
+    cfg.elevators = ([ElevatorSpec(lower_floor=1, upper_floor=6, s_center=s, t_center=10.0, door_side="-t", shaft="rc")
+                      for s in (10.5, 13.5, 16.5)]
+                     + [ElevatorSpec(lower_floor=1, upper_floor=6, s_center=s, t_center=-12.0, door_side="+t", shaft="rc")
+                        for s in (12.0, 15.0, 18.0)])
+    return cfg
+
+
+def test_shaft_six_elevators_volumes_ifc_no_overlap(tmp_path):
+    """6대 모두 최하층 ~ 최상층 정지, 승강로 오프닝 = 바닥(내린 피트)·중간 슬래브 전부, 슬래브 체적 감소 = 6 × 외곽 넓이 × 두께 합,
+    부재 체적 = 메쉬 = IFC, 무작위 점으로 승강로·카·라이닝·박스 벽·슬래브·트러스·피트 박스·거더 서로 겹침 없음"""
+    from elevators.elevator_engine import ev_part_faces
+    cfg = ev6_cfg()
+    e = StationCADEngine(cfg)
+    st = cfg.station
+    lays = cfg.elevator_layouts()
+    assert [x.name for x in lays] == [f"EV{k}" for k in range(1, 7)]
+    fl = cfg.lv(15.0) - st.offset
+    for lay in lays:
+        assert lay.opening.slabs == list(range(0, st.floors))
+        assert sorted(lay.stops) == list(range(1, 7))
+        for n, z in lay.stops.items():
+            assert z == pytest.approx(fl + st.floor_level(n))
+    base = StationCADEngine(zigzag(shaft_cfg()))
+
+    def slab_vol(eng):
+        return sum(s.net_volume for pk in eng.slabs.slab_packages for s in pk.slabs)
+    us = sum((x.s_range[1] - x.s_range[0]) * cfg.ustairs[0].well_width * st.mid_t for x in cfg.ustair_layouts())
+    holes = 6 * 3.0 * 3.0 * (st.floor_t + (st.floors - 1) * st.mid_t)
+    assert slab_vol(base) - slab_vol(e) == pytest.approx(holes + us, rel=1e-9)
+    f = ifcopenshell.open(e.generate_ifc(tmp_path / "ev.ifc"))
+    by_name = {x.Name: x for x in f.by_type("IfcElement")}
+    evs = e.elevators.all_elevators()
+    assert len(evs) == 6
+    for ev in evs[:2]:
+        for el in ev.elements:
+            mesh = sum(PM.mesh_volume(q) for p in el.parts for q in part_faces(cfg, p))
+            assert mesh == pytest.approx(el.volume, rel=1e-7), el.name
+            assert ifc_world_volume(by_name[el.name]) == pytest.approx(el.volume, rel=1e-6), el.name
+    members = _members(cfg, e)
+    for x in e.shaft.elements:
+        members += [(f"{x.name}{k}", _convex(p.world_faces(cfg))) for k, p in enumerate(x.pieces)]
+    for ev in evs:
+        members += [(el.name, _convex(ev_part_faces(cfg, p))) for el, p in e.elevators.members(ev)]
+    pts = np.vstack([np.vstack([m[1][2], m[1][3]]) for m in members])
+    lo, hi = pts.min(axis=0), pts.max(axis=0)
+    P = lo + np.random.default_rng(11).random((200000, 3)) * (hi - lo)
+    owner, bad = _overlaps(members, P)
+    assert not bad, bad[:5]
+    hit = {members[k][0] for k in set(owner.tolist()) if k >= 0}
+    assert any(h.startswith("EV6_") for h in hit) and any(h.startswith("SHAFT_LINING") for h in hit)
+
+
+def test_shaft_elevator_errors():
+    def bad(msg, k=0, **kw):
+        cfg = ev6_cfg()
+        for a, v in kw.items():
+            setattr(cfg.elevators[k], a, v)
+        with pytest.raises(ValueError, match=msg):
+            cfg.validate()
+    bad("EV1_SHAFT.*B6F 내공", t_center=13.0)                                           # 원 밖 (모서리)
+    bad("EV1_SHAFT 와 EV2_SHAFT", s_center=12.0)                                  # EV1 ↔ EV2
+    bad("US1_B6F 와 EV4_SHAFT", k=3, t_center=-8.0)                           # U자 계단 계단실 위
+    bad("ES2 와 EV1_SHAFT", t_center=3.5, s_center=15.0)              # 지그재그 ESC

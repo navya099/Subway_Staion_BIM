@@ -91,7 +91,7 @@ def opening_linings(cfg, floor_n: int, room, ft, ceiling_rel: float, openings: l
     own = {}                                             # 오프닝 이름 → (도착 s, 부재 띠·t 범위)
     for lay in stairs:
         if lay.lower_floor == floor_n:
-            own[lay.opening.name] = (lay.s_at(lay.length), _parts(lay))
+            own[lay.opening.name] = (getattr(lay, "arrive_s", None) or lay.s_at(lay.length), _parts(lay))   # U자 계단 = 첫 챌판 선
     for lay in escalators:
         if lay.lower_floor == floor_n:
             own[lay.opening.name] = (lay.s_at(lay.u_range[1]), _parts(lay))

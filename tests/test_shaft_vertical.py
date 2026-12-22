@@ -682,8 +682,10 @@ def test_ustair_railing_geometry_volumes_ifc(tmp_path, d, turn):
     ta, tb = sp.lane_t("A"), sp.lane_t("B")
     gs = 1.0 if ta < sp.t_center else -1.0
     for lay in cfg.ustair_layouts():
-        parts = {(p.group, p.code): p for p in lay.railing}
-        assert set(parts) == {(f"{g}_{x}", c) for g, x in (("GUARD", "A"), ("GUARD", "B")) for c in ("POST", "RAIL", "BOTTOM", "BAR")} \
+        top = lay.lower_floor == 4
+        parts = {(p.group, p.code): p for p in lay.railing if p.group != "GUARD_TOP"}
+        assert any(p.group == "GUARD_TOP" for p in lay.railing) == top
+        assert set(parts) - {("GUARD_B", "CROSS")} == {(f"{g}_{x}", c) for g, x in (("GUARD", "A"), ("GUARD", "B")) for c in ("POST", "RAIL", "BOTTOM", "BAR")} \
             | {(f"WALL_{x}", c) for x in "AB" for c in ("WALL_RAIL", "BRACKET")} | {("GUARD_A", "CROSS")}
         for lane, tc, sg in (("A", ta, gs), ("B", tb, -gs)):
             post = parts[(f"GUARD_{lane}", "POST")]
@@ -724,7 +726,7 @@ def test_ustair_railing_geometry_volumes_ifc(tmp_path, d, turn):
     f = ifcopenshell.open(e.generate_ifc(tmp_path / "rail.ifc"))
     mem = {m.Name: m for m in f.by_type("IfcMember")}
     rails = e.stairs.railing_elements()
-    assert len({r.Name for r in f.by_type("IfcRailing")}) == 4 * 4
+    assert len({r.Name for r in f.by_type("IfcRailing")}) == 4 * 4 + 1
     for rl in rails[:13]:
         mesh = PM.mesh_volume([q for p in part_faces(cfg, rl) for q in p])
         assert mesh == pytest.approx(rl.volume, rel=1e-6, abs=1e-10), rl.name
@@ -767,9 +769,9 @@ def test_ustair_enclosure_railing_no_overlap():
     rails = [m for m in members if "_RAIL_" in m[0]]
     others = [m for m in members if "_RAIL_" not in m[0]]
     pts = []
-    for s in us[:2]:
+    for s in us:
         for rl in s.railings:
-            for st_ in rl.shape.strips[:6]:
+            for st_ in rl.shape.strips[:4] + rl.shape.strips[-4:]:          # 양 끝 (연장부·잇기·맨 위층 가로 난간 포함)
                 for _ in range(40):
                     ss = rng.uniform(st_.s0, st_.s1)
                     tt = rng.uniform(*rl.t_range)
@@ -797,3 +799,96 @@ def test_ustair_enclosure_errors():
     cfg.ustairs[0].door_w = 0.0
     with pytest.raises(ValueError, match="방화문 폭"):
         cfg.validate()
+
+
+def _ends(part):
+    """핸드레일 띠 묶음의 (s 최소, 윗면), (s 최대, 윗면)"""
+    a, b = min(part.strips, key=lambda x: x.s0), max(part.strips, key=lambda x: x.s1)
+    return (a.s0, a.zt), (b.s1, b.zt_end)
+
+
+@pytest.mark.parametrize("d,turn", [(1, 1), (-1, 1), (1, -1)])
+def test_ustair_rail_join_at_floors_and_landings(d, turn):
+    """층 도착부: 아래층 B 끝 = 위층 A 시작 (첫 챌판에서 한 단너비 앞, 높이 = 층 바닥 마감면 + rail_h) + 틈 가로 CROSS.
+    계단참: 단수가 같든 다르든 두 줄 끝이 같은 자리·같은 높이. 연장 기둥은 바닥·계단참 위에 섬"""
+    s0 = 9.0 if d > 0 else 21.0
+    cfg = ecfg(s_start=s0, direction=d, turn=turn)
+    cfg.validate()
+    st, sp = cfg.station, cfg.ustairs[0]
+    ffl = cfg.finish_settings.for_room(STAIRWELL_USE).ffl
+    lays = cfg.ustair_layouts()
+    assert {x.flight_risers[0] == x.flight_risers[1] for x in lays} == {True, False}      # 두 경우 모두 시험
+    get = lambda lay, g, c: next(p for p in lay.railing if (p.group, p.code) == (g, c))
+    first, last = (0, 1) if d > 0 else (1, 0)                              # _ends 에서 첫 챌판 쪽 / 계단참 쪽
+    for lay in lays:                                                       # 계단참
+        ea, eb = (_ends(get(lay, g, "RAIL"))[last] for g in ("GUARD_A", "GUARD_B"))
+        na, nb = lay.flight_risers
+        z_land = lay.parts[1].surfaces[0][2]
+        assert ea == pytest.approx(eb) and ea[1] == pytest.approx(z_land + sp.rail_h)
+        assert ea[0] == pytest.approx(s0 + d * sp.tread * (na + (na == nb)))
+        (c,) = get(lay, "GUARD_A", "CROSS").strips
+        assert c.zt == pytest.approx(ea[1]) and (c.s1 if d > 0 else c.s0) == pytest.approx(ea[0])
+        if na == nb:
+            far = [x for g in ("GUARD_A", "GUARD_B") for x in get(lay, g, "POST").strips if d * ((x.s0 + x.s1) / 2 - s0) > na * sp.tread]
+            assert len(far) == 2 and all(x.zb0 == pytest.approx(z_land) for x in far)
+    for lo, up in zip(lays, lays[1:]):                                     # 층 도착부
+        eb, ea = _ends(get(lo, "GUARD_B", "RAIL"))[first], _ends(get(up, "GUARD_A", "RAIL"))[first]
+        z_floor = cfg.lv(s0) - st.offset + st.floor_level(up.lower_floor) + ffl
+        assert ea == pytest.approx(eb) and ea == pytest.approx((s0 - d * sp.tread, z_floor + sp.rail_h))
+        (c,) = get(lo, "GUARD_B", "CROSS").strips
+        assert c.zt == pytest.approx(ea[1]) and (c.s0 if d > 0 else c.s1) == pytest.approx(ea[0])
+        near = [x for lay, g in ((lo, "GUARD_B"), (up, "GUARD_A")) for x in get(lay, g, "POST").strips
+                if d * ((x.s0 + x.s1) / 2 - s0) < 0]
+        assert len(near) == 2 and all(x.zb0 == pytest.approx(z_floor) for x in near)
+    assert _ends(get(lays[0], "GUARD_A", "RAIL"))[first][0] == pytest.approx(s0)          # 최하층 시작·맨 위 도착은 연장 없음
+    assert _ends(get(lays[-1], "GUARD_B", "RAIL"))[first][0] == pytest.approx(s0)
+
+
+@pytest.mark.parametrize("d,turn", [(1, 1), (-1, 1), (1, -1)])
+def test_ustair_top_guard(tmp_path, d, turn):
+    """맨 위층: A 줄 쪽 오프닝 끝을 첫 챌판 선 바깥 바닥 위 가로 난간으로 막음 — B 핸드레일과 같은 높이, B 런 도착 폭은 열림,
+    기둥 ≤ 1.2 · 살대 빈 간격 ≤ 0.1, 체적 = 메쉬 = IFC, 맨 위층 평면에 표시"""
+    s0 = 9.0 if d > 0 else 21.0
+    cfg = ecfg(s_start=s0, direction=d, turn=turn)
+    cfg.validate()
+    sp, st = cfg.ustairs[0], cfg.station
+    lay = cfg.ustair_layouts()[-1]
+    g = [p for p in lay.railing if p.group == "GUARD_TOP"]
+    z = cfg.lv(s0) - st.offset + st.floor_level(5) + cfg.finish_settings.for_room(STAIRWELL_USE).ffl
+    (rail,) = [p for p in g if p.code == "RAIL"]
+    (x,) = rail.strips
+    assert (x.s0, x.s1) == pytest.approx(tuple(sorted((s0, s0 - d * POST_D)))) and x.zt == pytest.approx(z + sp.rail_h)
+    ta, tb, hw = sp.lane_t("A"), sp.lane_t("B"), sp.width / 2
+    sg = 1 if ta > tb else -1
+    assert rail.t_range == pytest.approx(tuple(sorted((tb + sg * hw, ta + sg * hw))))
+    posts = sorted(p.t_range for p in g if p.code == "POST")
+    solid = sorted(posts + [p.t_range for p in g if p.code == "BAR"])
+    assert all(p.strips[0].zb0 == pytest.approx(z) for p in g if p.code == "POST")
+    assert max(b[0] - a[0] for a, b in zip(posts, posts[1:])) <= POST_SPACING + 1e-9
+    assert max(b[0] - a[1] for a, b in zip(solid, solid[1:])) <= BAR_GAP + 1e-9
+    e = StationCADEngine(cfg)
+    f = ifcopenshell.open(e.generate_ifc(tmp_path / "top.ifc"))
+    mem = {m.Name: m for m in f.by_type("IfcMember")}
+    els = [r for r in e.stairs.railing_elements() if r.group == "GUARD_TOP" or r.code == "CROSS"]
+    assert len({r.name for r in els}) == len(els) >= 15
+    for rl in els:
+        mesh = PM.mesh_volume([q for p in part_faces(cfg, rl) for q in p])
+        assert mesh == pytest.approx(rl.volume, rel=1e-6, abs=1e-10), rl.name
+        assert ifc_world_volume(mem[rl.name]) == pytest.approx(rl.volume, rel=1e-6, abs=1e-9), rl.name
+    names = lambda n: {i.name for i in e.stairs.plan_items(st.floor_level(n) + 2.0, n) if i.layer == "PLAN_RAILING"}
+    assert any("GUARD_TOP_RAIL" in n for n in names(5)) and not any("GUARD_TOP" in n for n in names(4))
+
+
+def test_ustair_rail_extension_clears_fire_door():
+    """층 계단참으로 연장한 핸드레일이 안으로 열리는 방화문에 걸리면 오류 (필요 길이 안내대로 고치면 통과), 난간을 끄면 검사 없음"""
+    cfg = ecfg()
+    cfg.ustairs[0].door_w = 1.1
+    with pytest.raises(ValueError, match="방화문을 열면") as err:
+        cfg.validate()
+    need = float(str(err.value).split("층 계단참 길이를 ")[1].split("m")[0])
+    cfg = ecfg()
+    cfg.ustairs[0].door_w, cfg.ustairs[0].front_len = 1.1, need
+    cfg.validate()
+    cfg = ecfg()
+    cfg.ustairs[0].door_w, cfg.ustairs[0].rail = 1.1, False
+    cfg.validate()

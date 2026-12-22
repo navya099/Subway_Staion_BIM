@@ -48,7 +48,7 @@ class StairRailingData(CommonBIMData):
     """U자 계단 난간 부재 1종 (stairs.ustair_railing.RailPart — 가운데 난간 기둥·핸드레일·하부 레일·살대·꺾임, 벽 핸드레일·받침).
     IFC: group 마다 IfcRailing(GUARDRAIL / HANDRAIL) ⊃ IfcMember. shape.strips 는 서로 떨어져 있음 (면 집합)
     Attributes:
-        code: ustair_railing.CODES 키, group: GUARD_A / GUARD_B / WALL_A / WALL_B
+        code: ustair_railing.CODES 키, group: GUARD_A / GUARD_B / GUARD_TOP(맨 위층 가로 난간) / WALL_A / WALL_B
     """
     code: str = ""
     group: str = ""

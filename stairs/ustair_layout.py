@@ -24,12 +24,13 @@ from openings.opening_spec import OpeningSpec
 from stairs.stair_layout import PartLayout, base_level, riser_count, stair_part_strips
 from stairs.stair_shape import StairStrip
 from stairs.stair_type import StairPartKind
-from stairs.ustair_railing import lane_lines, layout_ustair_railing
+from stairs.ustair_railing import extend_lines, lane_lines, layout_ustair_railing
 from stairs.ustair_spec import POST_D, STAIRWELL_USE, UStairSpec, resolve_ustair_names
 
 FAMILY = "콘크리트-U자계단"
 _EPS = 1e-6
 _NO_FLOOR = -1e9
+DOOR_LEAF = 0.05                                            # 방화문 문짝 두께 (rooms.door_parts — 여닫는 자리 여유)
 
 
 @dataclass
@@ -149,7 +150,20 @@ def layout_ustair_floor(cfg, spec, group: str, k: int) -> UStairLayout:
     fb.t_range = (tb - hw, tb + hw)
 
     lines = lane_lines(spec, e_base, e_land, e_base + n * r, r, na, nb)
-    railing = layout_ustair_railing(spec, lines, cf, (lambda s: elev(s, z_fin)) if lowest else None)
+    top = k + 1 == spec.upper_floor
+    upper = e_base + n * r
+    guard = extend_lines(spec, lines, e_base, e_land, upper, r, na, nb, lowest, top)
+    z_up = st.floor_level(k + 1) + ffl_hi
+
+    def stand(z_floor, always):
+        """난간 기둥이 서는 면 (s, m = 기둥 가운데): 첫 챌판 앞 = 층 바닥 마감면, 두 런 뒤 = 계단참, 그 사이 = 없음(always 면 바닥)"""
+        def f(s, m):
+            u = d * (m - s0)
+            if u > na * g:
+                return e_land
+            return elev(s, z_floor) if always or u < 0.0 else _NO_FLOOR
+        return f
+    railing = layout_ustair_railing(spec, lines, guard, cf, (stand(z_fin, lowest), stand(z_up, False)), upper, top)
 
     length = na * g + spec.landing_len
     s_lo, s_hi = sorted((s0, s_a(length)))
@@ -233,6 +247,12 @@ def check_ustair_spec(station, spec, name: str):
         raise ValueError(f"U자 계단 {name}: 부속실 길이는 0 이상이어야 합니다 ({spec.vestibule_len})")
     if spec.rail and spec.gap < 2 * POST_D + 0.02 - _EPS:
         raise ValueError(f"U자 계단 {name}: 두 줄 사이 폭({spec.gap:g}m)이 가운데 난간(기둥 {POST_D:g}m × 2 + 0.02)보다 좁습니다")
+    if spec.rail and spec.enclose and hi > lo + 1:         # 층 계단참으로 연장한 핸드레일 ↔ 안으로 열리는 방화문
+        x = (spec.door_w - spec.gap) / 2.0                 # 경첩에서 틈 가장자리까지 (문 중심 = 틈 중심)
+        need = math.sqrt(max(spec.door_w ** 2 - max(x, 0.0) ** 2, 0.0)) + DOOR_LEAF + spec.tread
+        if spec.front < need - _EPS:
+            raise ValueError(f"U자 계단 {name}: 방화문을 열면 층 계단참으로 연장한 핸드레일에 부딪칩니다 — "
+                             f"층 계단참 길이를 {math.ceil(need * 100 - 1e-6) / 100:.2f}m 이상으로 하세요 (지금 {spec.front:g}m)")
     if spec.landing_len < spec.width - _EPS:
         raise ValueError(f"U자 계단 {name}: 계단참 길이({spec.landing_len:g}m)는 런 폭({spec.width:g}m) 이상이어야 합니다")
 

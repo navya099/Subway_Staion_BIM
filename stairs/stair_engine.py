@@ -18,6 +18,11 @@ def part_quads(cfg, part: StairPartData) -> list[list[tuple]]:
     return part_faces(cfg, part)
 
 
+def _on_upper(rl) -> bool:
+    """위층 바닥에 서는 U자 계단 난간 (층 도착부 잇기·맨 위층 가로 난간)"""
+    return rl.group == "GUARD_TOP" or (rl.group == "GUARD_B" and rl.code == "CROSS")
+
+
 def spec_fin_t(cfg, attr: str) -> float:
     return getattr(cfg.finish_settings.stair, attr)
 
@@ -77,7 +82,7 @@ class StairEngine:
             for rp in getattr(lay, "railing", []):          # U자 계단 난간
                 ra, rb = rp.t_range
                 railings.append(StairRailingData(
-                    name=f"{lay.name}_RAIL_{rp.group}_{rp.code}", family_name=f"계단 {RAIL_CODES[rp.code]}",
+                    name=f"{lay.name}_RAIL_{rp.group}_{rp.code}{rp.tag}", family_name=f"계단 {RAIL_CODES[rp.code]}",
                     type_name=f"{rp.material} {int(round(min(rb - ra, 1.0) * 1000))}mm", level=level,
                     pos_x=(rp.strips[0].s0 + rp.strips[-1].s1) / 2.0, pos_y=(ra + rb) / 2.0,
                     pos_z=min(min(st.zb0, st.zb1) for st in rp.strips), material=rp.material, code=rp.code,
@@ -217,10 +222,18 @@ class StairEngine:
                     items.append(ViewItem(rl.name, "SEC_RAILING", u0=st.s0, u1=st.s1, pts=pts))
         return items
 
+    @staticmethod
+    def _upper_rail_items(stair):
+        """U자 계단 위층 바닥에 서는 난간 (층 도착부 핸드레일 잇기·맨 위층 가로 난간) — 위층 평면에 그림"""
+        return [ViewItem.rect(rl.name, "PLAN_RAILING", rl.shape.strips[0].s0, rl.shape.strips[-1].s1, *rl.t_range)
+                for rl in stair.railings if _on_upper(rl) and rl.code in ("RAIL", "CROSS")]
+
     def plan_items(self, cut_h, floor=1):
         """평면도(floor 층 절단): 그 층에서 오르는 계단의 디딤판·계단참 윤곽과 이름(오르는 방향 표시)"""
         items = []
         for stair in self.all_stairs():
+            if stair.lower_floor == floor - 1:
+                items += self._upper_rail_items(stair)
             if stair.lower_floor != floor:
                 continue
             t0, t1 = stair.t_range
@@ -230,7 +243,7 @@ class StairEngine:
                 for sa, sb, _ in part.surfaces:
                     items.append(ViewItem.rect(part.name, "PLAN_STAIR", sa, sb, pa, pb))
             for rl in stair.railings:                    # 난간 평면 (핸드레일·벽 핸드레일 · 꺾임)
-                if rl.code in ("RAIL", "WALL_RAIL", "CROSS"):
+                if rl.code in ("RAIL", "WALL_RAIL", "CROSS") and not _on_upper(rl):
                     st_ = rl.shape.strips
                     items.append(ViewItem.rect(rl.name, "PLAN_RAILING", st_[0].s0, st_[-1].s1, *rl.t_range))
             arrow = "UP >" if stair.direction > 0 else "< UP"

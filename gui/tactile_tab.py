@@ -35,7 +35,7 @@ class TactileTab:
         tk.Label(self.parent, text="[ 점자블록 ]", font=("Malgun Gothic", 10, "bold"),
                  fg="#F9A825").pack(anchor="w", padx=15, pady=(12, 2))
         tk.Label(self.parent, justify="left", fg="#555555", font=("Malgun Gothic", 8), wraplength=430,
-                 text="• 경고블록(점형): 승강장 연단·계단·에스컬레이터 시작·끝 앞·엘리베이터 문 앞 자동\n"
+                 text="• 경고블록(점형): 승강장 연단·계단(U자 계단은 층 계단참)·에스컬레이터 시작·끝 앞·엘리베이터 문 앞 자동\n"
                       "• 유도 경로: 꼭짓점 = 점형, 사이 = 선형. 선분은 선형 방향 또는 직각 방향만 (미리보기 선택은 직교 모드)\n"
                       "• 바닥 마감이 있으면 마감재를 대체(같은 높이), 없으면 바닥 위 블록 두께\n"
                       "• 칸막이벽·기둥·승강로·계단·오프닝 자리는 비움").pack(anchor="w", padx=15)

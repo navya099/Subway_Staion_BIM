@@ -80,4 +80,4 @@ class SmokeBarrierEngine:
     def plan_items(self, cut_h, floor=1):
         """평면도(floor 층): 경계벽 윤곽 (천장 아래 매달림 — 절단 높이와 무관)"""
         return [PM.plan_item(e.name, "PLAN_RAILING", p) for b in self.barriers if b.floor == floor
-                for e in b.parts if e.code == FRAME for p in e.pieces[:1]]
+                for e in b.parts if e.code == FRAME for p in e.pieces[:len(e.pieces) // 2]]      # 위 프레임만

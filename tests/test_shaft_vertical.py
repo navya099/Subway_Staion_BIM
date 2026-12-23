@@ -892,3 +892,154 @@ def test_ustair_rail_extension_clears_fire_door():
     cfg = ecfg()
     cfg.ustairs[0].door_w, cfg.ustairs[0].rail = 1.1, False
     cfg.validate()
+
+
+def _tactile_rects(cfg, n):
+    from tactiles.tactile_layout import layout_tactile
+    return [b for b in layout_tactile(cfg) if b.floor == n and b.source == "US1"]
+
+
+@pytest.mark.parametrize("d,turn", [(1, 1), (-1, 1), (1, -1)])
+def test_ustair_tactile_at_floor_landings(tmp_path, d, turn):
+    """층 계단참 점형: 첫 챌판 선에서 0.3 ~ 0.9 앞 — 최하층은 A 줄, 중간 층은 두 줄 한 띠(계단실 폭), 맨 위층은 B 줄.
+    바닥 마감재를 대체(높이·두께 같음), 체적 = 넓이 × 마감재 두께 = 메쉬 = IFC"""
+    s0 = 9.0 if d > 0 else 21.0
+    cfg = ecfg(s_start=s0, direction=d, turn=turn)
+    cfg.tactile_settings.enabled = True
+    e = StationCADEngine(cfg)
+    sp, hw = cfg.ustairs[0], cfg.ustairs[0].width / 2
+    ft = cfg.finish_settings.for_room(STAIRWELL_USE)
+    want = {1: (sp.lane_t("A") - hw, sp.lane_t("A") + hw), 5: (sp.lane_t("B") - hw, sp.lane_t("B") + hw)}
+    s_rng = tuple(sorted((s0 - d * 0.3, s0 - d * 0.9)))
+    vol = 0.0
+    for n in range(1, 6):
+        (b,) = _tactile_rects(cfg, n)
+        assert b.rect == pytest.approx((*s_rng, *want.get(n, (sp.t_lo, sp.t_hi)))), n
+        vol += (b.rect[1] - b.rect[0]) * (b.rect[3] - b.rect[2]) * ft.floor_t
+    els = [x for x in e.tactiles.elements if "WARN" in x.name]
+    assert sum(x.volume for x in els) == pytest.approx(vol)
+    assert sum(PM.mesh_volume(PM.mesh_faces(cfg, p)) for x in els for p in x.pieces) == pytest.approx(vol, rel=1e-6)
+    f = ifcopenshell.open(e.generate_ifc(tmp_path / "t.ifc"))
+    cov = {c.Name: c for c in f.by_type("IfcCovering")}
+    assert sum(ifc_world_volume(cov[x.name]) for x in els) == pytest.approx(vol, rel=1e-6)
+
+
+def test_ustair_tactile_stays_in_landing_and_clears_rail_posts():
+    """계단실 벽이 있으면 층 계단참 길이 안에서 끝남(부속실로 넘지 않음), 이격 0 이면 연장 난간·맨 위층 난간 기둥 자리를 비움"""
+    cfg = ecfg()
+    cfg.tactile_settings.enabled = True
+    cfg.tactile_settings.stair_clear, cfg.tactile_settings.stair_depth = 0.0, 2.0
+    cfg.validate()
+    sp = cfg.ustairs[0]
+    lays = cfg.ustair_layouts()
+    for n in range(1, 6):
+        blocks = _tactile_rects(cfg, n)
+        assert min(b.rect[0] for b in blocks) == pytest.approx(sp.s_start - sp.front)
+        assert max(b.rect[1] for b in blocks) == pytest.approx(sp.s_start)
+        posts = [(x.s0, x.s1, *p.t_range) for lay in lays for p in lay.railing for x in p.strips
+                 if p.code == "POST" and (x.s0 + x.s1) / 2 < sp.s_start
+                 and lay.lower_floor == (n if p.group == "GUARD_A" else n - 1)]
+        assert bool(posts) == (n > 1)
+        for q in posts:
+            for b in blocks:
+                r = b.rect
+                assert min(r[1], q[1]) - max(r[0], q[0]) < 1e-9 or min(r[3], q[3]) - max(r[2], q[2]) < 1e-9
+    cfg.tactile_settings.stair = False
+    cfg.validate()
+    assert not any(_tactile_rects(cfg, n) for n in range(1, 6))
+
+
+def _smoke_cfg(**kw):
+    cfg = ecfg(**kw)
+    cfg.ustairs[0].enclose = False
+    cfg.smoke_settings.enabled = True
+    return cfg
+
+
+@pytest.mark.parametrize("d,turn", [(1, 1), (-1, -1)])
+def test_ustair_smoke_barrier_ring(tmp_path, d, turn):
+    """계단실 벽이 없으면 층마다 오프닝 네 변 경계벽: 프레임 = 둘레 띠, 유리 = 띠 가운데 고리. 윗면 = 천장판 하면,
+    체적 공식 = 메쉬 = IFC, 평면에 네 변, 경계벽·계단·난간·슬래브·마감 겹침 없음. 계단실 벽이 있으면 없음"""
+    from finishes.finish_layout import ceiling_bottom_under
+    from smokewalls.smoke_layout import layout_smoke_barriers
+    cfg = _smoke_cfg(s_start=9.0 if d > 0 else 21.0, direction=d, turn=turn)
+    e = StationCADEngine(cfg)
+    sb = cfg.smoke_settings
+    lays = {x.opening.name: x for x in cfg.ustair_layouts()}
+    smokes = layout_smoke_barriers(cfg)
+    assert {x.opening for x in smokes} == set(lays) and len(lays) == 4
+    f = ifcopenshell.open(e.generate_ifc(tmp_path / "s.ifc"))
+    walls = {w.Name: w for w in f.by_type("IfcCurtainWall")}
+    ifc_parts = {x.Name: x for x in f.by_type("IfcMember") + f.by_type("IfcPlate")}
+    for x, b in zip(smokes, e.smokes.barriers):
+        lay, op = lays[x.opening], lays[x.opening].opening
+        assert x.floor == lay.lower_floor and x.name in walls
+        W, T = op.s_end - op.s_start, op.t_hi - op.t_lo
+        fd, g = sb.frame_d, sb.glass_t
+        ring = lambda a, w: (W + a + w) * (T + a + w) - (W + a - w) * (T + a - w)      # 가장자리 a/2 바깥 중심, 폭 w 고리
+        assert b.part("FRAME").volume == pytest.approx(2 * sb.frame_h * ring(fd, fd))
+        assert b.part("GLASS").volume == pytest.approx((sb.depth - 2 * sb.frame_h) * ring(fd, g))
+        assert x.top == pytest.approx(ceiling_bottom_under(cfg, x.floor, (op.s_start - fd, op.s_end + fd, op.t_lo - fd, op.t_hi + fd)))
+        for p in b.parts:
+            mesh = sum(PM.mesh_volume(PM.mesh_faces(cfg, q)) for q in p.pieces)
+            assert mesh == pytest.approx(p.volume, rel=1e-6)
+            assert ifc_world_volume(ifc_parts[p.name]) == pytest.approx(p.volume, rel=1e-6)
+        assert len([i for i in e.smokes.plan_items(0.0, x.floor)]) == 4
+    us = e.stairs.all_stairs()
+    members = [(f"{p.name}{k}", _convex(PM.mesh_faces(cfg, q))) for b in e.smokes.barriers for p in b.parts
+               for k, q in enumerate(p.pieces)]
+    n_smoke = len(members)
+    members += [(p.name, _convex(q)) for s in us for p in list(s.parts) + list(s.finishes) + list(s.railings) for q in part_faces(cfg, p)]
+    members += [(sl.name, _convex(fc)) for pk in e.slabs.slab_packages for sl in pk.slabs for m in sl.members
+                for fc in _chunks_of(cfg, m)]
+    members += [(f"{el.name}{k}", _convex(PM.mesh_faces(cfg, p))) for r in e.finishes.rooms for el in r.elements
+                for k, p in enumerate(el.pieces)]
+    rng = np.random.default_rng(5)
+    pts = []
+    for b in e.smokes.barriers:                                    # 얇아서 경계벽 조각 상자 안(+ 2cm)에서 뽑음
+        for p in b.parts:
+            for q in p.pieces:
+                v = np.array([c for fc in PM.mesh_faces(cfg, q) for c in fc])
+                pts.append(rng.uniform(v.min(0) - 0.02, v.max(0) + 0.02, (1500, 3)))
+    owner, bad = _overlaps(members, np.vstack(pts))
+    assert not bad, bad[:5]
+    assert len({k for k in owner.tolist() if 0 <= k < n_smoke}) == n_smoke
+    cfg.ustairs[0].enclose = True
+    cfg.validate()
+    assert layout_smoke_barriers(cfg) == []
+
+
+def test_ustair_smoke_barrier_wall_side_neighbours_and_headroom():
+    """개착 정거장: 본체 벽 마감 표면에 붙은 변은 경계벽 없음(이웃 변은 거기서 끝남), 칸막이벽 자리는 비움, 경계벽 아래 머리 높이 부족 = 오류"""
+    from finishes.finish_clear import wall_surface
+    from rooms.room_spec import RoomSpec
+    from smokewalls.smoke_layout import layout_smoke_barriers
+    from test_escalators import cfg_with
+
+    def make(t=None, rooms=(), depth=0.6):
+        cfg = cfg_with()
+        cfg.finish_settings.enabled = cfg.smoke_settings.enabled = True
+        cfg.smoke_settings.depth = depth
+        cfg.rooms = list(rooms)
+        cfg.ustairs = [UStairSpec(lower_floor=2, upper_floor=3, s_start=100.0, t_center=0.0)]
+        if t is not None:
+            cfg.validate()
+            sp = cfg.ustairs[0]
+            sp.t_center = wall_surface(cfg, 2, 1, 100.0, 110.0) - (sp.t_hi - sp.t_center) - t
+        cfg.validate()
+        return cfg, cfg.ustair_layouts()[0].opening, layout_smoke_barriers(cfg)[0]
+    cfg, op, x = make()
+    fd = cfg.smoke_settings.frame_d
+    tops = lambda x: x.parts["FRAME"][:len(x.parts["FRAME"]) // 2]
+    assert len(tops(x)) == 4
+    cfg, op, x = make(t=0.0)                                                # +t 벽에 붙음
+    assert len(tops(x)) == 3 and max(p[3] for p in tops(x)) == pytest.approx(op.t_hi)
+    assert max(p[3] for p in x.parts["GLASS"]) == pytest.approx(op.t_hi)
+    assert min(p[2] for p in tops(x)) == pytest.approx(op.t_lo - fd)
+    assert len(tops(make(t=0.5)[2])) == 4
+    cfg, op, x = make(rooms=[RoomSpec(floor=2, use="창고", s0=op.s_end + 0.12, s1=op.s_end + 6.0, t0=-3.0, t1=3.0)])
+    pw = [p for w in cfg.room_layouts()[1].partitions for p in w.pieces]
+    for p in tops(x) + x.parts["GLASS"]:
+        assert all(min(p[1], q[1]) - max(p[0], q[0]) < 1e-9 or min(p[3], q[3]) - max(p[2], q[2]) < 1e-9 for q in pw)
+    with pytest.raises(ValueError, match="경계벽 아래 유효 높이"):
+        make(depth=2.0)

@@ -1,6 +1,8 @@
 """점자블록 배치: 층마다 서로 겹치지 않는 평면 사각형 (s0, s1, t0, t1) + 종류(점형/선형) + 놓이는 바닥 높이.
 
 - 자동 점형: 승강장 연단(최하층), 계단·에스컬레이터 아래층 시작 앞·위층 도착 뒤, 엘리베이터 정지층 문 앞
+- U자 계단: 층 계단참(첫 챌판 앞) — 오르는 A 줄(이 층 배치)·도착하는 B 줄(아래층 배치) 앞, 둘 다 있는 층은 두 줄 사이까지 한 띠.
+  중간(반층) 계단참에는 놓지 않음 (사용자 지정)
 - 유도 경로: 꼭짓점마다 점형 정사각형(폭 × 폭), 꼭짓점 사이는 선형 띠 (점형 정사각형 사이)
 - 승하차 위치(열차를 쓸 때): 연단 경고블록 띠(같은 t 범위) 중 문 중심 ± mark_width/2 → 그 구간은 승하차 위치 블록
 - 겹침: 승하차 위치 > 점형 > 선형, 같은 종류는 먼저 놓인 것 우선 (서로 빼서 겹치지 않게)
@@ -82,6 +84,38 @@ def path_blocks(spec, size: float) -> list:
     return out
 
 
+def ustair_blocks(ts, n: int, ustairs) -> list:
+    """층 n 의 U자 계단 층 계단참 점형 [(계단 이름, 사각형)] — 계단실 벽이 있으면 층 계단참 길이 안"""
+    lanes = {}
+    for lay in ustairs:
+        if lay.lower_floor == n:
+            lanes.setdefault(lay.group, (lay.spec, []))[1].append("A")
+        if lay.lower_floor + 1 == n:
+            lanes.setdefault(lay.group, (lay.spec, []))[1].append("B")
+    out = []
+    for group, (sp, ab) in lanes.items():
+        c, e = ts.stair_clear, ts.stair_clear + ts.stair_depth
+        if sp.enclose:
+            e = min(e, sp.front)
+        if e - c <= _EPS:
+            continue
+        t0, t1 = (sp.t_lo, sp.t_hi) if len(ab) == 2 else (sp.lane_t(ab[0]) - sp.width / 2.0, sp.lane_t(ab[0]) + sp.width / 2.0)
+        out.append((group, _srect(sp.s_start - sp.direction * c, sp.s_start - sp.direction * e, t0, t1)))
+    return out
+
+
+def _ustair_holes(n: int, ustairs) -> list:
+    """층 n 바닥에서 U자 계단이 차지하는 자리: 이 층에서 오르는 계단실 평면 + 층 계단참으로 연장한 난간·맨 위층 가로 난간 기둥"""
+    out = [(*x.s_range, *x.t_range) for x in ustairs if x.lower_floor == n]
+    for lay in ustairs:
+        d, s0 = lay.spec.direction, lay.spec.s_start
+        for p in lay.railing:
+            if p.code != "POST" or lay.lower_floor != (n if p.group == "GUARD_A" else n - 1):
+                continue
+            out += [(x.s0, x.s1, *p.t_range) for x in p.strips if d * ((x.s0 + x.s1) / 2.0 - s0) < 0]
+    return out
+
+
 def _auto_blocks(cfg, ts, n: int, stairs, escs, evs) -> list:
     """층 n 의 자동 점형 [(출처, 사각형)]"""
     st, pl = cfg.station, cfg.platform
@@ -95,6 +129,7 @@ def _auto_blocks(cfg, ts, n: int, stairs, escs, evs) -> list:
                 out.append((lay.name, _srect(lay.s_at(-c), lay.s_at(-c - d), *lay.t_range)))
             if lay.lower_floor + 1 == n:                          # 위층 도착 지점 뒤
                 out.append((lay.name, _srect(lay.s_at(lay.length + c), lay.s_at(lay.length + c + d), *lay.t_range)))
+        out += ustair_blocks(ts, n, cfg.ustair_layouts())
     if ts.escalator:
         for lay in escs:
             c, d = ts.esc_clear, ts.esc_depth
@@ -171,6 +206,7 @@ def layout_tactile(cfg, columns=()) -> list:
         holes += [(s - hs, s + hs, t - ht, t + ht) for fn, s, t, hs, ht, r in columns if fn == n and r is None]
         holes += [ev.outer_rect() for ev in evs if ev.lower_floor <= n <= ev.upper_floor]
         holes += [(*x.s_range, *x.t_range) for x in stairs + escs if x.lower_floor == n]
+        holes += _ustair_holes(n, cfg.ustair_layouts())
         holes += [(o.s_start, o.s_end, o.t_lo, o.t_hi) for o in openings if n - 1 in o.slabs]
         from railings.railing_layout import railing_footprints
         holes += railing_footprints(cfg, n)                  # 유리난간 경계석

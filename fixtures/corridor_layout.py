@@ -57,11 +57,16 @@ def place(ft, region: list, k: float = 1.0, base: float = 0.0, diffusers: bool =
 
 
 # ====================================================================== 출구통로
-def passage_fixtures(ft, seg, c_half: float, end: float, ke: float, room_above) -> list:
-    """통로 구간의 기구 [(종류, a0, a1, v0, v1, 깊이)]. room_above(v) = 천장판 하면에서 그 자리 구조 천장 하면까지 높이"""
+def passage_fixtures(ft, seg, c_half: float, end: float, ke: float, room_above, start=None) -> list:
+    """통로 구간의 기구 [(종류, a0, a1, v0, v1, 깊이)]. room_above(v) = 천장판 하면에서 그 자리 구조 천장 하면까지 높이.
+    start: 주면 구간 시작 연귀 대신 그 위치(직각 끝)부터 (접합부 막이 벽)"""
     k = 1.0 / math.sqrt(1.0 + seg.slope ** 2)
+    region = mitre_region(end, seg.tp, ke, c_half)
+    if start is not None:
+        from helper import trap_region as TR
+        region = TR.intersect(region, [TR.rect(start, end + abs(ke) * c_half, -c_half, c_half)])
     return [(*f, min(DEPTH[f[0]], room_above(max(abs(f[3]), abs(f[4])))))
-            for f in place(ft, mitre_region(end, seg.tp, ke, c_half), k)]
+            for f in place(ft, region, k)]
 
 
 def cut_boxes(pieces: list, seg_index: int, holes: list) -> list:

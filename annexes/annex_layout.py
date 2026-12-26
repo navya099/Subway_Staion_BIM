@@ -74,7 +74,7 @@ def place(cfg, spec: AnnexSpec, name: str) -> SimpleNamespace:
         H = (sg.x + sg.ux * sg.length, sg.y + sg.uy * sg.length)
         u = (sg.uy, -sg.ux)                                       # 통로 방향을 오른쪽으로 90° → 박스 +t = 통로 방향
         fl = sg.z
-        ow, oh, floor, hole, sd, s = 2.0 * pl.spec.half_in, pl.spec.inner_height, pl.floor, None, None, pl.vertices[0].s
+        ow, oh, floor, hole, sd, s = 2.0 * pl.spec.half_in, pl.spec.clear_height, pl.floor, None, None, pl.vertices[0].s
         if oh > spec.heights[0] - (spec.mid_t if spec.floors > 1 else spec.roof_t) + _EPS:
             raise ValueError(f"{w}: 통로 내공 높이({oh:g}m)가 박스 최하층 내공 높이보다 큽니다")
     if floor + spec.floors - 1 > st.floors:

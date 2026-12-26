@@ -23,6 +23,24 @@ class PathVertex:
 
 
 @dataclasses.dataclass
+class JointSpec:
+    """통로가 정거장 측벽에 붙는 접합부 1곳 (시작 = 이 정거장, 끝 = 환승통로 상대 정거장).
+
+    개구부는 통로 중심에 맞추고 하단 = 그 층 FL (바닥 채움 윗면). 기존 벽을 통로보다 작게 뚫고 둘레를 보강하는 실무 접합부용.
+    Attributes:
+        open_w / open_h: 측벽 개구부 폭 / 높이 (None = 통로 내공 폭 / 바닥 채움 위 내공 높이)
+        frame_d: 통로 끝 보강 틀의 축 방향 길이 (0 = 없음) — 통로 외곽에서 개구부를 뺀 자리: 양옆 기둥 + 위·아래 거더
+        col_w: 측벽 속 개구부 양옆 보강 기둥 폭 (0 = 없음, 깊이 = 벽 두께, 높이 = 개구부)
+        girder_h: 측벽 속 개구부 위 보강 거더 높이 (0 = 없음, 깊이 = 벽 두께, 길이 = 개구부 + 양옆 기둥)
+    """
+    open_w: Optional[float] = None
+    open_h: Optional[float] = None
+    frame_d: float = 0.0
+    col_w: float = 0.0
+    girder_h: float = 0.0
+
+
+@dataclasses.dataclass
 class PassageSpec:
     """출구통로 1개의 입력 제원. 경로(중심선 폴리선)를 따라가는 박스 구조물.
 
@@ -63,6 +81,11 @@ class PassageSpec:
     close_end: bool = False
     finish: str = ""               # 마감 종류 (마감표 이름, 비우면 '통로') — 마감을 켜면 바닥·벽·천장 마감 (passage_finish)
     stairs: list = dataclasses.field(default_factory=list)   # 계단 구간 [StairSegmentSpec] (passages.passage_stair — 높이차가 큰 구간에 계단·ESC)
+    fill_t: float = 0.0            # 바닥 채움(몰탈) 두께: 꼭짓점 높이(= 정거장 FL)는 채움 윗면, 구조 바닥은 그만큼 아래 (내공 높이에 포함)
+    lean_t: float = 0.0            # 버림 콘크리트 두께 (바닥 슬래브 아래, 0 = 없음)
+    lean_ext: float = 0.15         # 버림 콘크리트가 통로 외곽 밖으로 내민 폭
+    start_joint: JointSpec = dataclasses.field(default_factory=JointSpec)   # 시작 접합부 (본체 측벽 — 분기 통로는 쓰지 않음)
+    end_joint: JointSpec = dataclasses.field(default_factory=JointSpec)     # 끝 접합부 (환승통로 상대 정거장 측벽)
     # 환승통로가 만든 통로만 (config.station_transfer — 입력 아님)
     transfer: str = ""             # 끝이 닿는 상대 정거장 이름 (비우면 일반 출구통로)
     end_z: Optional[float] = None  # 끝 꼭짓점(상대 측벽 바깥면) 바닥 절대 표고 = 상대 층 FL — 마지막 구간은 수평
@@ -76,13 +99,33 @@ class PassageSpec:
     def half_out(self) -> float:
         return self.inner_width / 2.0 + self.wall_t
 
+    @property
+    def clear_height(self) -> float:
+        """바닥 채움 윗면(= 꼭짓점 높이) ~ 천장 슬래브 하면 (채움이 없으면 내공 높이)"""
+        return self.inner_height - self.fill_t
+
+    @property
+    def under(self) -> float:
+        """꼭짓점 높이 ~ 바닥 구조(버림 포함) 하면 깊이"""
+        return self.fill_t + self.floor_t + self.lean_t
+
+    def joint_open(self, joint) -> tuple:
+        """접합부 측벽 개구부 (반폭, FL 위 높이)"""
+        return (self.half_in if joint.open_w is None else joint.open_w / 2.0,
+                self.clear_height if joint.open_h is None else joint.open_h)
+
+    def joint_reduced(self, joint) -> bool:
+        """개구부가 통로 단면과 다르거나 통로 끝 보강 틀이 있는가 (마감 접합 방식이 바뀜)"""
+        w, h = self.joint_open(joint)
+        return joint.frame_d > 0 or abs(w - self.half_in) > 1e-9 or abs(h - self.clear_height) > 1e-9
+
 
 @dataclasses.dataclass
 class TransferSpec(PassageSpec):
     """환승통로 1개 (다중 정거장: 떨어진 두 정거장을 잇는 통로 — config.station_transfer).
     출구통로와 같은 경로·단면이고, 시작 = 이 정거장 floor 층 측벽(첫 꼭짓점 규칙 같음), 끝 = 상대 정거장(target)
     target_floor 층 측벽 바깥면: 마지막 입력 꼭짓점에서 상대 측벽에 내린 수선의 발이 끝 꼭짓점(자동, 마지막 구간은 상대 벽에 직각·수평,
-    마지막 입력 꼭짓점 높이는 비우면 상대 FL). 두 측벽에 통로 내공 크기의 개구부가 자동으로 뚫림. 이름은 비우면 TR + 순번"""
+    마지막 입력 꼭짓점 높이는 비우면 상대 FL). 두 측벽에 통로 내공 크기(접합부 입력이 있으면 그 크기)의 개구부가 자동으로 뚫림. 이름은 비우면 TR + 순번"""
     target: str = ""
     target_floor: int = 1
 

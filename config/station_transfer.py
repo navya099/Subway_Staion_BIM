@@ -5,7 +5,7 @@
 - 끝 꼭짓점(자동) = 마지막 입력 꼭짓점에서 B 선형에 내린 수선의 발을 그 쪽 B 외벽 바깥면(구조물 확폭 포함)까지 → 마지막 구간은 B 벽에 직각,
   바닥 = 그 자리 B 층 FL (end_z, 마지막 구간 수평 — 마지막 입력 꼭짓점 높이는 비우면 자동)
 - A.transfer_passages 에 끝 꼭짓점을 더한 통로(PassageSpec 복사본, transfer = B 이름) → 출구통로와 같은 배치·구조·마감·출력, A 측벽 개구부
-- B.induced_wall 에 같은 크기 측벽 개구부 (종류 PASSAGE — 측벽 조각·IFC 오프닝·실 벽 마감 구멍이 출구통로 오프닝 길로)
+- B.induced_wall 에 측벽 개구부 (통로 내공 크기, 끝 접합부 end_joint 를 주면 그 크기 + 벽 보강 기둥·거더 — 종류 PASSAGE — 측벽 조각·IFC 오프닝·실 벽 마감 구멍이 출구통로 오프닝 길로)
 - B 아래층 외벽이 더 두꺼우면 마지막 구간 바닥 슬래브를 턱 폭만큼 앞에서 끝냄 (end_ledge), B 위층 외벽이 더 바깥이면 오류
 남은 것(4단계): B 쪽 접합부 마감(개구부 안 바닥·벽·천장 연장), 통로 안 계단·ESC
 """
@@ -37,6 +37,7 @@ def _face(B, n: int, side: int, s: float) -> float:
 
 def resolve_transfers(stations: list, label):
     """정거장마다 transfer_passages 를 채우고 상대 정거장 induced_wall 에 개구부를 더함"""
+    from passages.passage_check import check_joint, wall_height
     from passages.passage_layout import lower_ledge, upper_wider
     by_name = {label(c): c for c in stations}
     for A in stations:
@@ -72,13 +73,13 @@ def resolve_transfers(stations: list, label):
             face = _face(B, k, side, sb)
             if abs(tb) <= face + 1e-3:
                 raise ValueError(f"{what}: 마지막 꼭짓점이 정거장 {tgt} 외벽 바깥면(|t| = {face:.3f}) 안쪽입니다 (|t| = {abs(tb):.3f})")
-            a = sp.inner_width / 2.0
-            if sb - a < -1e-6 or sb + a > bst.length + 1e-6:
-                raise ValueError(f"{what}: 정거장 {tgt} 측벽 개구부 s {sb - a:.3f} ~ {sb + a:.3f} 이(가) 내공 길이(0 ~ {bst.length:g}m) 밖입니다")
-            if upper_wider(B, k, side, sb) and bst.floor_level(k) + sp.inner_height + sp.roof_t > bst.floor_level(k + 1) + 1e-6:
+            check_joint(sp, sp.end_joint, f"{what} 끝 접합부(정거장 {tgt} {bst.level_name(k)})", bst.clear_height(k), wall_height(bst, k))
+            a, h = sp.joint_open(sp.end_joint)
+            c = a + sp.end_joint.col_w                      # 벽 보강 기둥 바깥까지
+            if sb - c < -1e-6 or sb + c > bst.length + 1e-6:
+                raise ValueError(f"{what}: 정거장 {tgt} 측벽 개구부 s {sb - c:.3f} ~ {sb + c:.3f} 이(가) 내공 길이(0 ~ {bst.length:g}m) 밖입니다")
+            if upper_wider(B, k, side, sb) and bst.floor_level(k) + sp.clear_height + sp.roof_t > bst.floor_level(k + 1) + 1e-6:
                 raise ValueError(f"{what}: 정거장 {tgt} 위층 외벽이 더 바깥이라 통로 천장 슬래브와 겹칩니다")
-            if bst.floor_level(k) + sp.inner_height > bst.floor_level(k + 1) - (bst.mid_t if k < bst.floors else bst.roof_t) + 1e-6:
-                raise ValueError(f"{what}: 내공 높이({sp.inner_height:g}m)가 정거장 {tgt} {bst.level_name(k)} 내공 높이보다 큽니다")
             ex, ey = B.to_world(sb, side * face)
             ez = B.lv(sb) - bst.offset + bst.floor_level(k)
             seg = math.hypot(ex - p[0], ey - p[1])
@@ -91,5 +92,5 @@ def resolve_transfers(stations: list, label):
             A.transfer_passages.append(tp)
             fl = bst.floor_level(k)
             op = f"{label(A)}_{name}"
-            B.induced_wall.append((op, k, side, sb - a, sb + a, fl, fl + sp.inner_height, "PASSAGE"))
+            B.induced_wall.append((op, k, side, sb - a, sb + a, fl, fl + h, "PASSAGE"))
             B._transfer_ends[op] = (A, name)

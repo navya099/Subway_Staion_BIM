@@ -295,35 +295,58 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
         turns[i] = d
         corners.append(i)
 
-    a, b, H = spec.half_in, spec.half_out, spec.inner_height
-    ft, rt = spec.floor_t, spec.roof_t
+    a, b, H = spec.half_in, spec.half_out, spec.clear_height    # 높이 0 = 꼭짓점 높이 = 바닥 채움 윗면
+    ft, rt, f = spec.floor_t, spec.roof_t, spec.fill_t
+    K = PassagePartKind
     th_w, th_h, bh_w, bh_h = spec.top_haunch_w, spec.top_haunch_h, spec.bottom_haunch_w, spec.bottom_haunch_h
-    sections = [(PassagePartKind.FLOOR, "FLOOR", _rect(-b, b, -ft, 0.0)),
+    sections = [(PassagePartKind.FLOOR, "FLOOR", _rect(-b, b, -ft - f, -f)),
                 (PassagePartKind.ROOF, "ROOF", _rect(-b, b, H, H + rt)),
-                (PassagePartKind.WALL, "WALL_L", _rect(a, b, 0.0, H)),        # L = 진행방향 왼쪽(+v)
-                (PassagePartKind.WALL, "WALL_R", _rect(-b, -a, 0.0, H))]
+                (PassagePartKind.WALL, "WALL_L", _rect(a, b, -f, H)),        # L = 진행방향 왼쪽(+v)
+                (PassagePartKind.WALL, "WALL_R", _rect(-b, -a, -f, H))]
     if th_w > 0 and th_h > 0:
         sections += [(PassagePartKind.ROOF, "ROOF", _haunch_top(-a, 1, th_w, th_h, H)),
                      (PassagePartKind.ROOF, "ROOF", _haunch_top(a, -1, th_w, th_h, H))]
+    if f > 0:
+        sections.append((K.FILL, "FILL", _rect(-a, a, -f, 0.0)))
+    if spec.lean_t > 0:
+        bl = b + spec.lean_ext
+        sections.append((K.LEAN, "LEAN", _rect(-bl, bl, -ft - f - spec.lean_t, -ft - f)))
     if bh_w > 0 and bh_h > 0:
         sections += [(PassagePartKind.FLOOR, "FLOOR", _haunch_bottom(-a, 1, bh_w, bh_h)),
                      (PassagePartKind.FLOOR, "FLOOR", _haunch_bottom(a, -1, bh_w, bh_h))]
 
     ledge = lower_ledge(st, k, cfg, side, vs[0].s) if parent is None else 0.0     # 아래층 벽 턱 위는 바닥 슬래브를 빼고 벽 상단이 바닥
     if parent is None and upper_wider(cfg, k, side, vs[0].s) and \
-            st.floor_level(k) + spec.inner_height + spec.roof_t > st.floor_level(k + 1) + 1e-6:
+            st.floor_level(k) + spec.clear_height + spec.roof_t > st.floor_level(k + 1) + 1e-6:
         raise ValueError(f"{what} {name}: 위층({st.level_name(k + 1)}) 외벽(구조물 확폭)이 더 바깥이라 통로 천장 슬래브와 겹칩니다")
     if ledge > 0 and segs[0][2] <= ledge + b * abs(math.tan(turns[1] / 2.0)) + 1e-6:
         raise ValueError(f"{what} {name}: 첫 구간({segs[0][2]:.3f}m)이 아래층 외벽 턱({ledge:g}m)에 비해 너무 짧습니다")
+    last = len(segs) - 1
+    end_ledge = getattr(spec, "end_ledge", 0.0)
+    d0 = spec.start_joint.frame_d if parent is None else 0.0        # 통로 끝 보강 틀 길이 (시작·끝)
+    d1 = spec.end_joint.frame_d if getattr(spec, "transfer", "") else 0.0
+    j0 = parent is None and spec.joint_reduced(spec.start_joint)
+    if j0 and abs(vs[1].z - vs[0].z) > 1e-6:
+        raise ValueError(f"{what} {name}: 시작 접합부 개구부를 따로 정하거나 보강 틀을 두면 첫 구간은 수평이어야 합니다")
+    for i, d, nm in ((0, d0, "시작"), (last, d1, "끝")):
+        room = segs[i][2] - b * (abs(math.tan(turns[i] / 2.0)) + abs(math.tan(turns[i + 1] / 2.0)))
+        if d > 0 and room < (d0 if i == 0 else 0.0) + (d1 if i == last else 0.0) + 0.3:
+            raise ValueError(f"{what} {name}: {nm} 접합부 구간({segs[i][2]:.3f}m)이 보강 틀({d:g}m)에 비해 너무 짧습니다")
+    lean0 = parent.spec.lean_ext if parent is not None and parent.spec.lean_t > 0 else 0.0   # 부모 버림이 내민 폭 뒤부터
     elements: dict = {}
     seg_frames = []
+
+    def add(run_, code, kind, pc):
+        key = f"S{run_}_{code}"
+        elements.setdefault(key, PassageElementLayout(key, run_, kind, [])).pieces.append(pc)
     run = 1
     for i, (ux, uy, L) in enumerate(segs):
         if i in corners:
             run += 1
         tp = math.tan(turns[i] / 2.0)                    # 시작 꼭짓점(i)의 연귀
         tn = math.tan(turns[i + 1] / 2.0)                # 끝 꼭짓점(i+1)의 연귀
-        if L <= b * abs(tp + tn) + 1e-6:
+        reach = b + (spec.lean_ext if spec.lean_t > 0 else 0.0)      # 버림 콘크리트가 내민 폭 포함
+        if L <= reach * abs(tp + tn) + 1e-6:
             raise ValueError(f"{what} {name}: 꼭짓점 {i + 1}→{i + 2} 구간({L:.3f}m)이 꺾임부 연귀 접합에 비해 너무 짧습니다")
         p, q = vs[i], vs[i + 1]
         slope = (q.z - p.z) / L
@@ -331,17 +354,36 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
         if seg_frames[-1].stair:                         # 계단 구간: 일반 박스 조각 대신 출입구 모양 배치 (아래)
             continue
         for kind, code, sect in sections:
-            lo = ledge if (i == 0 and kind == PassagePartKind.FLOOR and sect[0][1] < 0.0) else 0.0   # 바닥 슬래브만 (헌치는 FL 위)
-            hi = L
-            if i == len(segs) - 1 and kind == PassagePartKind.FLOOR and sect[0][1] < 0.0 and getattr(spec, "end_ledge", 0.0) > 0:
-                hi = L - spec.end_ledge                  # 환승통로 끝: 상대 아래층 벽 턱 위는 바닥 슬래브를 빼고 벽 상단이 바닥
-            piece = BoxPiece(ox=p.x, oy=p.y, ux=ux, uy=uy, a0=lo, a1=hi, sect=sect, z0=p.z + slope * lo, slope=slope,
-                             ks=tp if lo == 0.0 else 0.0, ke=-tn if hi == L else 0.0, local={"seg": i, "run": run})
-            key = f"S{run}_{code}"
-            elements.setdefault(key, PassageElementLayout(key, run, kind, [])).pieces.append(piece)
+            g0 = ledge if i == 0 else 0.0                # 아래층 벽 턱: FL 아래(바닥·채움·버림·채움 옆 벽)만 뺌 (헌치는 FL 위)
+            g1 = end_ledge if i == last else 0.0         # 환승통로 끝: 상대 아래층 벽 턱
+            r0, r1 = (d0 if i == 0 else 0.0), (d1 if i == last else 0.0)      # 보강 틀 자리 (버림은 틀 아래로 이어짐)
+            parts = [sect]
+            if kind == K.WALL and f > 0 and (g0 > r0 or g1 > r1):    # 턱이 틀보다 길면 채움 옆 벽을 따로
+                parts = [_rect(sect[0][0], sect[1][0], 0.0, H), _rect(sect[0][0], sect[1][0], -f, 0.0)]
+            for sc in parts:
+                below = max(dz for _, dz in sc) <= 1e-9
+                lo = max(g0 if below else 0.0, 0.0 if kind == K.LEAN else r0)
+                hi = L - max(g1 if below else 0.0, 0.0 if kind == K.LEAN else r1)
+                if kind == K.LEAN and i == 0:
+                    lo = max(lo, lean0)
+                add(run, code, kind, BoxPiece(ox=p.x, oy=p.y, ux=ux, uy=uy, a0=lo, a1=hi, sect=sc, z0=p.z + slope * lo, slope=slope,
+                                              ks=tp if lo == 0.0 else 0.0, ke=-tn if hi == L else 0.0, local={"seg": i, "run": run}))
+        for on, d, g, joint, nm in ((i == 0, d0, ledge, spec.start_joint, "START"), (i == last, d1, end_ledge, spec.end_joint, "END")):
+            if not on or d <= 0:
+                continue
+            w, h = spec.joint_open(joint)                # 통로 끝 보강 틀: 외곽 − 개구부 (양옆 기둥 + 위·아래 거더)
+            ring = [(K.COLUMN, "COL_L", _rect(w, b, 0.0, h)), (K.COLUMN, "COL_R", _rect(-b, -w, 0.0, h)),
+                    (K.GIRDER, "GIRDER_T", _rect(-b, b, h, H + rt)), (K.GIRDER, "GIRDER_B", _rect(-b, b, -ft - f, 0.0))]
+            for kind, code, sc in ring:
+                g_ = g if code == "GIRDER_B" else 0.0
+                if d - g_ <= 1e-6:
+                    continue
+                lo, hi = (g_, d) if nm == "START" else (L - d, L - g_)
+                add(run, f"{nm}_{code}", kind, BoxPiece(ox=p.x, oy=p.y, ux=ux, uy=uy, a0=lo, a1=hi, sect=sc, z0=p.z + slope * lo,
+                                                        slope=slope, local={"seg": i, "run": run}))
 
     if spec.close_end:                                   # 끝 벽: 마지막 구간 끝 [L − 벽 두께, L], 헌치 삼각 조각은 끝 벽 앞까지
-        last, wt = len(segs) - 1, spec.wall_t
+        wt = spec.wall_t
         ux, uy, L = segs[last]
         p, q = vs[last], vs[last + 1]
         slope = (q.z - p.z) / L
@@ -351,9 +393,9 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
         run = max(e.run for e in elements.values())
         for e in elements.values():
             for pc in e.pieces:
-                if pc.local.get("seg") == last and len(pc.sect) == 3:
-                    pc.a1 = L - wt
-        end = BoxPiece(ox=p.x, oy=p.y, ux=ux, uy=uy, a0=L - wt, a1=L, sect=_rect(-a, a, 0.0, H), z0=p.z + slope * (L - wt),
+                if pc.local.get("seg") == last and (len(pc.sect) == 3 or e.kind == K.FILL):
+                    pc.a1, pc.ke = L - wt, 0.0
+        end = BoxPiece(ox=p.x, oy=p.y, ux=ux, uy=uy, a0=L - wt, a1=L, sect=_rect(-a, a, -f, H), z0=p.z + slope * (L - wt),
                        slope=slope, local={"seg": last, "run": run, "end": True})
         elements[f"S{run}_END"] = PassageElementLayout(f"S{run}_END", run, PassagePartKind.WALL, [end])
 
@@ -365,9 +407,19 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
                              parent=parent.name, branch_seg=bseg, branch_a=ba, segments=seg_frames, stairs=stairs)
     s0 = vs[0].s
     fl = st.floor_level(k)
-    opening = (name, k, side, s0 - a, s0 + a, fl, fl + H)
+    jw, jh = spec.joint_open(spec.start_joint)
+    opening = (name, k, side, s0 - jw, s0 + jw, fl, fl + jh)
     return PassageLayout(name=name, spec=spec, floor=k, side=side, vertices=vs, z_floor=e0,
                          elements=list(elements.values()), wall_opening=opening, corners=corners, segments=seg_frames, stairs=stairs)
+
+
+def _add_sill(new: list, pc, o0: float, o1: float, z: float):
+    """측벽 개구부 아래: 바닥 채움 옆 벽(기준 높이 아래)은 남김"""
+    bot = min(dz for _, dz in pc.sect)
+    if bot < -1e-9:
+        vv = [v for v, _ in pc.sect]
+        new.append(BoxPiece(pc.ox, pc.oy, pc.ux, pc.uy, o0, o1, _rect(min(vv), max(vv), bot, 0.0), z, pc.slope, 0.0, 0.0,
+                            dict(pc.local, lintel="sill")))
 
 
 def cut_branch_opening(parent: PassageLayout, child: PassageLayout):
@@ -389,7 +441,7 @@ def cut_branch_opening(parent: PassageLayout, child: PassageLayout):
             continue
         new = []
         for pc in e.pieces:
-            if pc.local.get("seg") != seg or not (pc.a0 - 1e-9 <= child.branch_a <= pc.a1 + 1e-9):
+            if pc.local.get("seg") != seg or not (pc.a0 - 1e-9 <= child.branch_a <= pc.a1 + 1e-9) or max(z for _, z in pc.sect) <= 1e-9:
                 new.append(pc)
                 continue
             lo = max(pc.a_start(sp.half_out * side), pc.a_start(sp.half_in * side))
@@ -404,9 +456,10 @@ def cut_branch_opening(parent: PassageLayout, child: PassageLayout):
             new.append(BoxPiece(pc.ox, pc.oy, pc.ux, pc.uy, pc.a0, o0, pc.sect, pc.z0, pc.slope, pc.ks, 0.0, dict(pc.local)))
             new.append(BoxPiece(pc.ox, pc.oy, pc.ux, pc.uy, o1, pc.a1, pc.sect, z_at(o1), pc.slope, 0.0, pc.ke, dict(pc.local)))
             top = max(dz for _, dz in pc.sect)
-            if cs.inner_height < top - 1e-6:                           # 개구부 위 인방
+            _add_sill(new, pc, o0, o1, z_at(o0))
+            if cs.clear_height < top - 1e-6:                           # 개구부 위 인방
                 vv = sorted({v for v, _ in pc.sect})
-                lintel = [(vv[0], cs.inner_height), (vv[-1], cs.inner_height), (vv[-1], top), (vv[0], top)]
+                lintel = [(vv[0], cs.clear_height), (vv[-1], cs.clear_height), (vv[-1], top), (vv[0], top)]
                 new.append(BoxPiece(pc.ox, pc.oy, pc.ux, pc.uy, o0, o1, lintel, z_at(o0), pc.slope, 0.0, 0.0,
                                     dict(pc.local, lintel=child.name)))
         e.pieces = new
@@ -418,8 +471,8 @@ def cut_wall_opening(lay: PassageLayout, seg: int, side: int, o0: float, o1: flo
     """통로 lay 의 구간 seg(0 부터) side 쪽(+1 = 진행방향 왼쪽) 측벽에 축 o0 ~ o1 × 바닥 ~ height 개구부 (외부 엘리베이터 문 등).
     그 구간 WALL_L/R 조각을 개구부 앞·뒤 + 위 인방으로 나눔 (cut_branch_opening 과 같은 방식)"""
     sp = lay.spec
-    if height > sp.inner_height + 1e-6:
-        raise ValueError(f"{what}: 문 높이({height:g}m)가 출구통로 {lay.name} 내공 높이({sp.inner_height:g}m)보다 큽니다")
+    if height > sp.clear_height + 1e-6:
+        raise ValueError(f"{what}: 문 높이({height:g}m)가 출구통로 {lay.name} 내공 높이({sp.clear_height:g}m)보다 큽니다")
     code = "WALL_L" if side > 0 else "WALL_R"
     hit = False
     for e in lay.elements:
@@ -427,7 +480,8 @@ def cut_wall_opening(lay: PassageLayout, seg: int, side: int, o0: float, o1: flo
             continue
         new = []
         for pc in e.pieces:
-            if pc.local.get("seg") != seg or not (pc.a0 - 1e-9 <= (o0 + o1) / 2.0 <= pc.a1 + 1e-9) or pc.local.get("lintel"):
+            if pc.local.get("seg") != seg or not (pc.a0 - 1e-9 <= (o0 + o1) / 2.0 <= pc.a1 + 1e-9) or pc.local.get("lintel") \
+                    or max(z for _, z in pc.sect) <= 1e-9:
                 new.append(pc)
                 continue
             lo = max(pc.a_start(sp.half_out * side), pc.a_start(sp.half_in * side))
@@ -442,6 +496,7 @@ def cut_wall_opening(lay: PassageLayout, seg: int, side: int, o0: float, o1: flo
             new.append(BoxPiece(pc.ox, pc.oy, pc.ux, pc.uy, pc.a0, o0, pc.sect, pc.z0, pc.slope, pc.ks, 0.0, dict(pc.local)))
             new.append(BoxPiece(pc.ox, pc.oy, pc.ux, pc.uy, o1, pc.a1, pc.sect, z_at(o1), pc.slope, 0.0, pc.ke, dict(pc.local)))
             top = max(dz for _, dz in pc.sect)
+            _add_sill(new, pc, o0, o1, z_at(o0))
             if height < top - 1e-6:
                 vv = sorted({v for v, _ in pc.sect})
                 lintel = [(vv[0], height), (vv[-1], height), (vv[-1], top), (vv[0], top)]
@@ -472,5 +527,9 @@ def ext_ev_hosts(cfg) -> list:
     for i, xs in enumerate(getattr(cfg, "ext_evs", []) or [], start=1):
         if getattr(xs, "host", "") == "passage":
             pn = (xs.host_name or "").strip() or (names[0] if len(names) == 1 else "")
+            host = next((p for p, n in zip(cfg.passages, names) if n == pn), None)
+            if host is not None and host.lean_t > 0 and host.lean_ext > 0:
+                raise ValueError(f"외부 엘리베이터 {(xs.name or '').strip() or f'OEV{i}'}: 출구통로 {pn} 의 버림 콘크리트가 외곽 밖으로 "
+                                 f"{host.lean_ext:g}m 나와 승강로와 겹칩니다 — 버림 내민 폭을 0 으로 하세요")
             out.append(((xs.name or "").strip() or f"OEV{i}", xs, pn))
     return out

@@ -1043,3 +1043,65 @@ def test_ustair_smoke_barrier_wall_side_neighbours_and_headroom():
         assert all(min(p[1], q[1]) - max(p[0], q[0]) < 1e-9 or min(p[3], q[3]) - max(p[2], q[2]) < 1e-9 for q in pw)
     with pytest.raises(ValueError, match="경계벽 아래 유효 높이"):
         make(depth=2.0)
+
+
+def _pair(gap=0.1, floors=(2,), **second):
+    """나란히 붙은 에스컬레이터 두 대 (트러스 사이 gap)"""
+    cfg = shaft_cfg()
+    kw = dict(s_wp=25.4, direction=-1)
+    cfg.escalators = [EscalatorSpec(lower_floor=f, t_center=-1.5 - j * (1.6 + gap), **{**kw, **(second if j else {})})
+                      for f in floors for j in (0, 1)]
+    return cfg
+
+
+@pytest.mark.parametrize("second", [{}, {"s_wp": 25.0, "truss_depth": 1.25, "pit_wall_t": 0.4, "pit_floor_t": 0.35}])
+def test_parallel_escalators_share_one_pit_box(second, tmp_path):
+    """나란한 두 대의 피트 박스가 겹치면 하나: 안쪽 = 두 피트 오프닝을 담는 사각형, 체적 공식 = 메쉬 = IFC, 트러스·슬래브와 겹침 없음"""
+    cfg = _pair(**second)
+    e = StationCADEngine(cfg)
+    a, b = cfg.escalator_layouts()
+    assert a.pit_shared == b.pit_shared == [a.name, b.name] and len(a.pit_box) == 5 and b.pit_box == []
+    oa, ob = a.pit_opening, b.pit_opening
+    w, f = max(a.spec.pit_wall_t, b.spec.pit_wall_t), max(a.spec.pit_floor_t, b.spec.pit_floor_t)
+    s0, s1 = min(oa.s_start, ob.s_start), max(oa.s_end, ob.s_end)
+    t0, t1 = min(oa.t_lo, ob.t_lo), max(oa.t_hi, ob.t_hi)
+    st = cfg.station
+    zf = st.floor_level(2) - max(a.spec.truss_depth, b.spec.truss_depth)
+    assert a.pit_box[0][1:] == pytest.approx((s0 - w, s1 + w, t0 - w, t1 + w, zf - f, zf))
+    L, W, H = s1 - s0, t1 - t0, st.floor_level(2) - st.mid_t - zf
+    vol = (L + 2 * w) * (W + 2 * w) * f + 2 * (L + 2 * w) * w * H + 2 * W * w * H
+    box = [x for q in e.escalators.all_escalators() for x in q.pit_box]
+    assert len(box) == 5 and sum(x.volume for x in box) == pytest.approx(vol, rel=1e-9)
+    assert sum(PM.mesh_volume(PM.mesh_faces(cfg, x.piece)) for x in box) == pytest.approx(vol, rel=1e-9)
+    path = str(tmp_path / "p.ifc")
+    e.generate_ifc(path)
+    ifc = {**_ifc_volumes(path, "IfcWall"), **_ifc_volumes(path, "IfcSlab")}
+    pits = {n: v for n, v in ifc.items() if "_PIT_" in n}
+    assert len(pits) == 5 and sum(pits.values()) == pytest.approx(vol, rel=1e-6)
+    members = _members(cfg, e)
+    rng = np.random.default_rng(3)
+    n = 80000
+    cx, cy = cfg.to_world((s0 + s1) / 2, (t0 + t1) / 2)
+    z = cfg.lv(15.0) - st.offset + zf
+    P = np.column_stack([rng.uniform(cx - 5, cx + 5, n), rng.uniform(cy - 5, cy + 5, n), rng.uniform(z - 0.6, z + 1.5, n)])
+    owner, bad = _overlaps(members, P)
+    assert not bad, bad[:5]
+    assert {x.name for x in box} <= {members[k][0] for k in set(owner.tolist()) if k >= 0}
+
+
+def test_pit_boxes_apart_stay_separate():
+    """벽 바깥면이 맞닿거나 떨어지면 따로, 세 대는 이어서 하나, 다른 층은 따로"""
+    cfg = _pair(gap=0.6)
+    cfg.validate()
+    assert [len(x.pit_box) for x in cfg.escalator_layouts()] == [5, 5] and not cfg.escalator_layouts()[0].pit_shared
+    cfg = _pair(gap=0.2)
+    cfg.escalators.append(EscalatorSpec(lower_floor=2, t_center=-5.1, s_wp=25.4, direction=-1))
+    cfg.validate()
+    lays = cfg.escalator_layouts()
+    assert [len(x.pit_box) for x in lays] == [5, 0, 0] and len(lays[2].pit_shared) == 3
+
+
+def test_shared_pit_box_errors_use_merged_box():
+    cfg = _pair(pit_floor_t=6.5)                                            # 둘째 대만 깊어도 합친 박스로 검사
+    with pytest.raises(ValueError, match="2.1m"):
+        cfg.validate()

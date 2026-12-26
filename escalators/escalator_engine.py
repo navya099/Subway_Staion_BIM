@@ -121,7 +121,7 @@ class EscalatorEngine:
         for code, s0, s1, t0, t1, z0, z1 in lay.pit_box:
             name = f"{lay.name}_PIT_{code}"
             p = room_piece(self.cfg, name, s0, s1, t0, t1, z0, z1)
-            thick = (z1 - z0) if code == "FLOOR" else lay.spec.pit_wall_t
+            thick = (z1 - z0) if code == "FLOOR" else lay.pit_box[3][2] - lay.pit_box[3][1]     # 벽 = WALL_S0 의 s 폭
             out.append(EscalatorPitData(name=name, family_name="에스컬레이터-매단피트", type_name=f"피트 {code} T{thick * 1000:.0f}",
                                         level=level, pos_x=p.pos_x, pos_y=p.pos_y, pos_z=p.pos_z, material="Concrete",
                                         code=code, floor=lay.pit_floor, piece=p))

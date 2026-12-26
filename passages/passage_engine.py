@@ -7,7 +7,9 @@ from passages.passage_package import PassagePackage
 from passages.passage_type import PassagePartKind
 
 _FAMILY = {PassagePartKind.FLOOR: "콘크리트-통로바닥슬래브", PassagePartKind.ROOF: "콘크리트-통로천장슬래브",
-           PassagePartKind.WALL: "콘크리트-통로벽체"}
+           PassagePartKind.WALL: "콘크리트-통로벽체", PassagePartKind.FILL: "몰탈-통로바닥채움", PassagePartKind.LEAN: "버림콘크리트",
+           PassagePartKind.COLUMN: "콘크리트-접합부보강기둥", PassagePartKind.GIRDER: "콘크리트-접합부보강거더"}
+_MATERIAL = {PassagePartKind.FILL: "몰탈", PassagePartKind.LEAN: "Lean_Concrete"}
 
 
 class PassageEngine:
@@ -33,10 +35,18 @@ class PassageEngine:
             elements = []
             for e in lay.elements:
                 thick = {PassagePartKind.FLOOR: spec.floor_t, PassagePartKind.ROOF: spec.roof_t,
-                         PassagePartKind.WALL: spec.wall_t}[e.kind]
+                         PassagePartKind.WALL: spec.wall_t, PassagePartKind.FILL: spec.fill_t, PassagePartKind.LEAN: spec.lean_t}.get(e.kind)
+                if thick is None:                              # 접합부 보강 틀: 단면 (폭 x 높이 또는 폭 x 축 방향 길이)
+                    pc = e.pieces[0]
+                    vs, zs = [v for v, _ in pc.sect], [z for _, z in pc.sect]
+                    h = max(zs) - min(zs) if e.kind == PassagePartKind.GIRDER else pc.length
+                    w = pc.length if e.kind == PassagePartKind.GIRDER else max(vs) - min(vs)
+                    type_name = f"{w * 1000:.0f}x{h * 1000:.0f}"
+                else:
+                    type_name = f"{int(round(thick * 1000))}mm"
                 elements.append(PassageElementData(
-                    name=f"{lay.name}_{e.code}", family_name=_FAMILY[e.kind], type_name=f"{int(round(thick * 1000))}mm",
-                    level=level, pos_z=min(p.z_range[0] for p in e.pieces), material="Concrete_C24",
+                    name=f"{lay.name}_{e.code}", family_name=_FAMILY[e.kind], type_name=type_name,
+                    level=level, pos_z=min(p.z_range[0] for p in e.pieces), material=_MATERIAL.get(e.kind, "Concrete_C24"),
                     kind=e.kind, run=e.run, pieces=e.pieces))
             v0 = lay.vertices[0]
             package.add_passage(PassageData(
@@ -92,7 +102,7 @@ class PassageEngine:
             s_lab, t_lab = self.cfg.to_station((v0.x + v1.x) / 2.0, (v0.y + v1.y) / 2.0)
             label = (f"{ps.name} EXIT", s_lab - 1.0, t_lab, 0.5, "PLAN_TEXT")
             for e in ps.elements:
-                if e.kind != PassagePartKind.WALL:
+                if e.kind not in (PassagePartKind.WALL, PassagePartKind.COLUMN):
                     continue
                 for p in e.pieces:
                     pts = [self.cfg.to_station(x, y) for x, y in p.footprint()]

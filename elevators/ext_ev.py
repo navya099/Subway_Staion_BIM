@@ -229,7 +229,7 @@ def passage_front(cfg, psp, spec: ExtEvSpec, what: str) -> tuple:
     face = ft.face if ft is not None and ft.wall_t > 0 else 0.0
     spec = dataclasses.replace(spec, low_face="-t" if spec.host_side > 0 else "+t")
     if spec.low_finish == "glass":
-        room = psp.inner_height - (psp.top_haunch_h if psp.top_haunch_w > 0 else 0.0) - ffl
+        room = psp.clear_height - (psp.top_haunch_h if psp.top_haunch_w > 0 else 0.0) - ffl
         if ft is not None and ft.ceiling and ceiling_fit(psp, ft)[0]:
             room = min(room, ft.ceiling_h)
         spec = dataclasses.replace(spec, low_open_h=min(spec.low_open_h, room))
@@ -326,7 +326,7 @@ def place(cfg, spec: ExtEvSpec, name: str) -> SimpleNamespace:
         spec = dataclasses.replace(spec, u=a, t=spec.host_side * (lay.spec.half_out + spec.halves()[1]), low_z=seg.z + ffl)
         out = SimpleNamespace(frame=EntranceFrame(seg.x, seg.y, seg.ux, seg.uy), spec=spec, G=G, zp=seg.z + ffl, floor=lay.floor,
                               recess=(lay.spec.wall_t, face, ffl),
-                              shared=[(seg.z - lay.spec.floor_t, seg.z + lay.spec.inner_height + lay.spec.roof_t)], host_name=lay.name)
+                              shared=[(seg.z - lay.spec.floor_t - lay.spec.fill_t, seg.z + lay.spec.clear_height + lay.spec.roof_t)], host_name=lay.name)
     elif spec.host == "wall":
         wf = wall_front(cfg, spec, name)
         s, sd = spec.u, spec.host_side

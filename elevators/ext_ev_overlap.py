@@ -93,8 +93,8 @@ def entrance_solids(lay) -> list:
 
 def passage_solids(lay) -> list:
     sp = lay.spec
-    sect = [(-sp.half_out, -sp.floor_t), (sp.half_out, -sp.floor_t), (sp.half_out, sp.inner_height + sp.roof_t),
-            (-sp.half_out, sp.inner_height + sp.roof_t)]
+    sect = [(-sp.half_out, -sp.under), (sp.half_out, -sp.under), (sp.half_out, sp.clear_height + sp.roof_t),
+            (-sp.half_out, sp.clear_height + sp.roof_t)]
     out = [Convex(f"구간 {sg.index + 1}", BoxPiece(sg.x, sg.y, sg.ux, sg.uy, 0.0, sg.length, sect, sg.z, sg.slope, sg.tp, -sg.tn).faces())
            for sg in lay.segments if not sg.stair]
     for st in getattr(lay, "stairs", []):                # 계단 구간: 출입구 모양 박스 (피트·올린 천장)
@@ -102,7 +102,7 @@ def passage_solids(lay) -> list:
     ledge = getattr(sp, "end_ledge", 0.0)
     if ledge > 0 and lay.segments:                       # 환승통로 끝: 상대 아래층 벽 턱 위는 바닥 슬래브가 없음
         sg = lay.segments[-1]
-        top = [(-sp.half_out, 0.0), (sp.half_out, 0.0), (sp.half_out, sp.inner_height + sp.roof_t), (-sp.half_out, sp.inner_height + sp.roof_t)]
+        top = [(-sp.half_out, 0.0), (sp.half_out, 0.0), (sp.half_out, sp.clear_height + sp.roof_t), (-sp.half_out, sp.clear_height + sp.roof_t)]
         out[-1] = Convex(f"구간 {sg.index + 1}", BoxPiece(sg.x, sg.y, sg.ux, sg.uy, 0.0, sg.length - ledge, sect, sg.z, sg.slope, sg.tp, 0.0).faces())
         out.append(Convex(f"구간 {sg.index + 1} 끝", BoxPiece(sg.x, sg.y, sg.ux, sg.uy, sg.length - ledge, sg.length, top, sg.z, sg.slope, 0.0, -sg.tn).faces()))
     return out

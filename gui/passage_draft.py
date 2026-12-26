@@ -9,7 +9,7 @@ import math
 from dataclasses import dataclass, field
 
 from gui.column_draft import _num, level_name
-from passages.passage_spec import STATION, WORLD, PassageSpec, PathVertex
+from passages.passage_spec import STATION, WORLD, JointSpec, PassageSpec, PathVertex
 
 _SPEC = PassageSpec()               # 초기값은 모델 기본값이 단일 출처
 
@@ -18,6 +18,23 @@ MODE_WORLD = "절대 좌표 (X, Y, EL)"
 MODES = [MODE_STATION, MODE_WORLD]
 _MODE = {MODE_STATION: STATION, MODE_WORLD: WORLD}
 COLUMN_LABELS = {MODE_STATION: ("STA", "t (왼쪽 +)", "높이(FL 기준)"), MODE_WORLD: ("X", "Y", "EL")}
+
+
+# 접합부 입력 (라벨, 초안 속성 뒤쪽 이름, 비워도 되나) — 속성 = 시작 's_' / 끝 'e_' + 이름
+JOINT_FIELDS = [("개구부 폭", "open_w", True), ("개구부 높이", "open_h", True), ("통로 보강 틀 길이", "frame_d", False),
+                ("벽 보강 기둥 폭", "col_w", False), ("벽 보강 거더 높이", "girder_h", False)]
+
+
+def joint_spec(draft, prefix: str, where: str) -> JointSpec:
+    """접합부 초안(prefix 's_' | 'e_') → JointSpec. 개구부 폭·높이는 비우면 통로 내공 크기, 나머지는 비우면 0(없음)"""
+    vals = {}
+    for label, attr, auto in JOINT_FIELDS:
+        text = str(getattr(draft, prefix + attr)).strip()
+        if not text:
+            vals[attr] = None if auto else 0.0
+        else:
+            vals[attr] = _num(text, where, label, positive=True) if auto else _num(text, where, label, nonneg=True)
+    return JointSpec(**vals)
 
 
 def floor_label(floor_count: int, floor_n: int) -> str:
@@ -76,6 +93,14 @@ class PassageDraft:
     top_haunch_h: str = f"{_SPEC.top_haunch_h:g}"
     bottom_haunch_w: str = f"{_SPEC.bottom_haunch_w:g}"
     bottom_haunch_h: str = f"{_SPEC.bottom_haunch_h:g}"
+    fill_t: str = f"{_SPEC.fill_t:g}"              # 바닥 채움(몰탈)
+    lean_t: str = f"{_SPEC.lean_t:g}"              # 버림 콘크리트
+    lean_ext: str = f"{_SPEC.lean_ext:g}"
+    s_open_w: str = ""                     # 시작 접합부 (본체 측벽)
+    s_open_h: str = ""
+    s_frame_d: str = "0"
+    s_col_w: str = "0"
+    s_girder_h: str = "0"
     parent: str = ""                       # 분기할 부모 통로 이름 ('' = 본체 측벽)
     close_end: bool = False                # 경로 끝을 끝 벽으로 막음
     finish: str = "(통로)"                  # 마감 종류 ('(통로)' = 마감표 '통로')
@@ -109,6 +134,8 @@ class PassageDraft:
             bottom_haunch_w=nonneg("bottom_haunch_w", "하부 헌치 폭"), bottom_haunch_h=nonneg("bottom_haunch_h", "하부 헌치 높이"),
             name=self.name.strip(), parent=self.parent.strip(), close_end=bool(self.close_end),
             finish="" if str(self.finish).strip() in ("", "(통로)") else str(self.finish).strip(),
+            fill_t=nonneg("fill_t", "바닥 채움 두께"), lean_t=nonneg("lean_t", "버림 콘크리트 두께"),
+            lean_ext=nonneg("lean_ext", "버림 내민 폭"), start_joint=joint_spec(self, "s_", f"{where} 시작 접합부"),
             stairs=[d.to_spec(f"{where} 계단 구간 {k}") for k, d in enumerate(self.stairs, start=1)])
 
 
@@ -158,5 +185,6 @@ def preview(it: PassageDraft, start_station: float) -> str:
         return text + f"\n   {sp.parent} 에서 분기 (첫 꼭짓점 = 부모 측벽, 두 번째 꼭짓점에서 직각)"
     if sp.path and sp.path[0].mode == STATION:
         sta = sp.path[0].x + start_station
-        text += f"\n   측벽 오프닝 STA {sta - sp.half_in:.2f} ~ {sta + sp.half_in:.2f} (폭 {sp.inner_width:g} x 높이 {sp.inner_height:g})"
+        w, h = sp.joint_open(sp.start_joint)
+        text += f"\n   측벽 오프닝 STA {sta - w:.2f} ~ {sta + w:.2f} (폭 {2 * w:g} x 높이 {h:g})"
     return text

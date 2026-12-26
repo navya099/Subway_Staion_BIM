@@ -394,7 +394,7 @@ def layout_entrance(cfg, spec, name: str, passage_layouts: list) -> EntranceLayo
     if G is None:
         raise ValueError(f"출입구 {name}: 지표 EL 을 입력하세요 (출입구마다 또는 정거장 공통 지표 EL)")
     zp = vb.z
-    hp, a_p = pl.spec.inner_height, pl.spec.half_in
+    hp, a_p = pl.spec.clear_height, pl.spec.half_in
     T = spec.thick_at(0.0)                            # 이음면 쪽 벽·슬래브 두께 (두께 구간)
     W = spec.inner_width
     a = W / 2.0

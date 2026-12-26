@@ -160,6 +160,7 @@ class LinkedEngine:
         cfg, e, out = st.cfg, st.engine, []
         for pk in e.walls.wall_packages:
             out += [(w.name, "SEC_CONCRETE", True, f) for w in pk.walls for m in w.members for f in _chunks(cfg, m)]
+        out += [(x.name, "SEC_CONCRETE", True, f) for x in e.walls.frames for f in _chunks(cfg, x.piece)]
         for pk in e.slabs.slab_packages:
             out += [(s.name, "SEC_CONCRETE", True, f) for s in pk.slabs for m in s.members for f in _chunks(cfg, m)]
         plat = getattr(e, "platform", None)

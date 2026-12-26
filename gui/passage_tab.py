@@ -2,7 +2,7 @@ import tkinter as tk
 from tkinter import ttk
 from gui import pick_buttons as PB
 
-from gui.passage_draft import (COLUMN_LABELS, ESC_SIDES, MODES, PassageDraft, PassageDrafts, StairSegDraft, VertexDraft,
+from gui.passage_draft import (COLUMN_LABELS, ESC_SIDES, JOINT_FIELDS, MODES, PassageDraft, PassageDrafts, StairSegDraft, VertexDraft,
                                default_draft, floor_label, preview)
 
 FONT = ("Malgun Gothic", 9)
@@ -14,7 +14,9 @@ _FIELDS = [("내공 폭", "inner_width", "내공 높이", "inner_height"),
            ("벽 두께", "wall_t", "바닥 두께", "floor_t"),
            ("천장 두께", "roof_t", None, None),
            ("상부 헌치 폭", "top_haunch_w", "상부 헌치 높이", "top_haunch_h"),
-           ("하부 헌치 폭", "bottom_haunch_w", "하부 헌치 높이", "bottom_haunch_h")]
+           ("하부 헌치 폭", "bottom_haunch_w", "하부 헌치 높이", "bottom_haunch_h"),
+           ("바닥 채움(몰탈)", "fill_t", "버림 콘크리트", "lean_t"),
+           ("버림 내민 폭", "lean_ext", None, None)]
 
 
 
@@ -32,13 +34,16 @@ class PassageTab:
     WHAT = "출구통로"                    # 하위 클래스(환승통로 탭)가 바꾸는 문구·초안
     DRAFTS_KEY = "passage_drafts"
     TITLE_COLOR = "#6A1B9A"
+    JOINTS = (("시작 접합부 (이 정거장 측벽)", "s_"),)       # 접합부 입력 묶음 (제목, 초안 속성 앞 글자)
     HELP = ("• 경로 = 통로 중심선 꼭짓점 (선형 상대 STA·t·높이 또는 절대 X·Y·EL)\n"
             "• 첫 꼭짓점은 측벽 바깥면 위(t 를 비우면 자동), 첫 구간은 본체에 직각. 첫 높이는 비우면 FL\n"
             "• 꼭짓점 높이가 같으면 수평, 다르면 경사 (일직선 꼭짓점 = 경사 시작점)\n"
             "• 꺾이는 꼭짓점 앞뒤 구간은 수평, 꺾임은 임의 각도(연귀)\n"
             "• 분기: '분기' 에서 부모 통로를 고르면 첫 꼭짓점은 부모 측벽에 자동(두 번째 꼭짓점에서 직각), "
             "층·바닥 높이는 부모를 따름\n"
-            "• 끝 폐합: 경로 끝을 벽으로 막음 (출입구를 붙일 통로는 끔)")
+            "• 끝 폐합: 경로 끝을 벽으로 막음 (출입구를 붙일 통로는 끔)\n"
+            "• 바닥 채움: 꼭짓점 높이(FL)는 채움 윗면, 구조 바닥은 그만큼 아래 (내공 높이에 포함)\n"
+            "• 접합부: 개구부 폭·높이는 비우면 통로 내공 크기, 보강 기둥·거더·틀은 0 이면 없음")
 
     def _new_drafts(self):
         return PassageDrafts()
@@ -233,6 +238,14 @@ class PassageTab:
             if l2:
                 tk.Label(grid, text=l2, font=FONT).grid(row=r, column=2, sticky="w")
                 self._entry(grid, it, a2, (i, a2), width=ENTRY_W).grid(row=r, column=3, padx=(2, 0), pady=1)
+
+        for title, pre in self.JOINTS:                               # 접합부: 개구부 크기 · 보강
+            jf = tk.LabelFrame(box, text=title, font=("Malgun Gothic", 8), fg="#555555", padx=4, pady=2)
+            jf.pack(fill="x", pady=(4, 0))
+            for n, (label, attr, _) in enumerate(JOINT_FIELDS):
+                r, c = divmod(n, 3)
+                tk.Label(jf, text=label, font=FONT).grid(row=r, column=2 * c, sticky="w")
+                self._entry(jf, it, pre + attr, (i, pre + attr), width=6).grid(row=r, column=2 * c + 1, padx=(2, 10), pady=1)
 
         row = tk.Frame(box)
         row.pack(fill="x", pady=(6, 0))

@@ -1,3 +1,6 @@
+from dataclasses import dataclass
+
+from bim_data.common_bim_data import CommonBIMData
 from config.master_config import StationProjectConfig
 from tunnels.tunnel_layout import is_tunnel
 from config.floor_trim import clip_s, exposed, trimmed
@@ -15,6 +18,29 @@ from slabs.slab_piece import SlabPiece
 from walls.wall_shape_type import WallRole, WallShapeType
 
 
+@dataclass
+class WallFrameData(CommonBIMData):
+    """통로 접합부 측벽 속 보강 부재 (JointSpec.col_w·girder_h): 개구부 양옆 기둥 / 위 거더, 깊이 = 벽 두께. piece = RoomPiece"""
+    kind: str = "COLUMN"                 # COLUMN | GIRDER
+    floor: int = 1
+    opening: str = ""
+    piece: object = None
+
+    @property
+    def volume(self) -> float:
+        return self.piece.shape.volume
+
+
+def _joint_of(cfg, op_name: str):
+    """측벽 오프닝 이름 → 통로 접합부 JointSpec (자기 통로의 시작 / 다른 정거장 환승통로의 끝), 아니면 None"""
+    owner = getattr(cfg, "_transfer_ends", {}).get(op_name)
+    if owner is not None:
+        sp = next((x for x in owner[0].transfer_passages if x.name == owner[1]), None)
+        return sp.end_joint if sp is not None else None
+    lay = next((x for x in cfg.passage_layouts() if x.name == op_name and x.wall_opening), None)
+    return lay.spec.start_joint if lay is not None else None
+
+
 class WallEngine:
     """외벽(좌/우)과 시·종점 마감벽 BIM 객체를 층별로 만들고, 3D DXF / IFC의 단일 데이터 원천이 된다.
 
@@ -28,6 +54,7 @@ class WallEngine:
         self.cfg = config_params
         self.sp = config_params.station
         self.wall_packages: list[WallPackage] = []
+        self.frames: list[WallFrameData] = []                    # 통로 접합부 보강 기둥·거더
         self._build_wall_bim_objects()
 
     # ---------- 공통 ----------
@@ -244,6 +271,15 @@ class WallEngine:
             return
         p = self.sp
         for name, floor_n, side, s0, s1, z0, z1, code in openings:
+            joint = _joint_of(self.cfg, name) if code == "PASSAGE" else None
+            members = []
+            if joint is not None and (joint.col_w > 0 or joint.girder_h > 0):      # 보강 부재 자리까지 벽을 비우고 그 자리에 기둥·거더
+                a, c, zt = s0 - joint.col_w, s1 + joint.col_w, z1 + joint.girder_h
+                if joint.col_w > 0:
+                    members += [("COLUMN", "COL1", (a, s0, z0, z1)), ("COLUMN", "COL2", (s1, c, z0, z1))]
+                if joint.girder_h > 0:
+                    members.append(("GIRDER", "GIRDER", (a, c, z1, zt)))
+                s0, s1, z1 = a, c, zt
             kind = {"VENT_DUCT": OpeningKind.VENT_DUCT, "ELEVATOR": OpeningKind.ELEVATOR, "LINK": OpeningKind.STATION_LINK,
                     "INCLINE": OpeningKind.INCLINE}.get(code, OpeningKind.PASSAGE)
             level = self.level_name(floor_n)
@@ -261,6 +297,15 @@ class WallEngine:
                 name=f"OPEN_{name}_{wall.name}", family_name="측벽 오프닝", type_name=kind.label, level=level,
                 kind=kind, slab_name=wall.name, s_range=(s0, s1), t_range=(z0, z1),
                 **self._piece_dims(s0, s1, t0, t1, z0, z1)))
+            for kd, cd, (a, c, zb, zt) in members:
+                from finishes.finish_engine import room_piece
+                b = next((m for m in wall.members if PM.s_range(m)[0] - 1e-6 <= a and c <= PM.s_range(m)[1] + 1e-6), wall)   # 확폭 측벽이면 그 자리 조각
+                pc = room_piece(self.cfg, f"FRAME_{name}_{cd}", a, c, *PM.t_range(b), zb, zt)
+                size = (c - a, pc.shape.width) if kd == "COLUMN" else (pc.shape.width, zt - zb)
+                self.frames.append(WallFrameData(
+                    name=pc.name, family_name="콘크리트-접합부보강" + ("기둥" if kd == "COLUMN" else "거더"),
+                    type_name=f"{size[0] * 1000:.0f}x{size[1] * 1000:.0f}", level=level, material="Concrete_C24",
+                    pos_x=pc.pos_x, pos_y=pc.pos_y, pos_z=pc.pos_z, kind=kd, floor=floor_n, opening=name, piece=pc))
         for package in self.wall_packages:
             for wall in package.walls:
                 if not wall.openings or wall.role in (WallRole.START, WallRole.END):   # 단부벽 개구부는 _cut_end_openings
@@ -303,6 +348,9 @@ class WallEngine:
             for wall in package.walls:
                 faces = [f for m in wall.members for f in PM.mesh_faces(self.cfg, m)]
                 wall.source_element = [msp.add_3dface(f, dxfattribs={"layer": "STRUCT_WALL"}) for f in faces]
+        for x in self.frames:
+            layer = "STRUCT_COLUMN" if x.kind == "COLUMN" else "STRUCT_GIRDER"
+            x.source_element = [msp.add_3dface(f, dxfattribs={"layer": layer}) for f in PM.mesh_faces(self.cfg, x.piece)]
 
     # ---------- 2D 도면 (BIM 객체에서 직접 생성) ----------
     def section_items(self, sta):
@@ -318,6 +366,10 @@ class WallEngine:
                         t0, t1, zb = cut
                         items.append(ViewItem.rect(w.name, "SEC_CONCRETE", t0, t1, zb, zb + m.shape.height,
                                                    hatch_layer="SEC_HATCH", merge=True))
+        for x in self.frames:
+            cut = PM.section_rect(self.cfg, x.piece, sta)
+            if cut:
+                items.append(ViewItem.rect(x.name, "SEC_CONCRETE", cut[0], cut[1], cut[2], cut[2] + x.piece.shape.height, hatch_layer="SEC_HATCH"))
         return items
 
     def profile_items(self, t_cut=0.0):
@@ -329,9 +381,19 @@ class WallEngine:
                 for m in parts:
                     if PM.cut_by_centerline(m, t_cut):
                         items.append(PM.profile_view(self.cfg, m, "PROF_CONCRETE", hatch_layer="PROF_HATCH", merge=True))
+        items += [PM.profile_view(self.cfg, x.piece, "PROF_CONCRETE", hatch_layer="PROF_HATCH") for x in self.frames
+                  if PM.cut_by_centerline(x.piece, t_cut)]
         return items
 
     def plan_items(self, cut_h, floor=1):
+        out = self._wall_plan(cut_h)
+        for x in self.frames:                                        # 접합부 보강 기둥·거더: 절단 높이를 지나는 것
+            zb = PM.z_off(self.cfg, x.piece)
+            if zb - 1e-9 <= cut_h < zb + x.piece.shape.height - 1e-9:
+                out.append(PM.plan_item(x.name, "PLAN_OUTLINE", x.piece))
+        return out
+
+    def _wall_plan(self, cut_h):
         """평면도: 본체 바닥 슬래브 상면(FL=0) + cut_h 높이에서 절단되는 벽체의 바깥/안쪽 윤곽 (층은 높이로 정해짐).
         확폭 사다리꼴 조각이 있으면 조각마다 다각형"""
         if widened(self.cfg) or has_cut(self.cfg) or trimmed(self.cfg):

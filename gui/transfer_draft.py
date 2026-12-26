@@ -6,7 +6,7 @@
 import dataclasses
 from dataclasses import dataclass
 
-from gui.passage_draft import PassageDraft, PassageDrafts, VertexDraft, preview as passage_preview
+from gui.passage_draft import PassageDraft, PassageDrafts, VertexDraft, joint_spec, preview as passage_preview
 from passages.passage_spec import TransferSpec
 
 
@@ -14,6 +14,11 @@ from passages.passage_spec import TransferSpec
 class TransferDraft(PassageDraft):
     target: str = ""                      # 상대 정거장 이름
     target_floor: str = "1"               # 상대 층 번호 (1 = 최하층)
+    e_open_w: str = ""                    # 끝 접합부 (상대 정거장 측벽)
+    e_open_h: str = ""
+    e_frame_d: str = "0"
+    e_col_w: str = "0"
+    e_girder_h: str = "0"
     EMPTY_LAST_Z = True
 
     def to_spec(self, where: str, start_station: float) -> TransferSpec:
@@ -25,6 +30,7 @@ class TransferDraft(PassageDraft):
         if k < 1:
             raise ValueError(f"{where}: 상대 층은 1 이상이어야 합니다 ({k})")
         fields = {f.name: getattr(base, f.name) for f in dataclasses.fields(base)}
+        fields["end_joint"] = joint_spec(self, "e_", f"{where} 끝 접합부")
         return TransferSpec(**fields, target=str(self.target).strip(), target_floor=k)
 
 
@@ -42,7 +48,16 @@ class TransferDrafts(PassageDrafts):
         return f"환승통로 {i + 1}" + (f"({it.name.strip()})" if it.name.strip() else "")
 
 
+def _end_open(it: TransferDraft, start_station: float) -> str:
+    try:
+        sp = it.to_spec("", start_station)
+    except ValueError:
+        return ""
+    w, h = sp.joint_open(sp.end_joint)
+    return f", 개구부 {2 * w:g} x {h:g}"
+
+
 def preview(it: TransferDraft, start_station: float) -> str:
     text = passage_preview(it, start_station)
     tgt = str(it.target).strip()
-    return text + (f"\n   끝 = 정거장 {tgt} {it.target_floor}층 측벽 (마지막 꼭짓점에서 직각, 자동)" if tgt else "\n   상대 정거장을 고르세요")
+    return text + (f"\n   끝 = 정거장 {tgt} {it.target_floor}층 측벽 (마지막 꼭짓점에서 직각, 자동){_end_open(it, start_station)}" if tgt else "\n   상대 정거장을 고르세요")

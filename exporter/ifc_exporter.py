@@ -240,6 +240,14 @@ class IFCExporter:
                     self._assign_material(ifc_wall, wall.material)
                 elements.append(ifc_wall)
                 self._export_slab_openings(wall, ifc_wall)
+            for m in (x for x in wall_engine.frames if x.level == package.level):       # 통로 접합부 보강 기둥·거더 (개구부 둘레)
+                el = self.file.create_entity(
+                    "IfcColumn" if m.kind == "COLUMN" else "IfcBeam", GlobalId=ifcopenshell.guid.compress(uuid.UUID(m.guid).hex),
+                    Name=m.name, Description="통로 접합부 보강", ObjectType=m.type_name, ObjectPlacement=self._placement(),
+                    PredefinedType="COLUMN" if m.kind == "COLUMN" else "BEAM",
+                    Representation=self._product_shape([self._face_set(self._finish_faces(m.piece))], "Tessellation"))
+                self._assign_material(el, m.material)
+                elements.append(el)
 
             if elements:
                 self.file.create_entity(
@@ -740,7 +748,9 @@ class IFCExporter:
     _LOCAL_FRAME = EntranceFrame(0.0, 0.0, 1.0, 0.0)            # 출입구 좌표 그대로 (부재 배치 = 출입구 좌표계)
 
     _PASSAGE_ENTITY = {PassagePartKind.FLOOR: ("IfcSlab", "FLOOR"), PassagePartKind.ROOF: ("IfcSlab", "ROOF"),
-                       PassagePartKind.WALL: ("IfcWall", "SOLIDWALL")}
+                       PassagePartKind.WALL: ("IfcWall", "SOLIDWALL"), PassagePartKind.FILL: ("IfcCovering", "FLOORING"),
+                       PassagePartKind.LEAN: ("IfcSlab", "BASESLAB"), PassagePartKind.COLUMN: ("IfcColumn", "COLUMN"),
+                       PassagePartKind.GIRDER: ("IfcBeam", "BEAM")}
 
     def export_passages(self, passage_engine: PassageEngine):
         """출구통로: IfcElementAssembly(USERDEFINED: EXIT_PASSAGE) 가 구간별 바닥·천장 슬래브(IfcSlab)와 측벽(IfcWall)을 묶고,

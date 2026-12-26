@@ -65,6 +65,7 @@ class EscalatorLayout:
     bollards: list = field(default_factory=list)   # BollardLayout — 승강구 앞 볼라드 (상세 5단계)
     pit_box: list = field(default_factory=list)    # 매단 피트 박스 [(코드 FLOOR|WALL_*, s0, s1, t0, t1, z0, z1)] 본체 FL 기준
     pit_floor: int = 0                   # 매단 피트 박스가 내려오는 층 (아래 슬래브 아래 층, 0 = 바닥 슬래브 아래 지반)
+    pit_shared: list = field(default_factory=list)   # 피트 박스를 함께 쓰는 에스컬레이터 이름 (자기 포함, 첫 대만 pit_box 를 가짐 — 혼자면 빈 목록)
 
     def s_at(self, u: float) -> float:
         return self.spec.s_wp + self.spec.direction * u
@@ -432,18 +433,61 @@ def layout_escalator(cfg, spec, name: str) -> EscalatorLayout:
 def _pit_box(cfg, spec, name, k, p_lo, p_hi, t_truss, z_soffit, z_truss) -> list:
     """매단 피트 박스: 아래 슬래브(하면 z_soffit) 피트 오프닝 아래로 벽(사방, 두께 pit_wall_t)과 바닥(두께 pit_floor_t).
     바닥 상면 = 하부 평탄부 트러스 하면 (트러스 하면·박스 각기둥 하면 모두 선형 종단을 따름 — 같은 s 에서 맞닿음).
-    s 방향 벽(±t 쪽)이 외곽 s 길이 전체, s 끝 벽은 그 사이. 아래 층이 있으면 박스 아래 머리 높이 2.1m 이상이어야 함"""
+    s 방향 벽(±t 쪽)이 외곽 s 길이 전체, s 끝 벽은 그 사이. 아래 층이 있으면 박스 아래 머리 높이 2.1m 이상이어야 함.
+    z_truss = 트러스 하면 (평탄부: 같은 s 에서 박스 하면과 같이 종단을 따름)"""
+    return _box_parts(cfg, name, k, (p_lo, p_hi, *t_truss), spec.pit_wall_t, spec.pit_floor_t, z_soffit, z_truss)
+
+
+def _box_parts(cfg, name, k, inner, w, f, z_soffit, zf) -> list:
+    """피트 박스 조각: inner = 안쪽 (s0, s1, t0, t1), 벽 두께 w, 바닥 두께 f, 바닥 상면 zf"""
     st = cfg.station
-    w, f = spec.pit_wall_t, spec.pit_floor_t
-    zf = z_truss                                        # 트러스 하면 (평탄부: 같은 s 에서 박스 하면과 같이 종단을 따름)
+    p_lo, p_hi, t0, t1 = inner
     zb = zf - f
     if k - 1 >= 1:
         floor_below = st.floor_level(k - 1)
         if zb - floor_below < 2.1 - 1e-9:
             raise ValueError(f"에스컬레이터 {name}: 매단 피트 박스 아래가 {st.level_name(k - 1)} 바닥에서 "
                              f"{zb - floor_below:.3f}m 로 낮습니다 (2.1m 이상 — 트러스 높이·피트 바닥 두께를 줄이세요)")
-    t0, t1 = t_truss
     S0, S1, T0, T1 = p_lo - w, p_hi + w, t0 - w, t1 + w
     return [("FLOOR", S0, S1, T0, T1, zb, zf),
             ("WALL_N", S0, S1, T0, t0, zf, z_soffit), ("WALL_P", S0, S1, t1, T1, zf, z_soffit),
             ("WALL_S0", S0, p_lo, t0, t1, zf, z_soffit), ("WALL_S1", p_hi, S1, t0, t1, zf, z_soffit)]
+
+
+def merge_pit_boxes(cfg, lays: list):
+    """나란한 에스컬레이터의 매단 피트 박스가 평면에서 겹치면 하나로 합침 (실무: 두 대가 피트 하나를 같이 씀).
+    안쪽 = 피트 오프닝들을 모두 담는 사각형, 바닥 상면 = 가장 낮은 트러스 하면, 벽·바닥 두께 = 가장 두꺼운 값.
+    합친 박스가 또 다른 박스와 겹치면 계속 합침. 박스는 입력 순서 첫 대가 갖고 나머지는 빈 목록"""
+    def outer(g):
+        s0, s1, t0, t1 = g["inner"]
+        return s0 - g["w"], s1 + g["w"], t0 - g["w"], t1 + g["w"]
+
+    def meet(a, b):
+        (a0, a1, a2, a3), (b0, b1, b2, b3) = outer(a), outer(b)
+        return a["k"] == b["k"] and min(a1, b1) - max(a0, b0) > 1e-6 and min(a3, b3) - max(a2, b2) > 1e-6
+
+    groups = []
+    for lay in lays:
+        if not lay.pit_box:
+            continue
+        op, (_, *_, zb, zf) = lay.pit_opening, lay.pit_box[0]
+        g = dict(lays=[lay], k=lay.lower_floor, inner=(op.s_start, op.s_end, op.t_lo, op.t_hi), w=lay.spec.pit_wall_t,
+                 f=zf - zb, zf=zf, soffit=lay.pit_box[1][6])
+        while True:
+            h = next((x for x in groups if meet(x, g)), None)
+            if h is None:
+                break
+            groups.remove(h)
+            a, b = h["inner"], g["inner"]
+            g = dict(lays=h["lays"] + g["lays"], k=g["k"], w=max(h["w"], g["w"]), f=max(h["f"], g["f"]),
+                     inner=(min(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), max(a[3], b[3])),
+                     zf=min(h["zf"], g["zf"]), soffit=g["soffit"])
+        groups.append(g)
+    for g in groups:
+        if len(g["lays"]) < 2:
+            continue
+        mates = [x for x in lays if any(x is y for y in g["lays"])]      # 입력 순서
+        names = [x.name for x in mates]
+        for x in mates:
+            x.pit_box, x.pit_shared = [], names
+        mates[0].pit_box = _box_parts(cfg, "·".join(names), g["k"], g["inner"], g["w"], g["f"], g["soffit"], g["zf"])

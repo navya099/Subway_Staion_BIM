@@ -1,6 +1,6 @@
 from config.layout_cache import cached_layout
 from config.widening import clear_contains_rect, has_pockets
-from escalators.escalator_layout import layout_escalator
+from escalators.escalator_layout import merge_pit_boxes, layout_escalator
 from escalators.escalator_spec import STEP_PLATE_T, EscalatorSpec, resolve_escalator_names
 from openings.decompose import overlap_area
 from openings.opening_check import slab_label
@@ -109,6 +109,7 @@ def layout_escalators(cfg) -> list:
                              f"{st.level_name(spec.lower_floor)} 내공(구조물 확폭 포함)을 벗어납니다")
         check_bollards(cfg, name, lay)
         out.append(lay)
+    merge_pit_boxes(cfg, out)
     return out
 
 

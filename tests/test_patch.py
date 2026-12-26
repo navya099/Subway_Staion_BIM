@@ -614,6 +614,9 @@ def test_drafts_floor_without_rows_has_no_columns():
     d = ColumnDrafts(); d.ensure_floors(3); d.floors[2].rows = []
     params = d.to_params(3)
     assert params.target_floors == [1, 3]
+    for f in d.floors.values():                                   # 모든 층에서 열을 지움 → 기본 1열로 되살아나지 않음
+        f.rows = []
+    assert not any(pk.columns for pk in StationCADEngine(make_cfg(d.to_params(3))).columns.column_packages)
 
 
 def test_estimate_count_matches_engine():

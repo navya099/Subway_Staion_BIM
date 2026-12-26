@@ -112,4 +112,6 @@ class ColumnDrafts:
                     pattern=patterns))
             if rows:                       # 열이 없는 층은 기둥 없음
                 floors[n] = FloorColumnSpec(rows=rows)
+        if not floors:                     # 모든 층 기둥 없음 (빈 dict 는 모델에서 '입력 없음 = 전 층 기본 1열' 이라 구분)
+            floors[1] = FloorColumnSpec(rows=[])
         return ColumnParameters(sync_with_platform=sync, floors=floors)

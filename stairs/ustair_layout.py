@@ -273,7 +273,7 @@ def layout_ustairs(cfg) -> list:
             for what, rect in (("계단실", well), ("층 계단참(첫 챌판 앞)", front)):
                 if n == spec.upper_floor and what == "계단실":
                     continue
-                if not _inside(cfg, n, rect):
+                if not inside_clear(cfg, n, rect):
                     raise ValueError(f"U자 계단 {group}: {what} (s {rect[0]:.3f} ~ {rect[1]:.3f}, t {rect[2]:.3f} ~ {rect[3]:.3f}) 이(가) "
                                      f"{st.level_name(n)} 내공(구조물 확폭 포함)을 벗어납니다")
         _check_headroom(cfg, spec, group, lays)
@@ -281,7 +281,7 @@ def layout_ustairs(cfg) -> list:
     return out
 
 
-def _inside(cfg, n, rect) -> bool:
+def inside_clear(cfg, n, rect) -> bool:
     st = cfg.station
     a, b = st.s_clear(n)
     if rect[0] < a - _EPS or rect[1] > b + _EPS:

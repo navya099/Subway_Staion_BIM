@@ -321,6 +321,8 @@ class StairTab:
             r, col = divmod(n, 3)
             tk.Label(grid, text=label, font=FONT).grid(row=r, column=col * 2, sticky="w")
             self._entry(grid, d, attr, ("smoke", attr), w).grid(row=r, column=col * 2 + 1, padx=(2, 8), pady=1, sticky="w")
+        tk.Label(box, text="U자 계단: 계단실 벽을 끈 것만 오프닝의 열린 변 모두에 설치 (벽이 있으면 벽·방화문이 막음)", font=FONT,
+                 fg="#546E7A", anchor="w").pack(fill="x")
         info = tk.StringVar(value="")
         self._smoke_info = info
         tk.Label(box, textvariable=info, font=("Malgun Gothic", 8), fg="#1565C0", anchor="w", justify="left",

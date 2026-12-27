@@ -318,6 +318,10 @@ class StationProjectConfig:
         return (out + [o for lay in self.vent_layouts() for o in lay.wall_openings] + wall_openings(self) + annex_openings(self)
                 + list(self.extra_wall_openings) + own_wall_openings(self) + list(self.induced_wall))
 
+    def end_openings(self) -> list:
+        """단부벽 개구부 [(이름, 층, 'START'|'END', t0, t1, z_rel0, z_rel1, 종류)]: 경사갱 위 끝 + 단부벽에 붙은 환기구 칸별"""
+        return [(*o, "INCLINE") for o in self.induced_end] + [o for lay in self.vent_layouts() for o in lay.end_openings]
+
     def platform_holes(self) -> list:
         """승강장 슬래브에 뚫는 구멍 [(이름, s0, s1, t0, t1)]: 승강장 위 에스컬레이터의 하부 피트, 승강장 위 엘리베이터 승강로"""
         from escalators.escalator_share import unique

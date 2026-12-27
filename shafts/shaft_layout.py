@@ -159,7 +159,7 @@ def slab_circle(cfg, z_lo: float, thick: float, outer: bool):
                      "— 전환 표고를 슬래브 위나 아래로 옮기세요")
 
 
-UNSUPPORTED = (("widenings", "구조물 확폭"), ("passages", "출구통로"), ("vents", "환기구"), ("annexes", "부속 박스"),
+UNSUPPORTED = (("widenings", "구조물 확폭"), ("passages", "출구통로"), ("annexes", "부속 박스"),
                ("ext_evs", "외부 엘리베이터"), ("link_openings", "측벽 연결 개구부"))
 
 

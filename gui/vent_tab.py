@@ -4,7 +4,7 @@ from gui import pick_buttons as PB
 
 from gui.passage_draft import COLUMN_LABELS, MODES, VertexDraft, floor_label
 from gui.roof_tower_panel import RoofTowerPanel
-from gui.vent_draft import NUM_FIELDS, VentDraft, VentDrafts, default_draft, preview
+from gui.vent_draft import ALIGN_LABELS, NUM_FIELDS, TOWER_FIELDS, WALL_LABELS, VentDraft, VentDrafts, default_draft, preview
 
 FONT = ("Malgun Gothic", 9)
 FONT_B = ("Malgun Gothic", 9, "bold")
@@ -12,6 +12,8 @@ ENTRY_W = 8
 
 # 단면·그릴 입력칸 (2열 배치): 련 수 + 숫자 칸 + 수직구 깊이
 _CELLS = [("cells", "련 수")] + [(a, lb) for a, lb, _ in NUM_FIELDS] + [("shaft_depth", "수직구 깊이")]
+_TOWER = [("tw_cells_u", "진행방향 칸"), ("tw_cells_v", "폭 방향 칸")] + [(k, lb) for k, _, lb, _ in TOWER_FIELDS] \
+    + [("tw_wide_len", "넓힌 길이"), ("tw_top_wall_t", "지표 부근 벽")]
 
 
 class VentTab:
@@ -43,6 +45,8 @@ class VentTab:
                       "• 수직구 위로 이어지는 덕트는 아래 덕트와 같은 선(같은/반대 방향)\n"
                       "• 단면 = n련 연속박스, 경로 마지막 끝면에 칸마다 금속 그릴\n"
                       "• 수직구로 끝나면 마지막 높이를 비울 수 있음 = 지표 EL(1.선형 탭) + 지상 돌출 높이\n"
+                      "• 단부벽에도 붙일 수 있음 (첫 꼭짓점은 t 만 씀), 수직구 정거장은 상부 박스 층의 벽에만\n"
+                      "• 덕트 끝 탑: 1련 덕트 끝을 막고 천장 위에 칸을 나눈 탑을 세움 (마지막 꼭짓점 = 덕트 끝 내공면, 자리는 진행방향 기준)\n"
                       "• 지붕 위 환기탑: 본체 천장 슬래브에 칸마다 개구부를 뚫고 바로 지표 위까지 올라가는 탑 (통합환기수직구 등)").pack(anchor="w", padx=15)
 
         bar = tk.Frame(self.parent)
@@ -181,6 +185,8 @@ class VentTab:
         floors = self.floor_choices()
         self._combo(top, i, "floor", floors, floors[min(it.floor, len(floors)) - 1],
                     lambda c, k=i: self.set_floor(k, c.current() + 1), width=6).pack(side="left", padx=(2, 0))
+        tk.Label(top, text="붙는 벽", font=FONT).pack(side="left", padx=(8, 0))
+        self._combo(top, i, "wall", list(WALL_LABELS), it.wall, lambda c, x=it: self._set(x, "wall", c.get()), width=11).pack(side="left", padx=(2, 0))
         tk.Button(top, text="삭제", font=FONT, command=lambda: self.remove_vent(i)).pack(side="right")
 
         grid = tk.Frame(box)
@@ -189,6 +195,21 @@ class VentTab:
             r, col = divmod(n, 2)
             tk.Label(grid, text=label, font=FONT).grid(row=r, column=col * 2, sticky="w")
             self._entry(grid, it, attr, (i, attr), width=ENTRY_W).grid(row=r, column=col * 2 + 1, padx=(2, 12), pady=1)
+
+        self._check(box, i, it, "tower", "덕트 끝 탑", redraw=True).pack(anchor="w", pady=(4, 0))
+        if it.tower:
+            tg = tk.Frame(box)
+            tg.pack(fill="x", padx=(18, 0))
+            for n, (attr, label) in enumerate(_TOWER):
+                r, col = divmod(n, 2)
+                tk.Label(tg, text=label, font=FONT).grid(row=r, column=col * 2, sticky="w")
+                self._entry(tg, it, attr, (i, attr), width=ENTRY_W + 4).grid(row=r, column=col * 2 + 1, padx=(2, 12), pady=1)
+            tr = tk.Frame(box)
+            tr.pack(fill="x", padx=(18, 0))
+            tk.Label(tr, text="자리 (진행방향)", font=FONT).pack(side="left")
+            self._combo(tr, i, "tw_align", list(ALIGN_LABELS), it.tw_align, lambda c, x=it: self._set(x, "tw_align", c.get()),
+                        width=7).pack(side="left", padx=(2, 10))
+            self._check(tr, i, it, "tw_grill", "상단 그릴").pack(side="left")
 
         row = tk.Frame(box)
         row.pack(fill="x", pady=(6, 0))
@@ -215,6 +236,20 @@ class VentTab:
         info = tk.StringVar(value="")
         self._info_vars.append((info, it))
         tk.Label(box, textvariable=info, font=FONT, fg="#1565C0", anchor="w", justify="left").pack(fill="x", pady=(2, 0))
+
+    def _set(self, it, attr, value):
+        setattr(it, attr, value)
+        self.refresh_info()
+
+    def _check(self, parent, i, it, attr, text, redraw=False):
+        var = tk.BooleanVar(value=getattr(it, attr))
+        self._vars[(i, attr)] = var
+
+        def on():
+            self._set(it, attr, var.get())
+            if redraw:
+                self.render()
+        return tk.Checkbutton(parent, text=text, variable=var, font=FONT, command=on)
 
     def _entry(self, parent, obj, attr, key, width):
         var = tk.StringVar(value=getattr(obj, attr))

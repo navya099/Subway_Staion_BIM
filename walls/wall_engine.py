@@ -238,27 +238,33 @@ class WallEngine:
                     rotation=0.0, material="Concrete_C24", shape_type=WallShapeType.RECTANGLE, pieces=pieces, **dims))
 
     def _cut_end_openings(self):
-        """경사갱 위 끝 단부벽 개구부 (cfg.induced_end = [(이름, 층, 'START'|'END', t0, t1, z0, z1)]): 단부벽을 t–z 면에서 조각으로"""
-        ops = getattr(self.cfg, "induced_end", None) or []
-        for name, floor_n, end, t0, t1, z0, z1 in ops:
+        """단부벽 개구부 (cfg.end_openings(): 경사갱 위 끝·환기구 칸): 단부벽을 t–z 면에서 조각으로"""
+        cut: dict = {}
+        for name, floor_n, end, t0, t1, z0, z1, code in self.cfg.end_openings():
+            kind = OpeningKind.VENT_DUCT if code == "VENT_DUCT" else OpeningKind.INCLINE
+            who = "환기구" if code == "VENT_DUCT" else "경사갱"
             level = self.level_name(floor_n)
             package = next(pk for pk in self.wall_packages if pk.level == level)
             wall = next(w for w in package.walls if w.role == (WallRole.START if end == "START" else WallRole.END))
-            if wall.pieces:
-                raise ValueError(f"경사갱 {name}: {wall.name} 에 다른 개구부·확폭 조각이 있어 단부벽 개구부를 낼 수 없습니다")
+            if wall.pieces and wall.name not in cut:
+                raise ValueError(f"{who} {name}: {wall.name} 에 다른 개구부·확폭 조각이 있어 단부벽 개구부를 낼 수 없습니다")
             s0, s1 = PM.s_range(wall)
             wt0, wt1 = PM.t_range(wall)
             if t0 < wt0 - 1e-6 or t1 > wt1 + 1e-6:
-                raise ValueError(f"경사갱 {name}: 단부벽 개구부 t {t0:.3f} ~ {t1:.3f} 이(가) {wall.name} 범위 밖입니다")
+                raise ValueError(f"{who} {name}: 단부벽 개구부 t {t0:.3f} ~ {t1:.3f} 이(가) {wall.name} 범위 밖입니다")
             z_lo, z_hi = self.z_offsets(floor_n)
             if z1 > z_hi + 1e-6:
-                raise ValueError(f"경사갱 {name}: 단부벽 개구부 높이가 {level} 벽 높이보다 큽니다")
+                raise ValueError(f"{who} {name}: 단부벽 개구부 높이가 {level} 벽 높이보다 큽니다")
+            holes = cut.setdefault(wall.name, [])
+            if any(decompose.overlap_area((t0, t1, z0, z1), h) > 1e-9 for h in holes):
+                raise ValueError(f"{who} {name}: {wall.name} 의 다른 개구부와 겹칩니다")
+            holes.append((t0, t1, z0, z1))
             wall.openings.append(OpeningData(
-                name=f"OPEN_{name}_{wall.name}", family_name="단부벽 오프닝", type_name=OpeningKind.INCLINE.label, level=level,
-                kind=OpeningKind.INCLINE, slab_name=wall.name, s_range=(s0, s1), t_range=(t0, t1),
+                name=f"OPEN_{name}_{wall.name}", family_name="단부벽 오프닝", type_name=kind.label, level=level,
+                kind=kind, slab_name=wall.name, s_range=(s0, s1), t_range=(t0, t1),
                 **self._piece_dims(s0, s1, t0, t1, z0, z1)))
             new = [SlabPiece(name="", **self._piece_dims(s0, s1, a, b, zl, zh))
-                   for a, b, zl, zh in decompose.subtract_rects((wt0, wt1, z_lo, z_hi), [(t0, t1, z0, z1)])]
+                   for a, b, zl, zh in decompose.subtract_rects((wt0, wt1, z_lo, z_hi), holes)]
             for k, m in enumerate(new, start=1):
                 m.name = f"{wall.name}_P{k}"
             wall.pieces = new

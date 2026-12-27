@@ -170,14 +170,17 @@ def _auto_side(cfg, spec, name: str, what: str) -> int:
     return 1 if t > 0 else -1
 
 
-def resolve_vertices(cfg, spec, name: str, what: str = "출구통로", last_z=None) -> tuple[list, int, float]:
+def resolve_vertices(cfg, spec, name: str, what: str = "출구통로", last_z=None, wall=None) -> tuple[list, int, float]:
     """꼭짓점을 세계 좌표·절대 표고로 해석하고 접합부 조건 검사. (꼭짓점, side, 접합부 FL 표고). what = 오류 문구의 구조물 이름.
     첫 꼭짓점(선형 상대)의 t 가 None 이면 그 층 외벽 바깥면(측벽은 두 번째 꼭짓점 t 의 부호)에 붙인다.
-    last_z: 주면 마지막 꼭짓점 높이가 None 일 때 쓸 절대 표고 (환기구: 지표 EL + 지상 돌출 높이)"""
+    last_z: 주면 마지막 꼭짓점 높이가 None 일 때 쓸 절대 표고 (환기구: 지표 EL + 지상 돌출 높이)
+    wall: 환기구가 붙는 벽 (side = 측벽 | start·end = 단부벽 — 첫 꼭짓점 s 는 그 층 단부벽 바깥면 자동), None = 측벽(수직구면 라이닝)"""
     st = cfg.station
     k = spec.floor
     from shafts.shaft_layout import is_shaft
-    shaft = is_shaft(cfg)
+    level = is_shaft(cfg)                                       # 수직구 선형은 수평
+    shaft = level and wall is None
+    end = wall in ("start", "end")
     t_face = st.width / 2.0 + st.wall_t_at(k)
     wide = widened(cfg)
 
@@ -188,6 +191,15 @@ def resolve_vertices(cfg, spec, name: str, what: str = "출구통로", last_z=No
         if shaft and i == 1:                                    # 원형 수직구: 첫 꼭짓점은 라이닝 위 자동 (입력값은 쓰지 않음)
             x, y = shaft_start(cfg, spec, name, f"{what} {name}")[0]
             s, t = cfg.to_station(x, y, extend=True)
+        elif end and i == 1:                                    # 단부벽 바깥면 (t 만 씀)
+            s = st.s_outer(k)[0 if wall == "start" else 1]
+            if v.mode == STATION:
+                if v.y is None:
+                    raise ValueError(f"{what} {name}: 단부벽에 붙이려면 첫 꼭짓점 t 를 입력하세요")
+                t = v.y
+            else:
+                t = cfg.to_station(v.x, v.y, extend=True)[1]
+            x, y = cfg.to_world(s, t)
         elif v.mode == STATION:
             s, t = v.x, v.y
             if t is None:
@@ -204,10 +216,12 @@ def resolve_vertices(cfg, spec, name: str, what: str = "출구통로", last_z=No
         raw.append((x, y, s, t))
     x0, y0, s0, t0 = raw[0]
     face0 = face_at(1 if t0 > 0 else -1, s0)
-    if not shaft and abs(abs(t0) - face0) > 1e-3:
+    if end and abs(t0) > st.width / 2.0 + 1e-6:
+        raise ValueError(f"{what} {name}: 첫 꼭짓점(t = {t0:.3f})이 단부벽 내공 폭(±{st.width / 2.0:g}m) 밖입니다")
+    if not shaft and not end and abs(abs(t0) - face0) > 1e-3:
         raise ValueError(f"{what} {name}: 첫 꼭짓점(t = {t0:.3f})이 {st.level_name(k)} 외벽 바깥면(t = ±{face0:g})에 있지 않습니다")
     side = 1 if t0 > 0 else -1
-    e0 = cfg.lv(st.length / 2.0 if shaft else s0) - st.offset + st.floor_level(k) + getattr(spec, "start_dz", 0.0)
+    e0 = cfg.lv(st.length / 2.0 if level else s0) - st.offset + st.floor_level(k) + getattr(spec, "start_dz", 0.0)
     out = []
     end_z = getattr(spec, "end_z", None)
     n = len(spec.path)

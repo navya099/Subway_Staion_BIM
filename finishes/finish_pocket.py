@@ -66,7 +66,7 @@ def _cut_s_holes(p, z0, z1, holes):
 
 def finish_trap_room(cfg, room, rf, ft, ctx):
     """사다리꼴 영역 실 하나의 마감 → rf (RoomFinishLayout) 에 채움. ctx: layout_room_finishes 의 층 공통 값"""
-    from finishes.finish_layout import FILL_MORTAR, _circle_ring, _cut_holes, _grid, _grow, _ring_rects, room_wall_holes
+    from finishes.finish_layout import FILL_MORTAR, _circle_ring, _cut_holes, _grid, _grow, _ring_rects, end_wall_holes, room_wall_holes
     st = cfg.station
     n, L, hw = rf.floor, st.length, st.width / 2.0
     clear = ctx["clear"]
@@ -198,6 +198,8 @@ def finish_trap_room(cfg, room, rf, ft, ctx):
                                 across = (o[2], o[3]) if axis == "s" else (o[0], o[1])
                                 if across[0] - _EPS <= c <= across[1] + _EPS:
                                     holes.append(((o[0], o[1]) if axis == "s" else (o[2], o[3])) + (o[4], o[5]))
+                            if kind == "station" and axis == "t":    # 단부벽 개구부 (경사갱 위 끝·환기구)
+                                holes += end_wall_holes(cfg, n, "START" if c < cfg.station.length / 2.0 else "END", w.skirt)
                             if T.is_rect(zz):
                                 pieces += _cut_holes((*T.bbox(zz), z0, z1), axis, holes)
                             elif axis == "s":

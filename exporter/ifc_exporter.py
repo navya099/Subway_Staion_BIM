@@ -1326,6 +1326,7 @@ class IFCExporter:
     _VENT_ENTITY = {VentPartKind.FLOOR: ("IfcSlab", "FLOOR"), VentPartKind.ROOF: ("IfcSlab", "ROOF"),
                     VentPartKind.WALL: ("IfcWall", "SOLIDWALL"), VentPartKind.MID_WALL: ("IfcWall", "SOLIDWALL"),
                     VentPartKind.END_WALL: ("IfcWall", "SOLIDWALL"), VentPartKind.SHAFT_WALL: ("IfcWall", "SOLIDWALL"),
+                    VentPartKind.TOWER_WALL: ("IfcWall", "SOLIDWALL"), VentPartKind.LEAN: ("IfcSlab", "BASESLAB"),
                     VentPartKind.GRILL: ("IfcAirTerminal", "GRILLE")}
 
     def export_vents(self, vent_engine: VentEngine):

@@ -5,13 +5,14 @@
 3D·횡단(s 일정 연직면)·종단(t 일정)·평면(수평면)·IFC(면 집합) 모두 이 조각에서.
 - 라이닝 SHAFT_LINING: 원 다각형 변마다 안·바깥 원 사이 고리 사각형 (바닥 슬래브 상면 ~ 전환 높이), 연결통로 개구부 자리는
   현 비율 조각마다 통로 높이를 뺌 (shaft_layout.sector_cut)
-- 박스 벽 WALL_{층}_SHAFT: 전환 높이 위, 층마다 내공 정사각 바깥 그 층 외벽 두께 (측벽 2 + 단부벽 2)
+- 박스 벽 WALL_{층}_SHAFT: 전환 높이 위, 층마다 내공 정사각 바깥 그 층 외벽 두께 (측벽 2 + 단부벽 2), 환기구 칸 개구부 자리를 뺌
 """
 from dataclasses import dataclass, field
 
 from bim_data.common_bim_data import CommonBIMData
 from helper.box_piece import polygon_area
 from helper.view_item import ViewItem
+from openings.decompose import subtract_rects
 from shafts.shaft_layout import angles, is_shaft, local_pt, radii, sector_cut, wall_top, z_switch
 
 _EPS = 1e-9
@@ -97,8 +98,12 @@ def box_walls(cfg, n: int) -> list:
     if z1 - z0 <= 1e-6:
         return []
     L, hw, w = st.length, st.width / 2.0, st.wall_t_at(n)
-    return [ShaftPiece(_rect(-w, L + w, -hw - w, -hw), z0, z1), ShaftPiece(_rect(-w, L + w, hw, hw + w), z0, z1),
-            ShaftPiece(_rect(-w, 0.0, -hw, hw), z0, z1), ShaftPiece(_rect(L, L + w, -hw, hw), z0, z1)]
+    side = {sd: [o[3:7] for o in cfg.wall_openings() if o[1] == n and o[2] == sd] for sd in (-1, 1)}
+    end = {e: [o[3:7] for o in cfg.end_openings() if o[1] == n and o[2] == e] for e in ("START", "END")}
+    out = [ShaftPiece(_rect(a, b, *t), c, d) for t, sd in (((-hw - w, -hw), -1), ((hw, hw + w), 1))
+           for a, b, c, d in subtract_rects((-w, L + w, z0, z1), side[sd])]
+    return out + [ShaftPiece(_rect(*s, a, b), c, d) for s, e in (((-w, 0.0), "START"), ((L, L + w), "END"))
+                  for a, b, c, d in subtract_rects((-hw, hw, z0, z1), end[e])]
 
 
 @dataclass

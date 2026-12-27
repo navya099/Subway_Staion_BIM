@@ -13,7 +13,7 @@ xvfb-run -a python -m pytest -q     # 전체 테스트 (GUI 포함, 디스플레
 python -m pyflakes <소스 디렉터리>   # 소스는 경고 0 유지 (tests/ 에는 기존 미사용 import 경고가 일부 있음)
 ```
 
-- 현재 기준 **테스트 1857개 통과** (GUI 163개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
+- 현재 기준 **테스트 1871개 통과** (GUI 164개 포함). 코드를 바꾸면 반드시 전체 테스트를 돌릴 것.
 - 코드 전체에서 길이 단위는 **m**, 각도 내부 단위는 rad.
 - 패키지 폴더에는 `__init__.py` 를 두지 않는다 (네임스페이스 패키지로 통일).
 
@@ -76,7 +76,7 @@ roofexits/                  지붕 위 출입구: roofexit_spec(입력), roofexi
 rooftowers/                 지붕 위 환기탑·U자 계단 지상 출구: tower_spec(입력), tower_layout(높이 띠·벽 공유·쐐기·지상 층 설정 set_surface·검사), tower_engine
 elevators/                  엘리베이터: spec(승강로·카·문 입력), layout(정지 바닥·피트/천장 채움·출입구·슬래브 오프닝), check(검증·간섭), data/engine; 외부 EV: ext_ev(입력·위치 기준·배치), ext_ev_engine, ext_ev_overlap(입체 겹침)
 passages/                   출구통로: spec(경로 꼭짓점 입력), arch(단면 윤곽: 박스·아치), layout(경로 해석·연귀·부재 조각·측벽 오프닝), stair(통로 안 계단 구간 → 출입구 모양 배치), check(검증·간섭), data/package/engine
-ventilations/               환기구: spec(연속박스 단면·그릴 입력), layout(수직구·칸별 오프닝·그릴 조각), check(검증·간섭), data/engine
+ventilations/               환기구: spec(연속박스 단면·그릴·끝 탑 EndTower 입력), layout(수직구·끝 탑·칸별 오프닝·그릴 조각), check(검증·간섭), data/engine
 entrances/                  출입구: spec(입력·구역 폭), layout(지표 EL 기준 자동 계산: 박스·계단·에스컬레이터 띠, EntranceFrame), check(검증), data/engine
 tunnels/                    section_geom.py(터널 단면 계산 — 같은 작성자 저장소 test/tunnel_designer core/geometry.py 의 NATM 3심 아치·2/3-Arch·라이닝·FL 맞춤을 shapely·scipy 없이 옮김), tunnel_layout.py(터널 정거장 단면: 라이닝·내공·슬래브 날개 다각형 + 검사), tunnel_engine.py(라이닝·단부 막이·날개 BIM)
 shafts/                     원형 수직구 정거장: shaft_layout(원 다각형 각·전환 높이·원형 층 귀·슬래브 원·연결통로 라이닝 개구부·검사), shaft_engine(라이닝 고리·박스 벽 BIM)
@@ -95,7 +95,7 @@ assets/image/tile/          텍스처 이미지(metal_panel·granite·ceiling_pa
 assets/image/light/, mep/   조명(light_on/off)·설비 디퓨저(diffuser) 텍스처 (천장 기구 면 한 장)
 gui/                        station_tab / platform_tab / column_tab / room_tab / finish_tab / opening_tab / stair_tab / escalator_tab / elevator_tab / passage_tab / entrance_tab / vent_tab / tactile_tab / print_tab / sign_tab / prop_tab / annex_tab / link_tab / transfer_tab / incline_tab (탭 1~20, 제목은 짧게 '1.선형' …, 창 폭 930),
                             column_draft·room_draft·finish_draft·opening_draft·stair_draft·escalator_draft·elevator_draft·ext_ev_draft·passage_draft·entrance_draft·vent_draft·tactile_draft·train_draft·psd_draft·sign_draft·prop_draft·annex_draft·link_draft·print_draft·roofexit_draft·roof_tower_draft(화면 비의존 입력 초안), tk_adapter(입력 → Config), project_file(프로젝트 저장/불러오기, 화면 비의존), station_set(다중 정거장: 저장된 상태 → entries·설정, 화면 비의존), preview_window(미리보기 창 + 선택 모드), pick_fill(고른 점 → 초안 값, 화면 비의존), pick_buttons(탭의 [선택] 버튼 공통)
-tests/                      test_patch, test_curved, test_sampled, test_landxml, test_openings, test_rooms, test_finishes, test_stairs, test_escalators, test_elevators, test_ext_ev, test_ev_fixtures, test_esc_anim, test_outer_views, test_passages, test_entrances, test_vents, test_project_file, test_output_options, test_preview, test_dae, test_tactile, test_train, test_psd, test_signs, test_passage_branch, test_widening, test_widening_phase2, test_web_viewer, test_web_light, test_web_walk, test_doors, test_fixtures, test_corridor_fixtures, test_props, test_prop_models, test_annexes, test_multi_station, test_skirting, test_stair_finishes, test_railings, test_stair_enclosure, test_smoke_barriers, test_stair_clearance, test_floor_length, test_path_edit, test_passage_finish, test_layout_cache, test_path_profile, test_tunnel_section, test_tunnel_station, test_incline, test_shaft, test_shaft_vertical, test_transfer, test_transfer_joint, test_arch_passage, test_escalator_share, test_station_above, test_roof_exits, test_escape_exit, test_vent_shaft, test_roof_towers, test_gui
+tests/                      test_patch, test_curved, test_sampled, test_landxml, test_openings, test_rooms, test_finishes, test_stairs, test_escalators, test_elevators, test_ext_ev, test_ev_fixtures, test_esc_anim, test_outer_views, test_passages, test_entrances, test_vents, test_project_file, test_output_options, test_preview, test_dae, test_tactile, test_train, test_psd, test_signs, test_passage_branch, test_widening, test_widening_phase2, test_web_viewer, test_web_light, test_web_walk, test_doors, test_fixtures, test_corridor_fixtures, test_props, test_prop_models, test_annexes, test_multi_station, test_skirting, test_stair_finishes, test_railings, test_stair_enclosure, test_smoke_barriers, test_stair_clearance, test_floor_length, test_path_edit, test_passage_finish, test_layout_cache, test_path_profile, test_tunnel_section, test_tunnel_station, test_incline, test_shaft, test_shaft_vertical, test_transfer, test_transfer_joint, test_arch_passage, test_escalator_share, test_station_above, test_roof_exits, test_escape_exit, test_vent_shaft, test_roof_towers, test_vent_towers, test_gui
 samples/                    예제 선형(JSON/xyz/LandXML, 실제 Civil 3D 파일 포함)
 ```
 
@@ -232,7 +232,15 @@ samples/                    예제 선형(JSON/xyz/LandXML, 실제 Civil 3D 파�
   - 출력 `RoofTowerEngine`(`engine.roof_towers`): 3D STRUCT_VENT·STRUCT_GRILL(탑) / STRUCT_ENTRANCE(계단 벽), 횡단(제목은 탑 위로), 지상 평면·본체 종단(`outer_views`), IFC `IfcElementAssembly`(VENT_TOWER / STAIR_EXIT, 최상층 storey). 겹침 검사: 천장 슬래브 다른 오프닝, 통로·출입구·환기구·지붕 위 출입구·외부 EV·붙은 정거장.
   - GUI: 12.환기구 탭 [+ 지붕 위 환기탑 추가](`gui/roof_tower_panel.py`·`roof_tower_draft.py`, 칸 크기는 쉼표), 7.계단 탭 U자 계단 '지상 출구' 체크(켜면 입력칸). 프로젝트 파일 `roof_tower_drafts`, 계단 초안 `surface`·`x_*`.
   - 검증(`tests/test_roof_towers.py`): 체적 = 공식 = 메쉬 = IFC, 무작위 점 15만 개로 계단·마감·난간·슬래브와 겹침 없음, 함께 쓰는 벽에 빈틈 없음, 구배·곡선. 실무 치수 재현: #15 탑 높이 7.305·바깥 9.7 × 3.3, #16 탑 5.888·아래 방 7.7 × 9.92, 계단 벽 5.588·7.04 × 3.9.
-  - 단순화·남은 것: 벽 모서리 헌치(0.2)·차수턱·점검용 원형계단 없음, 계단은 계단실 앞 끝으로 도착(도면은 마지막 런 5단 뒤 수평). 다음 2-2 측벽 덕트(끝 탑), 2-3 #15 지붕 위 덕트·통로·별도 계단탑.
+  - 단순화·남은 것: 벽 모서리 헌치(0.2)·차수턱·점검용 원형계단 없음, 계단은 계단실 앞 끝으로 도착(도면은 마지막 런 5단 뒤 수평). 다음 2-3 #15 지붕 위 덕트·통로·별도 계단탑.
+- **통합환기수직구 2단계-2: 벽에서 나가는 덕트 + 덕트 끝 탑(기존 환기구 확장, 사용자 지정 — 실무 #15·#16 정거장환기구(급기·배기))**: 비우면 예전 출력 그대로.
+  - **수직구 정거장도 환기구 가능**: 상부 박스 층의 벽에만(원형 층은 오류), 박스 벽(`box_walls`)이 칸 개구부를 뺌, 아래가 원형이면 아래층 턱 없음.
+  - **붙는 벽 `VentSpec.wall`** = `side` | `start` | `end`(단부벽 — 개착 정거장도): 첫 꼭짓점은 t 만 쓰고 s 는 그 층 단부벽 바깥면 자동. 개구부 `VentLayout.end_openings` → **`cfg.end_openings()`(경사갱 위 끝 + 환기구, 끝 값 = 종류) 한 길**: 단부벽 조각·IFC 오프닝·실 벽 마감 구멍(`end_wall_holes`). 한 단부벽에 여러 개구부 가능.
+  - **끝 탑 `VentSpec.tower = EndTower`**(1련, 마지막 구간 수평): 마지막 꼭짓점 = 덕트 끝 내공면(그 밖에 끝 벽), 비운 마지막 높이 = 앞 꼭짓점과 같음. 칸 `cells_u`(진행방향)·`cells_v`(폭)을 덕트 끝에 붙여 천장 슬래브를 뚫고, 둘레 벽·칸 사이 벽을 지표 EL + `protrusion` 까지(지붕 위 환기탑과 같은 두께 변화, 쐐기 = 네 모서리 연귀 BoxPiece). `align` = 진행방향 왼쪽|가운데|오른쪽 면에 맞춤, `wide`·`wide_len` = 그 쪽으로 덕트 끝을 넓힘(계단 벽 `STEP`). 칸이 붙은 벽에는 헌치 없음.
+  - **버림** `lean_t`·`lean_ext`(모든 환기구, 첫 수직구 앞까지). 부재 종류 TOWER_WALL(IfcWall)·LEAN(IfcSlab BASESLAB). 덕트 층 평면에는 탑 벽을 그리지 않고 지상 평면에 그림.
+  - GUI 12.환기구 탭: '붙는 벽' 콤보, '덕트 끝 탑' 체크(켜면 입력칸), 버림. 초안 `wall`·`tower`·`tw_*`·`lean_*`.
+  - 검증(`tests/test_vent_towers.py`): 실무 치수 공식 = 메쉬 = IFC(측벽·단부벽, 좌·우 넓힘, ±15° 꺾임), 벽 개구부 체적, 무작위 점 겹침 없음, 구배·곡선. 연신내 재현: #16 급기·배기 114.752 ~ 127.84(전체 13.088), #15 급기 111.845 ~ 125.35(13.505).
+  - 단순화·남은 것: 개구부 둘레 보강 기둥·거더, 덕트 끝 벽 쪽 헌치, 탑 벽 모서리 헌치(0.2)·차수턱·점검용 원형계단 없음, 수직구 박스 벽 개구부는 IfcOpeningElement 없이 형상에서 뺌.
 - **지표 EL(정거장 공통)**: `StationParameters.ground_el`(절대 표고, None = 지표 없음 — 평탄 지표 하나). 1.선형 탭 '지표 EL'(비우면 없음). 쓰는 곳: 수직구로 끝나는 환기구 상단(= 지표 + `VentSpec.protrusion`), 출입구(`EntranceSpec.ground_el` 이 None 이면 공통값, 둘 다 없으면 오류). 본체 토피 검사·지형 자료는 아직 없음.
 - **구조물 확폭(1단계: 구조, `config/widening.py`, `cfg.widenings`)**: `WidenSpec`(쪽 +1 = +t / −1 = −t, 적용 층(비면 모든 층), 완전 확폭 구간 `s_start`~`s_end`(None = 시점·종점 끝까지, 단부 벽도 넓어짐), 확폭량, 시작/끝 사선 전이 길이(None = 확폭량 = 45°, 0 = 직각 계단)). 실무 도면 사례: ESC 구간 국부 확폭(사선 전이), 정거장 끝까지 넓어지는 구간. 벽 밖 엘리베이터·특별피난계단 박스는 '본체 밖 구조물' 단계에서.
   - **종류 `WidenSpec.kind`**: `clear` = 내공 확폭(내공면이 이동, 아래 설명) | `wall` = **벽체 두께 증가**(내공면 고정, 벽 바깥면만 W/2 + 벽 두께 + e(s), 전이부는 바깥면만 사선 — 실무 ESC 구간 사례). 바깥면 = `outer_polyline` = 내공면을 띄운 선과 두께 증가 선의 위 포락선(`_envelope`). `wall` 은 측벽·단부 벽·바닥/천장 슬래브 외곽·위층이 두꺼워질 때의 중간 슬래브 받침만 바뀌고 내공(승강장·실·마감·검사)은 그대로 — 승강장은 `clear` 만(`specs_for(..., kind)`). 같은 층·쪽은 종류가 달라도 겹치면 오류. GUI 확폭 표 '종류' 칸(내공 확폭 | 벽체 두께).

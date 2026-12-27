@@ -11,12 +11,19 @@
     바닥 슬래브는 [−D/2, D/2] 에서 칸 자리만 비움.
 - 그릴: 경로 마지막 끝면의 칸마다. 수직구 끝이면 상단 수평(윗면 = 마지막 꼭짓점 높이), 덕트 끝이면 끝 단면(덕트는 개방).
   테두리 4개 + 일정 간격 살(덕트 끝 그릴은 연직 살, 수직구 그릴은 u 방향 살) — 모두 BoxPiece.
+- 끝 탑(VentSpec.tower): 덕트 끝을 막고 천장 슬래브를 칸마다 뚫어 그 위에 탑 (벽 두께 변화 = 네 모서리 연귀 쐐기), 필요하면
+  끝 부분을 한쪽으로 넓힘 (넓힌 자리 앞은 계단 벽 STEP).
+- 붙는 벽: 측벽 또는 단부벽 (수직구 정거장은 박스 층만 — 원형 층은 오류).
 """
+import dataclasses
 import math
 from dataclasses import dataclass, field
 
 from helper.box_piece import BoxPiece
+from openings.decompose import subtract_rects
 from passages.passage_layout import lower_ledge, resolve_vertices, upper_wider
+from passages.passage_spec import STATION
+from ventilations.vent_spec import END, SIDE, START
 from ventilations.vent_type import VentPartKind
 
 _COLLINEAR = 1e-6
@@ -44,7 +51,8 @@ class VentLayout:
     wall_openings: list          # [(이름, 층, side, s0, s1, z_rel0, z_rel1, 종류)] 칸마다
     corners: list                # 평면에서 꺾이는 꼭짓점 번호 (0 부터)
     shafts: list                 # 수직 구간 시작 꼭짓점 번호 (0 부터)
-    grill_at_shaft: bool         # 그릴이 수직구 상단(True) / 덕트 끝 단면(False)
+    grill_at_shaft: bool         # 그릴이 수직구·끝 탑 상단(True) / 덕트 끝 단면(False)
+    end_openings: list = field(default_factory=list)     # 단부벽 개구부 [(이름, 층, 'START'|'END', t0, t1, z_rel0, z_rel1, 종류)]
 
     def pieces(self) -> list:
         return [p for e in self.elements + self.grills for p in e.pieces]
@@ -82,6 +90,31 @@ def _bars(lo, hi, bar, gap):
     return [(lo + clear * (k + 1) + bar * k, lo + clear * (k + 1) + bar * (k + 1)) for k in range(n)]
 
 
+def _end_z(spec, name):
+    """끝 탑: 비운 마지막 꼭짓점 높이 = 앞 꼭짓점 높이"""
+    p, q = spec.path[-2], spec.path[-1]
+    if q.z is not None:
+        return spec
+    if p.z is None and q.mode == STATION:
+        z = 0.0                                             # 첫 꼭짓점(비움 = FL) 다음
+    elif p.z is not None and p.mode == q.mode:
+        z = p.z
+    else:
+        raise ValueError(f"환기구 {name}: 마지막 꼭짓점의 바닥 높이를 입력하세요")
+    return dataclasses.replace(spec, path=list(spec.path[:-1]) + [dataclasses.replace(q, z=z)])
+
+
+def _end_ledge(cfg, k: int, wall: str) -> tuple:
+    """단부벽에 붙을 때 (아래층 단부벽 턱 폭, 위층 단부벽이 더 바깥인가)"""
+    st = cfg.station
+
+    def face(n):
+        a, b = st.s_outer(n)
+        return -a if wall == START else b
+    lo = max(0.0, face(k - 1) - face(k)) if k > 1 else 0.0
+    return lo, k < st.floors and face(k + 1) > face(k) + 1e-6
+
+
 _TOP_TOL = 0.005            # 수직구 상단 높이 허용 오차 (m)
 
 
@@ -90,14 +123,21 @@ def layout_vent(cfg, spec, name: str) -> VentLayout:
     st = cfg.station
     k = spec.floor
     ground = st.ground_el
+    tw = spec.tower
+    if tw is not None:
+        spec = _end_z(spec, name)
+        if ground is None:
+            raise ValueError(f"환기구 {name}: 끝 탑은 정거장 공통 지표 EL 이 필요합니다 (1.선형 탭 지표 EL)")
     top_auto = len(spec.path) > 1 and spec.path[-1].z is None          # 마지막 꼭짓점 높이 비움 = 지표 + 돌출
     if top_auto and ground is None:
         raise ValueError(f"환기구 {name}: 마지막 꼭짓점 높이를 비우려면 정거장 공통 지표 EL 을 입력하세요 "
                          "(수직구 상단 = 지표 EL + 지상 돌출 높이)")
     top_el = None if ground is None else ground + spec.protrusion
-    vs, side, e0 = resolve_vertices(cfg, spec, name, "환기구", last_z=top_el)
+    vs, side, e0 = resolve_vertices(cfg, spec, name, "환기구", last_z=top_el, wall=spec.wall)
     nseg = len(vs) - 1
     ends_vertical = math.hypot(vs[-1].x - vs[-2].x, vs[-1].y - vs[-2].y) < 1e-3
+    if tw is not None and (ends_vertical or abs(vs[-1].z - vs[-2].z) > 1e-6):
+        raise ValueError(f"환기구 {name}: 끝 탑을 세우려면 마지막 구간이 수평 덕트여야 합니다 (탑 높이는 지표 EL 로 정함)")
     if top_auto and not ends_vertical:
         raise ValueError(f"환기구 {name}: 마지막 꼭짓점 높이를 비울 수 있는 것은 수직구로 끝날 때뿐입니다 "
                          "(덕트 끝 그릴은 높이를 입력하세요)")
@@ -120,8 +160,14 @@ def layout_vent(cfg, spec, name: str) -> VentLayout:
             segs.append(("V", dz))
     if segs[0][0] != "H":
         raise ValueError(f"환기구 {name}: 첫 구간은 본체 측벽에서 수평으로 나가야 합니다 (수직 구간 불가)")
-    th = cfg.theta_at(vs[0].s)
-    nx, ny = -side * math.sin(th), side * math.cos(th)
+    at_end = spec.wall != SIDE
+    if at_end:                                              # 단부벽: 바깥 = 선형 접선 방향 (시점은 뒤로)
+        th = cfg.theta_at(min(max(vs[0].s, 0.0), st.length))
+        d = -1.0 if spec.wall == START else 1.0
+        nx, ny = d * math.cos(th), d * math.sin(th)
+    else:
+        th = cfg.theta_at(vs[0].s)
+        nx, ny = -side * math.sin(th), side * math.cos(th)
     _, ux, uy, _ = segs[0]
     if ux * nx + uy * ny <= 0 or abs(ux * ny - uy * nx) > 1e-3:
         raise ValueError(f"환기구 {name}: 첫 구간은 본체 측벽에서 직각으로 나가야 합니다 (꼭짓점 1→2 방향 확인)")
@@ -175,9 +221,16 @@ def layout_vent(cfg, spec, name: str) -> VentLayout:
             haunches += [[(c0, H - hh), (c0, H), (c0 + hw, H)], [(c1, H - hh), (c1 - hw, H), (c1, H)]]
     last_is_shaft = segs[-1][0] == "V"
 
-    ledge = lower_ledge(st, k, cfg, side, vs[0].s)            # 아래층 벽 턱 위는 첫 덕트 바닥 슬래브를 빼고 벽 상단이 바닥 (겹침 제거)
-    if upper_wider(cfg, k, side, vs[0].s) and st.floor_level(k) + spec.cell_height + spec.roof_t > st.floor_level(k + 1) + 1e-6:
-        raise ValueError(f"환기구 {name}: 위층({st.level_name(k + 1)}) 외벽(구조물 확폭)이 더 바깥이라 덕트 천장 슬래브와 겹칩니다")
+    if at_end:
+        ledge, wider = _end_ledge(cfg, k, spec.wall)
+    else:
+        ledge = lower_ledge(st, k, cfg, side, vs[0].s)        # 아래층 벽 턱 위는 첫 덕트 바닥 슬래브를 빼고 벽 상단이 바닥 (겹침 제거)
+        wider = upper_wider(cfg, k, side, vs[0].s)
+    if k > 1 and st.section == "shaft":
+        from shafts.shaft_layout import circular_floor
+        ledge = 0.0 if circular_floor(cfg, k - 1) else ledge      # 원형 층에는 박스 벽이 없음
+    if wider and st.floor_level(k) + spec.cell_height + spec.roof_t > st.floor_level(k + 1) + 1e-6:
+        raise ValueError(f"환기구 {name}: 위층({st.level_name(k + 1)}) 외벽(구조물 확폭·층별 길이)이 더 바깥이라 덕트 천장 슬래브와 겹칩니다")
     if ledge > 0 and segs[0][3] <= ledge + 1e-6:
         raise ValueError(f"환기구 {name}: 첫 구간({segs[0][3]:.3f}m)이 아래층 외벽 턱({ledge:g}m)에 비해 너무 짧습니다")
     elements: dict = {}
@@ -185,6 +238,8 @@ def layout_vent(cfg, spec, name: str) -> VentLayout:
     def add(code, kind, piece):
         elements.setdefault(code, VentElementLayout(code, kind)).pieces.append(piece)
 
+    lt, le = spec.lean_t, spec.lean_ext
+    chamber = None
     run = 0
     for i, sg in enumerate(segs):
         if sg[0] != "H":
@@ -224,6 +279,16 @@ def layout_vent(cfg, spec, name: str) -> VentLayout:
                 for v0, v1 in solid:
                     add(code, kind, piece(lo, hi, _rect(v0, v1, d0, d1)))
 
+        if tw is not None and last:                                   # 끝 탑이 서는 덕트 (넓힘·끝 벽·천장 칸 개구부 포함)
+            chamber = _chamber(name, spec, tw, L, a0, tp, ledge if i == 0 else a0)
+            for code, kind, r, d0, d1 in chamber.boxes:
+                add(f"{dcode}_{code}", kind, piece(r[0], r[1], _rect(r[2], r[3], d0, d1), last_ke=False))
+            for lo, hi, sect in chamber.haunches:
+                add(f"{dcode}_ROOF", VentPartKind.ROOF, piece(lo, hi, sect, last_ke=False))
+            continue
+        if lt > 0 and not any(j < i for j in shafts):                 # 버림 콘크리트 (첫 수직구 앞까지)
+            add(f"{dcode}_LEAN", VentPartKind.LEAN, piece(ledge if i == 0 else a0, a1 + (wt + le if before_shaft else 0.0),
+                                                          _rect(-b - le, b + le, -ft - lt, -ft)))
         strips(VentPartKind.FLOOR, f"{dcode}_FLOOR", -ft, 0.0, floor_hole, ledge if i == 0 else a0)
         strips(VentPartKind.ROOF, f"{dcode}_ROOF", H, H + rt, roof_hole)
         add(f"{dcode}_WALL_L", VentPartKind.WALL, piece(a0, a1, _rect(a, b, 0.0, H)))      # L = 진행방향 왼쪽(+v)
@@ -264,7 +329,24 @@ def layout_vent(cfg, spec, name: str) -> VentLayout:
     # ---- 그릴 (경로 마지막 끝면, 칸마다)
     g, fw, bw, gap = spec.grill_t, spec.grill_frame, spec.grill_bar, spec.grill_gap
     grills = []
-    if last_is_shaft:
+    if tw is not None:
+        i = nseg - 1
+        _, ux, uy, _ = segs[i]
+        p = vs[i]
+        zr, top = p.z + H + rt, top_el
+        if top - zr < (g if tw.grill else 0.0) + 0.1:
+            raise ValueError(f"환기구 {name}: 끝 탑 윗면(EL {top:.3f})이 덕트 천장 상면(EL {zr:.3f})보다 높아야 합니다 (지표 EL·지상 돌출 확인)")
+
+        def tbox(r, z0, z1, **kw):
+            return BoxPiece(ox=p.x, oy=p.y, ux=ux, uy=uy, a0=r[0], a1=r[1], sect=_rect(r[2], r[3], 0.0, z1 - z0), z0=z0,
+                            local={"seg": i, **kw})
+        for code, piece_ in _tower_walls(chamber.cells, tw, ground, zr, top, tbox, (p.x, p.y, ux, uy, i)):
+            add(code, VentPartKind.TOWER_WALL, piece_)
+        for c, (u0, u1, c0, c1) in enumerate(chamber.cells if tw.grill else [], start=1):
+            bars = [(u0, u1, c0, c0 + fw), (u0, u1, c1 - fw, c1), (u0, u0 + fw, c0 + fw, c1 - fw), (u1 - fw, u1, c0 + fw, c1 - fw)]
+            bars += [(u0 + fw, u1 - fw, s0, s1) for s0, s1 in _bars(c0 + fw, c1 - fw, bw, gap)]
+            grills.append(VentElementLayout(f"GRILL{c}", VentPartKind.GRILL, [tbox(r, top - g, top, grill=c) for r in bars]))
+    elif last_is_shaft:
         i = nseg - 1
         _, ux, uy, _ = segs[i - 1]
         v = vs[i]
@@ -299,9 +381,122 @@ def layout_vent(cfg, spec, name: str) -> VentLayout:
 
     # ---- 본체 측벽 칸별 오프닝 (첫 구간이 측벽에 직각: v = −side·(s − s0))
     s0, fl = vs[0].s, st.floor_level(k)
-    openings = []
-    for c, (c0, c1) in enumerate(cells, start=1):
+    openings, ends = [], []
+    for n, (c0, c1) in enumerate(cells, start=1):
+        if at_end:                                          # 단부벽: v = 진행방향 왼쪽 (종점 +t, 시점 −t)
+            ta, tb = sorted(vs[0].t + (c if spec.wall == END else -c) for c in (c0, c1))
+            ends.append((f"{name}_C{n}", k, "END" if spec.wall == END else "START", ta, tb, fl, fl + H, "VENT_DUCT"))
+            continue
         sa, sb = sorted((s0 - side * c0, s0 - side * c1))
-        openings.append((f"{name}_C{c}", k, side, sa, sb, fl, fl + H, "VENT_DUCT"))
+        openings.append((f"{name}_C{n}", k, side, sa, sb, fl, fl + H, "VENT_DUCT"))
     return VentLayout(name=name, spec=spec, floor=k, side=side, vertices=vs, z_floor=e0, elements=list(elements.values()),
-                      grills=grills, wall_openings=openings, corners=corners, shafts=shafts, grill_at_shaft=last_is_shaft)
+                      grills=grills, wall_openings=openings, corners=corners, shafts=shafts,
+                      grill_at_shaft=last_is_shaft or tw is not None, end_openings=ends)
+
+
+# ====================================================================== 끝 탑
+@dataclass
+class _Chamber:
+    boxes: list                  # [(코드, 종류, (u0, u1, v0, v1), d0, d1)] 덕트 부재 (d = 바닥 상면 기준 높이)
+    haunches: list               # [(u0, u1, 단면)]
+    cells: list                  # 탑 칸 [(u0, u1, v0, v1)]
+
+
+def _spans(sizes, part, start) -> list:
+    out = []
+    for w in sizes:
+        out.append((start, start + w))
+        start += w + part
+    return out
+
+
+def _chamber(name, spec, tw, L, a0, tp, start) -> _Chamber:
+    """끝 탑이 서는 마지막 덕트 구간 (u = 구간 시작에서, 내공 끝 L). tp = 시작 꺾임 연귀, start = 바닥 슬래브 시작 (아래층 벽 턱)"""
+    K = VentPartKind
+    a, b, H, ft, rt, wt = spec.half_in, spec.half_out, spec.cell_height, spec.floor_t, spec.roof_t, spec.wall_t
+    lt, le = spec.lean_t, spec.lean_ext
+    sg = {"left": 1, "right": -1}.get(tw.align, 0)
+    e = tw.wide
+    vlo, vhi = -a - (e if sg < 0 else 0.0), a + (e if sg > 0 else 0.0)       # 끝 부분 내공
+    uc = L - tw.length
+    v0 = vhi - tw.width if sg > 0 else vlo if sg < 0 else -tw.width / 2.0
+    cells = [(*x, *y) for x in _spans(tw.cells_u, tw.part_t, uc) for y in _spans(tw.cells_v, tw.part_t, v0)]
+    if v0 < vlo - _EPS or v0 + tw.width > vhi + _EPS:
+        raise ValueError(f"환기구 {name}: 끝 탑 칸 폭({tw.width:g}m)이 덕트 내공 폭({vhi - vlo:g}m)보다 넓습니다")
+    uw = (uc if tw.wide_len is None else L - tw.wide_len) if e > 0 else L     # 넓어진 내공의 시작
+    us = uw - wt if e > 0 else L                                            # 넓어진 외곽의 시작
+    m = b * abs(tp)                                                         # 시작 연귀가 차지하는 길이
+    if e > 0 and us < a0 + m - _EPS:
+        raise ValueError(f"환기구 {name}: 마지막 구간({L:.3f}m)이 덕트 넓힘(길이 {L - uw:g}m + 벽 {wt:g}m)보다 짧습니다"
+                         + (" (꺾임부 연귀 포함)" if m > _EPS else ""))
+    if e > 0 and uc < uw - _EPS and (v0 < -a - _EPS or v0 + tw.width > a + _EPS):
+        raise ValueError(f"환기구 {name}: 끝 탑 칸(길이 {tw.length:g}m)이 덕트를 넓힌 길이({L - uw:g}m)보다 깁니다")
+    if uc - tw.wall_t < a0 + m - _EPS:
+        raise ValueError(f"환기구 {name}: 마지막 구간({L:.3f}m)이 끝 탑(칸 {tw.length:g}m + 벽 {tw.wall_t:g}m)보다 짧습니다"
+                         + (" (꺾임부 연귀 포함)" if m > _EPS else ""))
+    out = (us if e > 0 else a0, L + wt, vlo - wt, vhi + wt)                  # 끝 부분 덕트 외곽: 탑 벽이 그 위에 서야 함
+    t = (uc - tw.wall_t, L + tw.wall_t, v0 - tw.wall_t, v0 + tw.width + tw.wall_t)
+    narrow = (a0, L, -b, b)
+    ok = t[1] <= out[1] + _EPS and t[2] >= out[2] - _EPS and t[3] <= out[3] + _EPS
+    if ok and t[0] < out[0] - _EPS:
+        ok = t[2] >= narrow[2] - _EPS and t[3] <= narrow[3] + _EPS
+    if not ok:
+        raise ValueError(f"환기구 {name}: 끝 탑 둘레 벽({tw.wall_t:g}m)이 덕트 외곽 밖으로 나갑니다 (탑 벽 두께·자리·넓힘 확인)")
+
+    def plan(beg, x, end):
+        """슬래브·버림 평면: 좁은 부분 + 넓어진 부분 (x = 외곽 밖으로 내민 폭)"""
+        cut = max(us - x, beg + (b + x) * abs(tp)) if e > 0 else end
+        rs = [(beg, cut, -b - x, b + x)] if cut - beg > _EPS else []
+        return rs + ([(cut, end, out[2] - x, out[3] + x)] if end - cut > _EPS else [])
+    boxes = [("FLOOR", K.FLOOR, r, -ft, 0.0) for r in plan(start, 0.0, L)]
+    if lt > 0:
+        boxes += [("LEAN", K.LEAN, r, -ft - lt, -ft) for r in plan(start, le, L + wt + le)]
+    for r in plan(a0, 0.0, L):
+        boxes += [("ROOF", K.ROOF, q, H, H + rt) for q in subtract_rects(r, cells)]
+    haunches = []
+    for side, code in ((1, "WALL_L"), (-1, "WALL_R")):
+        spans = [(a0, uw, a), (uw, L, a + e)] if e > 0 and side == sg else [(a0, L, a)]
+        for u0, u1, f in spans:
+            if u1 - u0 <= _EPS:
+                continue
+            boxes.append((code, K.WALL, (u0, u1, *sorted((side * f, side * (f + wt)))), 0.0, H))
+            if spec.haunch_w > 0 and spec.haunch_h > 0:           # 칸이 그 벽에 붙은 구간은 헌치 없음 (개구부를 막지 않게)
+                w = sorted((side * f, side * (f - spec.haunch_w)))
+                over = [(uc, L)] if v0 < w[1] - _EPS and v0 + tw.width > w[0] + _EPS else []
+                sect = [(side * f, H - spec.haunch_h), (side * f, H), (side * (f - spec.haunch_w), H)]
+                haunches += [(x0, x1, sect if side < 0 else [sect[0], sect[2], sect[1]]) for x0, x1 in _subtract(u0, u1, over)]
+    if e > 0:
+        boxes.append(("STEP", K.WALL, (us, uw, *sorted((sg * b, sg * (b + e)))), 0.0, H))
+    boxes.append(("END_E", K.END_WALL, (L, L + wt, vlo - wt, vhi + wt), -ft, H + rt))
+    return _Chamber(boxes, haunches, cells)
+
+
+def _tower_walls(cells, tw, G, zr, top, tbox, axes):
+    """탑 벽 [(코드, BoxPiece)]: 둘레 벽(지표 부근은 얇게, 사이는 네 모서리 연귀 쐐기) + 칸 사이 벽"""
+    r = (min(c[0] for c in cells), max(c[1] for c in cells), min(c[2] for c in cells), max(c[3] for c in cells))
+    wt, tt = tw.wall_t, tw.top_wall_t
+    z1 = min(G - tw.thin_depth, top)
+    z0 = z1 - tw.taper_h
+    if tt is None or tt >= wt - 1e-9:
+        bands = [(zr, top, wt)]
+    elif z0 <= zr + _EPS:                                       # 토피가 얕음: 처음부터 얇은 벽
+        bands = [(zr, top, tt)]
+    else:
+        bands = [(zr, z0, wt), (z1, top, tt)]
+    out = []
+    for lo, hi, t in bands:
+        if hi - lo > _EPS:
+            out += [("T_WALL_B", tbox((r[0] - t, r[0], r[2] - t, r[3] + t), lo, hi)), ("T_WALL_F", tbox((r[1], r[1] + t, r[2] - t, r[3] + t), lo, hi)),
+                    ("T_WALL_L", tbox((r[0], r[1], r[3], r[3] + t), lo, hi)), ("T_WALL_R", tbox((r[0], r[1], r[2] - t, r[2]), lo, hi))]
+    if len(bands) == 2 and z1 - z0 > _EPS:
+        px, py, ux, uy, seg = axes
+        vx, vy = -uy, ux
+
+        def wedge(u, v, dx, dy, length, sg):                    # (u, v) = 안쪽 면 시작 모서리, 축 (dx, dy) = (u, v) 방향, 바깥 = 축의 왼쪽 × sg
+            s = [(0.0, 0.0), (sg * wt, 0.0), (sg * tt, z1 - z0), (0.0, z1 - z0)]
+            return BoxPiece(ox=px + u * ux + v * vx, oy=py + u * uy + v * vy, ux=dx * ux + dy * vx, uy=dx * uy + dy * vy, a0=0.0, a1=length,
+                            sect=s if sg > 0 else s[::-1], z0=z0, ks=-sg, ke=sg, local={"seg": seg})
+        du, dv = r[1] - r[0], r[3] - r[2]
+        out += [("T_WALL_L", wedge(r[0], r[3], 1, 0, du, 1)), ("T_WALL_R", wedge(r[0], r[2], 1, 0, du, -1)),
+                ("T_WALL_B", wedge(r[0], r[2], 0, 1, dv, 1)), ("T_WALL_F", wedge(r[1], r[2], 0, 1, dv, -1))]
+    return out + [("T_MID", tbox(q, zr, top)) for q in subtract_rects(r, cells) if len(cells) > 1]

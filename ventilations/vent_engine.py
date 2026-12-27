@@ -8,6 +8,7 @@ from ventilations.vent_type import VentPartKind
 _FAMILY = {VentPartKind.FLOOR: "콘크리트-환기구바닥슬래브", VentPartKind.ROOF: "콘크리트-환기구천장슬래브",
            VentPartKind.WALL: "콘크리트-환기구벽체", VentPartKind.MID_WALL: "콘크리트-환기구중벽",
            VentPartKind.END_WALL: "콘크리트-환기구끝벽", VentPartKind.SHAFT_WALL: "콘크리트-환기구수직구벽",
+           VentPartKind.TOWER_WALL: "콘크리트-환기탑벽", VentPartKind.LEAN: "콘크리트-버림",
            VentPartKind.GRILL: "금속-환기구그릴"}
 _WALLS = (VentPartKind.WALL, VentPartKind.MID_WALL, VentPartKind.END_WALL, VentPartKind.SHAFT_WALL)
 
@@ -32,14 +33,15 @@ class VentEngine:
             level = self.sp.level_name(lay.floor)
             thick = {VentPartKind.FLOOR: spec.floor_t, VentPartKind.ROOF: spec.roof_t, VentPartKind.WALL: spec.wall_t,
                      VentPartKind.MID_WALL: spec.mid_wall_t, VentPartKind.END_WALL: spec.wall_t,
-                     VentPartKind.SHAFT_WALL: spec.wall_t, VentPartKind.GRILL: spec.grill_t}
+                     VentPartKind.SHAFT_WALL: spec.wall_t, VentPartKind.GRILL: spec.grill_t,
+                     VentPartKind.TOWER_WALL: spec.tower.wall_t if spec.tower else 0.0, VentPartKind.LEAN: spec.lean_t}
 
             def data(e):
                 metal = e.kind == VentPartKind.GRILL
                 return VentElementData(
                     name=f"{lay.name}_{e.code}", family_name=_FAMILY[e.kind],
                     type_name=f"{int(round(thick[e.kind] * 1000))}mm", level=level,
-                    pos_z=min(p.z_range[0] for p in e.pieces), material="Steel" if metal else "Concrete_C24",
+                    pos_z=min(p.z_range[0] for p in e.pieces), material="Steel" if metal else "Lean_Concrete" if e.kind == VentPartKind.LEAN else "Concrete_C24",
                     kind=e.kind, code=e.code, pieces=e.pieces)
             v0 = lay.vertices[0]
             self.vents.append(VentData(

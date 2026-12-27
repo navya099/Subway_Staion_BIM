@@ -83,6 +83,8 @@ class StationParameters:
     shaft: Optional[ShaftParams] = None     # 수직구 제원 (section = shaft 일 때, None 이면 기본값 — shafts/shaft_layout.py)
     widths: list = dataclasses.field(default_factory=list)   # 층별 내공 폭 (m, 최하층부터, None = W) — 터널 단면만 (config/widening.widenings_of)
 
+    upper = None                   # 수직구 위에 얹힌 정거장 바닥층 (config.station_above.UpperFloor, apply_links 가 정함 — 입력 아님)
+
     def __post_init__(self):
         if not self.wall_ts:                    # 층별 외벽 두께를 주지 않으면 모든 층 기본 두께
             self.wall_ts = [DEFAULT_WALL_T] * len(self.floor_heights)
@@ -103,6 +105,8 @@ class StationParameters:
 
     def level_name(self, floor_n: int) -> str:
         """floor_n: 1 = 최하층"""
+        if self.upper is not None and floor_n == self.floors + 1:
+            return self.upper.name
         if self.level_names and 1 <= floor_n <= len(self.level_names):
             return self.level_names[floor_n - 1]
         return f"B{self.floors - floor_n + 1}F" if self.floors > 1 else f"{floor_n}F"
@@ -110,6 +114,29 @@ class StationParameters:
     def floor_level(self, floor_n: int) -> float:
         """층 floor_n 의 바닥 슬래브 상면 높이 (본체 바닥 슬래브 상면 = 0). floor_n = floors + 1 이면 천장 슬래브 상면 (= 총 높이)"""
         return float(sum(self.floor_heights[:floor_n - 1]))
+
+    # ---------- 수직구 위 정거장까지 오르는 설비 (층수 + 1 = 위 정거장 최하층) ----------
+    @property
+    def top_stop(self) -> int:
+        """설비가 도착할 수 있는 맨 위 층 번호 (위에 맞닿은 정거장이 있는 수직구는 층수 + 1)"""
+        return self.floors + (1 if self.upper is not None else 0)
+
+    def arrive_level(self, floor_n: int) -> float:
+        """층 floor_n 의 구조 바닥 — 층수 + 1 은 위 정거장 바닥 슬래브 상면 (없으면 천장 슬래브 상면)"""
+        up = self.upper.slab_t if self.upper is not None and floor_n == self.floors + 1 else 0.0
+        return self.floor_level(floor_n) + up
+
+    def pierce_t(self, floor_n: int) -> float:
+        """층 floor_n 에서 오르는 설비가 지나는 슬래브 두께 (최상층은 위 정거장 바닥 슬래브, 없으면 천장 슬래브)"""
+        if floor_n == self.floors and self.upper is not None:
+            return self.upper.slab_t
+        return self.slab_above_t(floor_n)
+
+    def soffit_level(self, floor_n: int) -> float:
+        """층 floor_n 위 슬래브 하면 (층수 + 1 = 위 정거장 최하층 위 슬래브)"""
+        if floor_n == self.floors + 1 and self.upper is not None:
+            return self.arrive_level(floor_n) + self.upper.clear_h
+        return self.arrive_level(floor_n + 1) - self.pierce_t(floor_n)
 
     def wall_t_at(self, floor_n: int) -> float:
         """층 floor_n 의 외벽 두께 (floor_n: 1 = 최하층)"""

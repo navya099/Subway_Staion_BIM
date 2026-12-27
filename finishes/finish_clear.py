@@ -20,6 +20,8 @@ T_REF_LABELS = {"중심": T_CENTER, "왼쪽 변(+t)": T_LEFT, "오른쪽 변(−
 
 def room_finish_at(cfg, floor: int, s: float, t: float):
     """층 floor 의 점 (s, t) 가 든 실의 마감 종류 FinishType (마감을 끄거나 실을 못 찾으면 None)"""
+    if floor > cfg.station.floors and getattr(cfg, "above", None) is not None:        # 수직구 위 정거장 바닥층
+        return cfg.above.finish_at(s, t)
     fs = getattr(cfg, "finish_settings", None)
     if fs is None or not fs.enabled:
         return None

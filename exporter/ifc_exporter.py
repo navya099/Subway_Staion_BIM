@@ -148,6 +148,8 @@ class IFCExporter:
             self.file.create_entity("IfcRelAggregates", GlobalId=ifcopenshell.guid.new(), RelatingObject=building,
                                     RelatedObjects=[storey])
             storeys[level_name] = storey
+        if p.upper is not None:                                  # 수직구 설비 중 위 정거장 바닥층에 놓이는 것 → 최상층 storey
+            storeys.setdefault(p.upper.name, storey)
         return storeys
 
     @contextlib.contextmanager

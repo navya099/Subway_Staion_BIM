@@ -2,7 +2,8 @@
 from dataclasses import dataclass
 
 from elevators.elevator_spec import ElevatorSpec
-from gui.column_draft import _num, level_name
+from gui.column_draft import _num
+from gui.upper_stop import stop_name
 
 _SPEC = ElevatorSpec()             # 초기값은 모델 기본값이 단일 출처
 
@@ -121,7 +122,7 @@ def preview(it: ElevatorDraft, start_station: float, floor_count: int) -> str:
         sp = it.to_spec("", start_station)
     except ValueError:
         return "→ 입력값을 확인하세요"
-    name = lambda n: level_name(floor_count, n)
+    name = lambda n: stop_name(floor_count, n)
     S0, S1, T0, T1 = sp.outer_rect()
     return (f"→ 정지 {name(sp.lower_floor)} ~ {name(sp.upper_floor)} ({sp.upper_floor - sp.lower_floor + 1}개 층), "
             f"카 {name(sp.stop_car)}, "

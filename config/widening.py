@@ -320,6 +320,8 @@ def inner_min(cfg, floor_n: int, side: int, s0: float, s1: float) -> float:
 def inner_range(cfg, floor_n: int, side: int, s0: float, s1: float) -> tuple:
     """s0 ~ s1 에서 내공면 |t| 의 (최솟값, 최댓값) — 같으면 그 구간 내공면이 곧음"""
     st = cfg.station
+    if floor_n > st.floors and getattr(cfg, "above", None) is not None:      # 수직구 위 정거장 바닥층
+        return (cfg.above.inner(side),) * 2
     pad = st.max_wall_t + 1.0
     poly = inner_polyline(cfg, floor_n, side, -pad, st.length + pad)
     vals = []
@@ -338,6 +340,8 @@ def inner_range(cfg, floor_n: int, side: int, s0: float, s1: float) -> tuple:
 
 def clear_contains_rect(cfg, floor_n: int, rect, tol: float = 1e-6) -> bool:
     """사각형 (s0, s1, t0, t1) 이 그 층 넓어진 내공 안인가"""
+    if floor_n > cfg.station.floors and getattr(cfg, "above", None) is not None:      # 수직구 위 정거장 바닥층
+        return cfg.above.contains(rect, tol)
     s0, s1, t0, t1 = rect[:4]
     a, b = cfg.station.s_clear(floor_n)                  # 층별 길이 (줄인 층)
     if s0 < a - tol or s1 > b + tol:

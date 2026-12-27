@@ -593,7 +593,7 @@ class StationBIMApp:
         self.station_tab.render_widenings()
         for name in DRAFT_TABS:
             tab = getattr(self, name)
-            n = getattr(tab, "floor_count", 0)
+            n = getattr(tab, "stop_count", 0) or getattr(tab, "floor_count", 0)     # 수직구 설비는 '위 정거장' 까지
             if n and hasattr(tab.drafts, "ensure_floors"):
                 tab.drafts.ensure_floors(n)
             tab.render()

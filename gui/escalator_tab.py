@@ -2,7 +2,8 @@ import tkinter as tk
 from tkinter import ttk
 from gui import pick_buttons as PB
 
-from gui.escalator_draft import DIRECTIONS, EscalatorDraft, EscalatorDrafts, floor_choice_label, preview
+from gui.escalator_draft import DIRECTIONS, EscalatorDraft, EscalatorDrafts, preview
+from gui.upper_stop import climb_choices, stop_count
 
 FONT = ("Malgun Gothic", 9)
 FONT_B = ("Malgun Gothic", 9, "bold")
@@ -39,7 +40,7 @@ class EscalatorTab:
         self.entries = entries_dict
         self.drafts = EscalatorDrafts()
         self.entries['escalator_drafts'] = self.drafts
-        self.floor_count = 0
+        self.floor_count = self.stop_count = 0
         self._vars = {}            # 테스트/갱신용: (번호, 필드) → StringVar
         self._info_vars = []       # (StringVar, EscalatorDraft) 미리보기
         self._combos = {}          # (번호, 'floor'|'direction') → Combobox
@@ -100,10 +101,11 @@ class EscalatorTab:
         n = self._read_floor_count()
         if n is None:
             n = self.floor_count or 1
-        if n == self.floor_count:
+        stops = stop_count(self.entries, n)                  # 수직구면 '위 정거장' 까지
+        if (n, stops) == (self.floor_count, self.stop_count):
             return
-        self.drafts.ensure_floors(n)
-        self.floor_count = n
+        self.drafts.ensure_floors(stops)
+        self.floor_count, self.stop_count = n, stops
         self.render()
 
     def _start_station(self) -> float:
@@ -119,7 +121,7 @@ class EscalatorTab:
             return None
 
     def floor_choices(self) -> list[str]:
-        return [floor_choice_label(self.floor_count, n) for n in range(1, max(2, self.floor_count))]
+        return climb_choices(self.floor_count, self.stop_count)
 
     # ------------------------------------------------------------------ 편집 동작
     def add_escalator(self):

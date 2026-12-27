@@ -3,6 +3,7 @@ from tkinter import ttk
 from gui import pick_buttons as PB
 
 from gui.column_draft import level_name
+from gui.upper_stop import stop_count, stop_list
 from gui import ext_ev_draft as X
 from gui.elevator_draft import DOOR_LABELS, GLASS_FIELDS, NUM_FIELDS, SHAFT_LABELS, ElevatorDraft, ElevatorDrafts, preview
 from preview.pick import POINT
@@ -28,7 +29,7 @@ class ElevatorTab:
         self.entries['elevator_drafts'] = self.drafts
         self.ext = X.ExtEvDrafts()
         self.entries['ext_ev_drafts'] = self.ext
-        self.floor_count = 0
+        self.floor_count = self.stop_count = 0
         self._vars = {}            # (번호, 필드) → StringVar / BooleanVar
         self._info_vars = []       # (StringVar, ElevatorDraft) 미리보기
         self._ext_infos = []       # (StringVar, ExtEvDraft) 미리보기
@@ -90,11 +91,12 @@ class ElevatorTab:
         n = self._read_floor_count()
         if n is None:
             n = self.floor_count or 1
-        if n == self.floor_count:
+        stops = stop_count(self.entries, n)                  # 수직구면 '위 정거장' 까지
+        if (n, stops) == (self.floor_count, self.stop_count):
             return
-        self.drafts.ensure_floors(n)
+        self.drafts.ensure_floors(stops)
         self.ext.ensure_floors(n)
-        self.floor_count = n
+        self.floor_count, self.stop_count = n, stops
         self.render()
 
     def _start_station(self) -> float:
@@ -106,6 +108,10 @@ class ElevatorTab:
     def floor_names(self) -> list[str]:
         n = max(2, self.floor_count)
         return [level_name(n, k) for k in range(1, n + 1)]
+
+    def stop_names(self) -> list[str]:
+        """정지층 목록 (수직구면 '위 정거장' 까지)"""
+        return stop_list(self.floor_count, self.stop_count)
 
     # ------------------------------------------------------------------ 편집 동작
     def add_elevator(self):
@@ -121,7 +127,7 @@ class ElevatorTab:
         """정지층·카 층 선택. 최하 < 최상, 카는 그 사이로 맞춤"""
         it = self.drafts.items[idx]
         setattr(it, {"lower": "lower_floor", "upper": "upper_floor", "car": "car_floor"}[key], floor_n)
-        self.drafts.ensure_floors(max(2, self.floor_count))
+        self.drafts.ensure_floors(len(self.stop_names()))
         for k, attr in (("lower", "lower_floor"), ("upper", "upper_floor"), ("car", "car_floor")):
             c = self._combos.get((idx, k))
             if c is not None:
@@ -176,7 +182,7 @@ class ElevatorTab:
 
         row = tk.Frame(box)
         row.pack(fill="x", pady=(4, 0))
-        names = self.floor_names()
+        names = self.stop_names()
         for key, label, attr in (("lower", "최하", "lower_floor"), ("upper", "최상", "upper_floor"), ("car", "카", "car_floor")):
             tk.Label(row, text=label, font=FONT).pack(side="left", padx=(0, 2))
             self._combo(row, i, key, names, min(getattr(it, attr), len(names)) - 1,

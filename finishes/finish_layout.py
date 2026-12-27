@@ -115,6 +115,8 @@ def ceiling_bottom_under(cfg, floor: int, rect) -> float:
 def floor_ffl_at(cfg, floor: int, s: float, t: float) -> float:
     """층 floor 의 점 (s, t) 가 든 실의 바닥 마감 높이 ffl (기준 바닥 → 마감면). 마감을 끄거나 실을 못 찾으면 0.
     계단 마감이 디딤판 높이를 아래층·위층 바닥 마감면에 맞출 때 쓴다"""
+    if floor > cfg.station.floors and getattr(cfg, "above", None) is not None:        # 수직구 위 정거장 바닥층
+        return cfg.above.ffl_at(s, t)
     fs = getattr(cfg, "finish_settings", None)
     if fs is None or not fs.enabled:
         return 0.0
@@ -230,7 +232,7 @@ def shaft_walls(cfg, n: int, openings: list, stairs: list, escalators: list) -> 
     본체 벽 마감 표면 또는 계단실 옆 칸막이벽) → [(s0, s1, 쪽, 윗면, 패널 t0, t1)].
     패널 = 계단·ESC 변 ~ 오프닝 가장자리, 아래층 바닥 마감면 ~ 위층 바닥 마감면 한 장 (이슈 #32 계단 구간 벽 마감)"""
     st = cfg.station
-    if n >= st.floors:
+    if n >= st.top_stop:
         return []
     by_name = {}                                             # 나란한 에스컬레이터는 오프닝 하나를 함께 씀
     for x in list(stairs) + list(escalators):
@@ -245,10 +247,10 @@ def shaft_walls(cfg, n: int, openings: list, stairs: list, escalators: list) -> 
         lo, hi = min(x.t_range[0] - c for x, c in zip(lays, sc)), max(x.t_range[1] + c for x, c in zip(lays, sc))
         mid = (o.s_start + o.s_end) / 2.0
         if o.t_hi > hi + 1e-5:
-            up = st.floor_level(n + 1) + floor_ffl_at(cfg, n + 1, mid, o.t_hi + 0.01)
+            up = st.arrive_level(n + 1) + floor_ffl_at(cfg, n + 1, mid, o.t_hi + 0.01)
             out.append((o.s_start, o.s_end, 1, up, hi, o.t_hi))
         if o.t_lo < lo - 1e-5:
-            up = st.floor_level(n + 1) + floor_ffl_at(cfg, n + 1, mid, o.t_lo - 0.01)
+            up = st.arrive_level(n + 1) + floor_ffl_at(cfg, n + 1, mid, o.t_lo - 0.01)
             out.append((o.s_start, o.s_end, -1, up, o.t_lo, lo))
     return out
 
@@ -517,12 +519,17 @@ def layout_room_finishes(cfg, settings, floors: list, room_specs: dict, columns:
                         continue                                  # 투시형: 유리·금속 패널이 마감
                     holes = [(rect, z0 - base_abs, z1 - base_abs) for _, _, fnum, rect, z0, z1 in ev.door_openings if fnum == n]
                     rings.append(((S0, S1, T0, T1), zb, holes))
+                ev_done = []                                          # 맞닿은 승강로: 옆 승강로(+ 이격)·먼저 만든 둘레 마감 자리를 뺌
                 for rect, zb, door_holes in rings:
+                    shafts_by = [_grow(x, gap) for x in ev_rects if x != rect]
                     z0 = zb + ft.ffl + w.z0
                     z1 = wall_top if w.z1 is None else min(wall_top, zb + ft.ffl + w.z1)
                     face_rects.append(_grow(rect, face))
                     for r, axis, sign, c in _ring_rects(_grow(rect, gap), face - gap):
-                        for rr in _minus([r], walls_fp + wall_fp + [x for x in col_rects if x != rect]):
+                        free = _minus([r], walls_fp + wall_fp + [x for x in col_rects if x != rect] + shafts_by + ev_done)
+                        if rect in ev_rects:
+                            ev_done.append(r)                     # 원래 띠 (잘린 조각을 쌓으면 조각 수가 불어남)
+                        for rr in free:
                             rr = _inter(rr, clear)
                             if not rr:
                                 continue

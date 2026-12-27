@@ -4,6 +4,7 @@ from gui import pick_buttons as PB
 
 from gui.girder_draft import GirderDraft, GirderDrafts, preview as girder_preview
 from gui.opening_draft import KIND_LABELS, OpeningDraft, OpeningDrafts, slab_choice_label
+from gui.upper_stop import stop_count
 
 FONT = ("Malgun Gothic", 9)
 FONT_B = ("Malgun Gothic", 9, "bold")
@@ -26,7 +27,7 @@ class OpeningTab:
         self.entries['opening_drafts'] = self.drafts
         self.girders = GirderDrafts()                 # 보강 거더 (직접 입력 + 오프닝 둘레 자동)
         self.entries['girder_drafts'] = self.girders
-        self.floor_count = 0
+        self.floor_count = self.stop_count = 0
         self._vars = {}            # 테스트/갱신용: (번호, 필드) → StringVar,  (번호, 'slab', n) → BooleanVar
         self._range_vars = []      # (StringVar, OpeningDraft) 범위 표시
 
@@ -87,11 +88,12 @@ class OpeningTab:
         n = self._read_floor_count()
         if n is None:
             n = self.floor_count or 1
-        if n == self.floor_count:
+        stops = stop_count(self.entries, n)
+        if (n, stops) == (self.floor_count, self.stop_count):
             return
         self.drafts.ensure_floors(n)
         self.girders.ensure_floors(n)
-        self.floor_count = n
+        self.floor_count, self.stop_count = n, stops
         self.render()
 
     def _default_start_sta(self) -> str:
@@ -180,7 +182,8 @@ class OpeningTab:
             var = tk.BooleanVar(value=n in it.slabs)
             self._vars[(i, "slab", n)] = var
             var.trace_add("write", lambda *_, k=i, nn=n, v=var: self.toggle_slab(k, nn, v.get()))
-            tk.Checkbutton(sf, text=slab_choice_label(self.floor_count, n), variable=var, font=FONT, anchor="w").grid(
+            text = "위 정거장 바닥" if n == self.floor_count < self.stop_count else slab_choice_label(self.floor_count, n)   # 수직구 맨 위
+            tk.Checkbutton(sf, text=text, variable=var, font=FONT, anchor="w").grid(
                 row=n // SLAB_COLUMNS, column=n % SLAB_COLUMNS, sticky="w", padx=(0, 10))
 
     def _build_girders(self):

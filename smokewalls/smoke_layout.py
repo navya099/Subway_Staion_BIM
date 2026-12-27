@@ -112,8 +112,11 @@ def layout_smoke_barriers(cfg) -> list:
     items = [(lay, lay.opening, lay.s_at(0.0)) for lay in cfg.stair_layouts()]
     if sb.escalators:
         items += [(lay, lay.opening, lay.s_at(lay.u_range[0])) for lay in cfg.escalator_layouts()]
-    out = []
+    out, seen = [], set()
     for lay, op, start in items:
+        if id(op) in seen:                                   # 나란한 에스컬레이터가 함께 쓰는 오프닝은 한 번만
+            continue
+        seen.add(id(op))
         n = lay.lower_floor
         S0, S1, T0, T1 = op.s_start, op.s_end, op.t_lo, op.t_hi
         # 입구 쪽 가장자리 = 오르기 시작하는 쪽에 가까운 가장자리, 경계벽은 그 바깥(아래층 쪽)

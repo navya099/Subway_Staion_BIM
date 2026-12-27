@@ -68,6 +68,18 @@ class EscalatorPitData(CommonBIMData):
 
 
 @dataclass
+class EscalatorCoverData(CommonBIMData):
+    """나란한 두 대 사이 덮개판 (escalator_share). end = L|U, floor = 판이 놓이는 층, piece = RoomPiece (상면 = 바닥 마감면)"""
+    end: str = "L"
+    floor: int = 1
+    piece: object = None
+
+    @property
+    def volume(self) -> float:
+        return self.piece.shape.volume
+
+
+@dataclass
 class EscalatorData(CommonBIMData):
     """에스컬레이터 1대 (IFC: IfcTransportElement ESCALATOR 가 구성 부재를 묶음). level = 시작 층 이름
     Attributes:
@@ -92,6 +104,7 @@ class EscalatorData(CommonBIMData):
     steps: list = field(default_factory=list)          # EscalatorStepData (위 운행로, 아래에서 위로)
     bollards: list = field(default_factory=list)       # EscalatorBollardData (승강구 앞)
     pit_box: list = field(default_factory=list)        # EscalatorPitData (매단 피트 박스, 없으면 빈 목록)
+    covers: list = field(default_factory=list)         # EscalatorCoverData (옆 대와의 사이 덮개판)
 
     def part(self, kind: EscalatorPartKind, side: int = 0):
         return next(p for p in self.parts if p.kind == kind and p.side == side)

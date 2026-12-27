@@ -1,7 +1,7 @@
 from config.master_config import StationProjectConfig
 import math
 
-from escalators.escalator_data import EscalatorBollardData, EscalatorData, EscalatorPartData, EscalatorPitData, EscalatorStepData
+from escalators.escalator_data import EscalatorBollardData, EscalatorCoverData, EscalatorData, EscalatorPartData, EscalatorPitData, EscalatorStepData
 from helper import prism_member as PM
 from helper.strip_member import Strip
 from escalators.escalator_package import EscalatorPackage
@@ -80,7 +80,8 @@ class EscalatorEngine:
             s0, s1 = lay.s_range
             t0, t1 = lay.t_range
             names = [lay.opening.name] + ([lay.pit_opening.name] if lay.pit_opening else []) + \
-                    ([lay.platform_hole[0]] if lay.platform_hole else [])
+                    ([lay.platform_hole[0]] if lay.platform_hole else []) + \
+                    [o.name for o in lay.gap_openings + lay.gap_pits] + [h[0] for h in lay.gap_holes]
             package.add_escalator(EscalatorData(
                 name=lay.name, family_name="에스컬레이터", type_name=f"S{int(round(spec.step_width * 1000))} {spec.angle_deg:g}°",
                 level=level, pos_x=(s0 + s1) / 2.0, pos_y=(t0 + t1) / 2.0,
@@ -88,7 +89,7 @@ class EscalatorEngine:
                 lower_floor=lay.lower_floor, direction=spec.direction, on_platform=lay.on_platform,
                 angle_deg=spec.angle_deg, rise=lay.rise, run=lay.run, s_wp=lay.s_wp, s_range=lay.s_range,
                 t_range=lay.t_range, opening_names=names, parts=parts, steps=steps, bollards=bollards,
-                pit_box=pit_box))
+                pit_box=pit_box, covers=[self._cover(c) for c in lay.gap_covers]))
         floor_no = {self.sp.level_name(n): n for n in range(1, self.sp.floors + 1)}
         self.escalator_packages = sorted(by_level.values(), key=lambda pk: floor_no[pk.level])
 
@@ -109,6 +110,14 @@ class EscalatorEngine:
         return EscalatorBollardData(name=name, family_name="볼라드", type_name=f"D{int(round(spec.bollard_d * 1000))} 볼라드",
                                     level=self.cfg.station.level_name(b.floor), material="Stainless_Bollard", end=b.end,
                                     floor=b.floor, center=(b.s, b.t), radius=r, pieces=pieces)
+
+    def _cover(self, c) -> EscalatorCoverData:
+        """나란한 두 대 사이 덮개판 (승강구 바닥판과 같은 재질)"""
+        from finishes.finish_engine import room_piece
+        p = room_piece(self.cfg, c.name, *c.rect, c.z0, c.z1)
+        return EscalatorCoverData(name=c.name, family_name="에스컬레이터-사이덮개판", type_name=f"T{(c.z1 - c.z0) * 1000:.0f} 덮개판",
+                                  level=self.sp.level_name(c.floor), pos_x=p.pos_x, pos_y=p.pos_y, pos_z=p.pos_z,
+                                  material=_MATERIAL[EscalatorPartKind.OUTER_PLATE], end=c.end, floor=c.floor, piece=p)
 
     def _pit_box(self, lay) -> list:
         """매단 피트 박스 부재 (RC 바닥·벽 — 아래층 천장 쪽 또는 바닥 슬래브 아래 지반)"""
@@ -168,6 +177,8 @@ class EscalatorEngine:
             for x in esc.pit_box:                              # 매단 피트 박스 (RC)
                 layer = "STRUCT_SLAB" if x.code == "FLOOR" else "STRUCT_WALL"
                 x.source_element = [msp.add_3dface(f, dxfattribs={"layer": layer}) for f in PM.mesh_faces(self.cfg, x.piece)]
+            for x in esc.covers:
+                x.source_element = [msp.add_3dface(f, dxfattribs={"layer": "STRUCT_ESCALATOR"}) for f in PM.mesh_faces(self.cfg, x.piece)]
             for b in esc.bollards:
                 b.source_element = [msp.add_3dface(f, dxfattribs={"layer": "STRUCT_ESCALATOR"}) for p in b.pieces
                                     for f in PM.mesh_faces(self.cfg, p)]
@@ -214,6 +225,10 @@ class EscalatorEngine:
                 if cut:
                     items.append(ViewItem.rect(x.name, "SEC_CONCRETE", cut[0], cut[1], cut[2], cut[2] + x.piece.shape.height,
                                                hatch_layer="SEC_HATCH", merge=True))
+            for x in esc.covers:
+                cut = PM.section_rect(self.cfg, x.piece, sta)
+                if cut:
+                    items.append(ViewItem.rect(x.name, "SEC_ESCALATOR", cut[0], cut[1], cut[2], cut[2] + x.piece.shape.height))
             for b in esc.bollards:
                 for p in b.pieces:
                     cut = PM.section_rect(self.cfg, p, sta)
@@ -246,6 +261,9 @@ class EscalatorEngine:
             for x in esc.pit_box:                                # 매단 피트 박스: 절단면이 지나면 해치
                 if PM.cut_by_centerline(x.piece, t_cut):
                     items.append(PM.profile_view(self.cfg, x.piece, "PROF_CONCRETE", hatch_layer="PROF_HATCH", merge=True))
+            for x in esc.covers:
+                if PM.cut_by_centerline(x.piece, t_cut):
+                    items.append(PM.profile_view(self.cfg, x.piece, "PROF_ESCALATOR"))
             for stp in esc.steps:                                # 스텝마다 디딤판·챌판 윤곽
                 cut = CommonHelper.cut_by_t(*stp.t_range, t_cut)
                 for x in stp.shape.strips:
@@ -276,6 +294,8 @@ class EscalatorEngine:
             for x in esc.pit_box:
                 if x.code == "FLOOR" and x.floor == floor:
                     items.append(PM.plan_item(x.name, "PLAN_BEYOND", x.piece))
+        for esc in self.all_escalators():                       # 나란한 두 대 사이 덮개판 (놓이는 층)
+            items += [PM.plan_item(x.name, "PLAN_ESCALATOR", x.piece) for x in esc.covers if x.floor == floor]
         for esc in self.all_escalators():                       # 볼라드 (서는 층, 절단 높이 무관)
             for b in esc.bollards:
                 if b.floor == floor:

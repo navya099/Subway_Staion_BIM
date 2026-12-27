@@ -53,7 +53,8 @@ def _sources(cfg, rs):
     out = [(lay.opening, lay.s_at(lay.length)) for lay in cfg.stair_layouts()]
     if rs.escalators:
         out += [(lay.opening, lay.s_at(lay.u_range[1])) for lay in cfg.escalator_layouts()]
-    return out
+    seen = set()                                             # 나란한 에스컬레이터가 함께 쓰는 오프닝은 한 번만
+    return [x for x in out if not (id(x[0]) in seen or seen.add(id(x[0])))]
 
 
 @cached_layout("railings")

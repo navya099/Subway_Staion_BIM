@@ -512,6 +512,14 @@ class IFCExporter:
                                                            "Tessellation"))
                     self._assign_material(el, b.material)
                     bollards_at.setdefault(b.level, []).append(el)
+                for x in esc.covers:                          # 나란한 두 대 사이 덮개판: 놓이는 층 storey
+                    el = self.file.create_entity(
+                        "IfcCovering", GlobalId=ifcopenshell.guid.compress(uuid.UUID(x.guid).hex), Name=x.name,
+                        Description="나란한 에스컬레이터 사이 덮개판", ObjectType="ESCALATOR_COVER",
+                        ObjectPlacement=self._placement(), PredefinedType="FLOORING",
+                        Representation=self._product_shape([self._face_set(self._finish_faces(x.piece))], "Tessellation"))
+                    self._assign_material(el, x.material)
+                    bollards_at.setdefault(x.level, []).append(el)
                 for x in esc.pit_box:                         # 매단 피트 박스 (RC): 내려온 층 storey
                     floor = x.code == "FLOOR"
                     el = self.file.create_entity(

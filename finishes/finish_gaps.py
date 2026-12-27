@@ -94,7 +94,8 @@ def opening_linings(cfg, floor_n: int, room, ft, ceiling_rel: float, openings: l
             own[lay.opening.name] = (getattr(lay, "arrive_s", None) or lay.s_at(lay.length), _parts(lay))   # U자 계단 = 첫 챌판 선
     for lay in escalators:
         if lay.lower_floor == floor_n:
-            own[lay.opening.name] = (lay.s_at(lay.u_range[1]), _parts(lay))
+            own[lay.opening.name] = (lay.s_at(lay.u_range[1]), own.get(lay.opening.name, (None, []))[1] + _parts(lay))   # 함께 쓰는 오프닝
+    gaps = [(g.s_start, g.s_end, g.t_lo, g.t_hi) for lay in escalators if lay.lower_floor == floor_n for g in getattr(lay, "gap_openings", [])]
     pieces, footprint = [], []
     for o in openings:
         if floor_n not in o.slabs or o.name in skip:
@@ -128,13 +129,15 @@ def opening_linings(cfg, floor_n: int, room, ft, ceiling_rel: float, openings: l
         for axis, out_r, in_r in edges:
             # 바깥 막이: 천장판 하면 ~ 위 슬래브 하면 (실 안, 벽·기둥 등은 뺌)
             if slab_bot - ceiling_rel > _EPS:
-                for r in _clip_room(room, decompose_minus([out_r], obstacles)):
+                for r in _clip_room(room, decompose_minus([out_r], obstacles + gaps)):
                     pieces.append((*r, ceiling_rel, slab_bot))
                     footprint.append(r)
             # 안쪽 옆면: 슬래브 하면 ~ 상면, 부재 상면이 슬래브 하면보다 높은 s 구간은 뺌 (s 방향 가장자리만 해당)
             s0, s1, t0, t1 = in_r
             holes = []
             if axis == "s":
+                edge_t = T0 if abs(t0 - T0) < _EPS else T1         # 옆 대와의 사이 띠가 뚫린 구간은 슬래브 옆면이 없음
+                holes += [(g[0], g[1]) for g in gaps if min(abs(g[2] - edge_t), abs(g[3] - edge_t)) < _EPS]
                 for strips, (pt0, pt1) in parts:
                     if min(pt1, t1) - max(pt0, t0) <= _EPS:
                         continue

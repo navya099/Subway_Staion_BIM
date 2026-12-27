@@ -221,11 +221,11 @@ class StationProjectConfig:
 
     @staticmethod
     def _auto_openings(stairs: list, escs: list, evs: list = (), ustairs: list = ()) -> list:
+        from escalators.escalator_share import unique
         out = [lay.opening for lay in list(stairs) + list(ustairs)]
         for lay in escs:
-            out.append(lay.opening)
-            if lay.pit_opening:
-                out.append(lay.pit_opening)
+            out += [lay.opening] + lay.gap_openings + ([lay.pit_opening] if lay.pit_opening else []) + lay.gap_pits
+        out = unique(out)                                    # 나란한 에스컬레이터가 함께 쓰는 오프닝은 한 번만
         out += [lay.opening for lay in evs if lay.opening]
         return out
 
@@ -262,7 +262,9 @@ class StationProjectConfig:
 
     def platform_holes(self) -> list:
         """승강장 슬래브에 뚫는 구멍 [(이름, s0, s1, t0, t1)]: 승강장 위 에스컬레이터의 하부 피트, 승강장 위 엘리베이터 승강로"""
-        return [lay.platform_hole for lay in self.escalator_layouts() + self.elevator_layouts() if lay.platform_hole]
+        from escalators.escalator_share import unique
+        return unique([h for lay in self.escalator_layouts() for h in [lay.platform_hole] + lay.gap_holes if h]
+                      + [lay.platform_hole for lay in self.elevator_layouts() if lay.platform_hole])
 
     # ---------- 선형 접점: 엔진/내보내기는 이 메서드로만 선형에 접근한다 ----------
     def _sta(self, s: float) -> float:

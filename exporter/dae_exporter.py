@@ -164,7 +164,7 @@ def element_materials(engine) -> dict:
     ents = getattr(engine, "entrances", None)
     ent_escs = [x for e in (ents.entrances if ents is not None else []) for x in e.escalators]
     for esc in (escs.all_escalators() if escs is not None else []) + ent_escs:   # 핸드레일 검정·스텝·승강판 텍스처·볼라드
-        for e in list(esc.parts) + list(esc.bollards):
+        for e in list(esc.parts) + list(esc.bollards) + list(getattr(esc, "covers", [])):
             m = ESC_MATERIALS.get(e.material)
             if m is not None:
                 put(e, m)

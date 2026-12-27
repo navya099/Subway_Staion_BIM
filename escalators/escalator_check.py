@@ -110,6 +110,8 @@ def layout_escalators(cfg) -> list:
         check_bollards(cfg, name, lay)
         out.append(lay)
     merge_pit_boxes(cfg, out)
+    from escalators.escalator_share import share_openings
+    share_openings(out)                                  # 나란한 대의 슬래브 개구부 합치기 + 덮개판
     return out
 
 

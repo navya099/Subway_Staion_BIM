@@ -66,6 +66,11 @@ class EscalatorLayout:
     pit_box: list = field(default_factory=list)    # 매단 피트 박스 [(코드 FLOOR|WALL_*, s0, s1, t0, t1, z0, z1)] 본체 FL 기준
     pit_floor: int = 0                   # 매단 피트 박스가 내려오는 층 (아래 슬래브 아래 층, 0 = 바닥 슬래브 아래 지반)
     pit_shared: list = field(default_factory=list)   # 피트 박스를 함께 쓰는 에스컬레이터 이름 (자기 포함, 첫 대만 pit_box 를 가짐 — 혼자면 빈 목록)
+    # 나란한 대와 개구부 합치기 (escalator_share): 사이 띠 오프닝(위층·피트), 승강장 구멍, 덮개판. opening/pit_opening 은 같은 객체를 함께 씀
+    gap_openings: list = field(default_factory=list)
+    gap_pits: list = field(default_factory=list)
+    gap_holes: list = field(default_factory=list)
+    gap_covers: list = field(default_factory=list)   # GapCoverLayout (t 가 작은 쪽 대가 가짐)
 
     def s_at(self, u: float) -> float:
         return self.spec.s_wp + self.spec.direction * u
@@ -78,7 +83,7 @@ class EscalatorLayout:
         names = {self.opening.name}
         if self.pit_opening:
             names.add(self.pit_opening.name)
-        return names
+        return names | {o.name for o in self.gap_openings + self.gap_pits}
 
 
 def escalator_part_strips(spec, nose, e0: float, run: float, s_at, curve_factor, extra_us=(), steps_range=None):

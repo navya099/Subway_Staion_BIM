@@ -232,14 +232,17 @@ def shaft_walls(cfg, n: int, openings: list, stairs: list, escalators: list) -> 
     st = cfg.station
     if n >= st.floors:
         return []
-    by_name = {x.opening.name: x for x in list(stairs) + list(escalators) if x.lower_floor == n}
+    by_name = {}                                             # 나란한 에스컬레이터는 오프닝 하나를 함께 씀
+    for x in list(stairs) + list(escalators):
+        if x.lower_floor == n:
+            by_name.setdefault(x.opening.name, []).append(x)
     out = []
     for o in openings:
-        lay = by_name.get(o.name)
-        if lay is None or n not in o.slabs:
+        lays = by_name.get(o.name)
+        if not lays or n not in o.slabs:
             continue
-        sc = getattr(lay.spec, "side_clear", 0.0)               # U자 계단: 오프닝 = 계단실 (옆 여유 없음)
-        lo, hi = lay.t_range[0] - sc, lay.t_range[1] + sc
+        sc = [getattr(x.spec, "side_clear", 0.0) for x in lays]   # U자 계단: 오프닝 = 계단실 (옆 여유 없음)
+        lo, hi = min(x.t_range[0] - c for x, c in zip(lays, sc)), max(x.t_range[1] + c for x, c in zip(lays, sc))
         mid = (o.s_start + o.s_end) / 2.0
         if o.t_hi > hi + 1e-5:
             up = st.floor_level(n + 1) + floor_ffl_at(cfg, n + 1, mid, o.t_hi + 0.01)
@@ -309,6 +312,8 @@ def layout_room_finishes(cfg, settings, floors: list, room_specs: dict, columns:
     clear = (0.0, L, -hw, hw)
     wall_ops = cfg.wall_openings()
     pit_names = {lay.pit_opening.name for lay in escalators if getattr(lay, "pit_opening", None) is not None}
+    pit_names |= {o.name for lay in escalators for o in getattr(lay, "gap_pits", [])}
+    gap_names = {o.name for lay in escalators for o in getattr(lay, "gap_openings", [])}
     out = []
     for fl in floors:
         n = fl.floor
@@ -321,10 +326,11 @@ def layout_room_finishes(cfg, settings, floors: list, room_specs: dict, columns:
         evs = [ev for ev in elevators if ev.lower_floor <= n <= ev.upper_floor]
         ev_rects = [ev.outer_rect() for ev in evs]
         risers = [x for x in list(stairs) + list(escalators) + cfg.ustair_layouts() if x.lower_floor == n]   # 이 층에서 오르는 계단·ESC
-        skip_ops = pit_names | {o.name for o in openings if o.name.endswith("_SHAFT")}      # 둘레 마감 없는 오프닝
+        skip_ops = pit_names | gap_names | {o.name for o in openings if o.name.endswith("_SHAFT")}      # 둘레 마감 없는 오프닝
         from railings.railing_layout import railing_footprints
         curbs = railing_footprints(cfg, n)                   # 유리난간 경계석 (구조 바닥 위) — 바닥 마감에서 뺌
         below = [(o.s_start, o.s_end, o.t_lo, o.t_hi) for o in openings if n - 1 in o.slabs]
+        below += [c.rect for x in escalators for c in getattr(x, "gap_covers", []) if c.floor == n]   # ESC 사이 덮개판
         # 위 슬래브 오프닝만큼 천장을 뺌. 단 위층 에스컬레이터 하부 피트(슬래브 두께 안에서 트러스가 막음)는 아래층 천장을 뚫지 않음
         above = [(o.s_start, o.s_end, o.t_lo, o.t_hi) for o in openings if n in o.slabs and o.name not in pit_names]
         # 매단 피트 박스(아래 슬래브보다 깊은 ESC 피트)는 아래층 천장 속으로 내려오므로 그 평면만큼 천장을 뺌

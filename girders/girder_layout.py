@@ -77,8 +77,9 @@ def layout_girders(cfg) -> list:
         gs.check()
         items = ([lay.opening for lay in cfg.stair_layouts()] if gs.stairs else []) + \
                 ([lay.opening for lay in cfg.escalator_layouts()] if gs.escalators else [])
+        from escalators.escalator_share import unique
         w = gs.width
-        for op in items:
+        for op in unique(items):
             k = op.slabs[0]
             S0, S1, T0, T1 = op.s_start, op.s_end, op.t_lo, op.t_hi
             edges = (("N", (S0 - w, S1 + w, T0 - w, T0), "s"), ("P", (S0 - w, S1 + w, T1, T1 + w), "s"),

@@ -118,7 +118,7 @@ def finish_trap_room(cfg, room, rf, ft, ctx):
         # 원형 수직구 층: 라이닝 안쪽 면 (다각형 변마다 곧은 패널, 꼭짓점 연귀 — 사용자 지정), 연결통로 자리는 구멍
         ring = []
         if circular_floor(cfg, n):
-            for poly, holes in ring_bands(cfg, gap, face):
+            for poly, holes in ring_bands(cfg, gap, face, w.skirt):
                 ring += [(p, "ring", holes) for p in T.intersect(T.polygon(poly), region)]
             if gap > _EPS:
                 gaps += T.intersect([p for poly, _ in ring_bands(cfg, 0.0, gap) for p in T.polygon(poly)], region)

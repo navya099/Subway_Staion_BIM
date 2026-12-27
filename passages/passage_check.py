@@ -2,20 +2,22 @@ from config.layout_cache import cached_layout
 import math
 
 from helper.box_piece import footprints_overlap
+from passages.passage_arch import check_arch, is_arch
 from passages.passage_layout import cut_branch_opening, layout_passage
 from passages.passage_spec import MODES, STATION, JointSpec, PassageSpec, PathVertex, resolve_passage_names
 
 _EPS = 1e-6
 
 
-def check_joint(spec, joint, what: str, clear: float, wall_h: float):
-    """접합부 (JointSpec) 검사. clear = 그 층 내공 높이, wall_h = 그 층 측벽 높이 (FL 위)"""
+def check_joint(spec, joint, what: str, clear: float, wall_h: float, dz: float = 0.0):
+    """접합부 (JointSpec) 검사. clear = 그 층 내공 높이, wall_h = 그 층 측벽 높이 (FL 위), dz = 개구부 하단의 FL 위 높이"""
     if not isinstance(joint, JointSpec):
         raise ValueError(f"{what}: 형식이 올바르지 않습니다 ({joint!r})")
     for label, v in (("개구부 폭", joint.open_w), ("개구부 높이", joint.open_h)):
         if v is not None and not v > 0:
             raise ValueError(f"{what}: {label}은(는) 0보다 커야 합니다 ({v})")
-    for label, v in (("통로 보강 틀 길이", joint.frame_d), ("벽 보강 기둥 폭", joint.col_w), ("벽 보강 거더 높이", joint.girder_h)):
+    for label, v in (("통로 보강 틀 길이", joint.frame_d), ("벽 보강 기둥 폭", joint.col_w), ("벽 보강 거더 높이", joint.girder_h),
+                     ("벽 보강 아래 거더 높이", joint.girder_b)):
         if not (math.isfinite(v) and v >= 0):
             raise ValueError(f"{what}: {label}은(는) 0 이상이어야 합니다 ({v})")
     w, h = spec.joint_open(joint)
@@ -23,11 +25,14 @@ def check_joint(spec, joint, what: str, clear: float, wall_h: float):
         raise ValueError(f"{what}: 개구부 폭({2 * w:g}m)이 통로 내공 폭({spec.inner_width:g}m)보다 큽니다")
     if h > spec.clear_height + _EPS:
         raise ValueError(f"{what}: 개구부 높이({h:g}m)가 통로 내공 높이(바닥 채움 위 {spec.clear_height:g}m)보다 큽니다")
-    if h > clear + _EPS:
-        raise ValueError(f"{what}: 내공 높이({h:g}m)가 그 층 내공 높이({clear:g}m)보다 큽니다 — 측벽 오프닝이 위 슬래브에 닿음 "
+    if dz + h > clear + _EPS:
+        low = f" + 하단 높이 {dz:g}m" if dz else ""
+        raise ValueError(f"{what}: 내공 높이({h:g}m{low})가 그 층 내공 높이({clear:g}m)보다 큽니다 — 측벽 오프닝이 위 슬래브에 닿음 "
                          "(접합부 개구부 높이를 따로 입력할 수 있습니다)")
-    if joint.girder_h > 0 and h + joint.girder_h > wall_h + _EPS:
+    if joint.girder_h > 0 and dz + h + joint.girder_h > wall_h + _EPS:
         raise ValueError(f"{what}: 개구부({h:g}m) + 벽 보강 거더({joint.girder_h:g}m)가 측벽 높이({wall_h:g}m)보다 높습니다")
+    if joint.girder_b > dz + _EPS:
+        raise ValueError(f"{what}: 벽 보강 아래 거더({joint.girder_b:g}m)가 개구부 하단의 FL 위 높이({dz:g}m)보다 큽니다")
 
 
 def wall_height(station, k: int) -> float:
@@ -75,6 +80,7 @@ def check_passage_spec(station, spec, name: str, floor=None):
         raise ValueError(f"출구통로 {name}: 바닥 채움과 하부 헌치는 함께 쓸 수 없습니다")
     if (spec.fill_t > 0 or spec.lean_t > 0) and spec.stairs:
         raise ValueError(f"출구통로 {name}: 계단 구간이 있는 통로에는 아직 바닥 채움·버림 콘크리트를 쓸 수 없습니다")
+    check_arch(spec, f"출구통로 {name}")
     clear = station.clear_height(k)
     if branch:                         # 분기 통로는 본체 측벽에 붙지 않음 (층 내공·외벽 간섭은 부모가 검사)
         if spec.clear_height > clear + _EPS:
@@ -84,6 +90,10 @@ def check_passage_spec(station, spec, name: str, floor=None):
         return
     kind = "환승통로" if getattr(spec, "transfer", "") else "출구통로"
     check_joint(spec, spec.start_joint, f"{kind} {name} 시작 접합부({station.level_name(k)})", clear, wall_height(station, k))
+    if getattr(station, "section", "box") == "shaft":        # 원형 수직구: 시작 = 라이닝 (passage_layout.shaft_start 가 검사)
+        if spec.start_joint != JointSpec():
+            raise ValueError(f"{kind} {name}: 수직구에서 시작하는 통로에는 시작 접합부(개구부 크기·보강)를 쓸 수 없습니다")
+        return
     wt = station.wall_t_at(k)          # 아래층 외벽이 더 두꺼우면 그 턱 위의 바닥 슬래브를 뺀다 (passage_layout.lower_ledge)
     top = station.floor_level(k) + spec.clear_height + spec.roof_t
     if k < floors and top > station.floor_level(k + 1) + _EPS and station.wall_t_at(k + 1) > wt + _EPS:
@@ -140,6 +150,10 @@ def layout_passages(cfg) -> list:
             raise ValueError(f"환승통로 {name}: 출입구를 붙일 수 없습니다")
         if getattr(spec, "close_end", False) and name in with_entrance:
             raise ValueError(f"출구통로 {name}: 출입구가 붙은 통로는 끝을 막을 수 없습니다 (끝 폐합을 끄세요)")
+    ends = {(a.host_name or "").strip() for a in getattr(cfg, "annexes", []) if getattr(a, "host", "") == "passage"}
+    for name, spec in zip(names, specs):
+        if is_arch(spec) and (name in with_entrance or name in ends or ("" in ends and len(names) == 1)):
+            raise ValueError(f"출구통로 {name}: 아치 단면 통로 끝에는 아직 출입구·부속 박스를 붙일 수 없습니다")
     done: dict = {}
     for i in _branch_order(names, specs):
         name, spec = names[i], specs[i]
@@ -151,8 +165,10 @@ def layout_passages(cfg) -> list:
             if spec.clear_height > parent.spec.clear_height + _EPS:
                 raise ValueError(f"출구통로 {name}: 내공 높이({spec.clear_height:g}m)가 분기하는 부모 통로 {parent.name} "
                                  f"내공 높이({parent.spec.clear_height:g}m)보다 큽니다")
+            if is_arch(spec) or is_arch(parent.spec):
+                raise ValueError(f"출구통로 {name}: 아치 단면 통로는 분기할 수 없습니다 (박스 단면끼리만)")
             cut_branch_opening(parent, lay)
-        else:
+        elif lay.wall_opening:
             _, fl, _, s0, s1, _, _ = lay.wall_opening
             s0, s1 = s0 - spec.start_joint.col_w, s1 + spec.start_joint.col_w      # 벽 보강 기둥 포함
             c0, c1 = st.s_clear(fl) if isinstance(fl, int) and 1 <= fl <= st.floors else (0.0, st.length)   # 층별 길이
@@ -165,6 +181,8 @@ def layout_passages(cfg) -> list:
         what = f"외부 엘리베이터 {xn}"
         if pn not in done:
             raise ValueError(f"{what}: 출구통로 '{pn}' 이(가) 없습니다" if pn else f"{what}: 기준이 될 출구통로 이름을 입력하세요")
+        if is_arch(done[pn].spec):
+            raise ValueError(f"{what}: 아치 단면 통로 옆에는 아직 붙일 수 없습니다")
         seg_i, a, _ = host_position(done[pn], xs.along, what)
         fs, ffl, _ = passage_front(cfg, done[pn].spec, xs, what)          # 지하 정면 개구부 (바닥 마감 포함)
         half, h = fs.low_front()

@@ -70,7 +70,23 @@ def passage_profile_items(engine, name: str, t_off: float = 0.0) -> list:
     ps = next((p for p in engine.passages.all_passages() if p.name == name), None)
     for e in (ps.elements if ps is not None else []):
         for pc in e.pieces:
-            add_piece(e.name, "PROF_CONCRETE", pc, True)
+            add_piece(e.name, "PROF_CONCRETE", pc, True, beyond=not pc.local.get("ring"))
+        rings = {}
+        for pc in e.pieces:                                # 아치 라이닝 너머: 구간마다 윤곽 하나 (6° 조각 이음선 생략)
+            if pc.local.get("ring"):
+                rings.setdefault(pc.local["seg"], []).append(pc)
+        for k, ps_ in rings.items():
+            sg = segs[k]
+            px, py, _, _ = _plane(sg.x, sg.y, sg.ux, sg.uy, t_off)
+            left = [pc for pc in ps_ if _side(pc.faces(), px, py, sg.ux, sg.uy)[0] >= -TOL]      # 왼쪽 벽 → 꼭대기 순서
+            if left:                                       # 양 끝 = 내공 윤곽(연귀면 곡선) + 꼭대기 바깥면
+                sec = [(pc, *pc.sect[0]) for pc in left] + [(left[-1], *left[-1].sect[3]), (left[-1], *left[-1].sect[2])]
+
+                def at(pc, a, v, dz):
+                    x, y, z = pc.point(a, v, dz)
+                    return chain[sg.index] + (x - px) * sg.ux + (y - py) * sg.uy, z
+                pts = [at(pc, pc.a_start(v), v, dz) for pc, v, dz in sec] + [at(pc, pc.a_end(v), v, dz) for pc, v, dz in reversed(sec)]
+                items.append(ViewItem(e.name, "PROF_BEYOND", u0=min(p[0] for p in pts), u1=max(p[0] for p in pts), pts=pts))
     pf = getattr(engine, "passage_finishes", None)
     for e in (pf.elements if pf is not None else []):
         if e.passage == name and e.code != "FRAME":

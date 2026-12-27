@@ -32,12 +32,14 @@ class JointSpec:
         frame_d: 통로 끝 보강 틀의 축 방향 길이 (0 = 없음) — 통로 외곽에서 개구부를 뺀 자리: 양옆 기둥 + 위·아래 거더
         col_w: 측벽 속 개구부 양옆 보강 기둥 폭 (0 = 없음, 깊이 = 벽 두께, 높이 = 개구부)
         girder_h: 측벽 속 개구부 위 보강 거더 높이 (0 = 없음, 깊이 = 벽 두께, 길이 = 개구부 + 양옆 기둥)
+        girder_b: 측벽 속 개구부 아래 보강 거더 높이 (0 = 없음) — 환승통로 끝이 상대 층 FL 보다 높을 때(TransferSpec.end_dz)만
     """
     open_w: Optional[float] = None
     open_h: Optional[float] = None
     frame_d: float = 0.0
     col_w: float = 0.0
     girder_h: float = 0.0
+    girder_b: float = 0.0
 
 
 @dataclasses.dataclass
@@ -86,9 +88,12 @@ class PassageSpec:
     lean_ext: float = 0.15         # 버림 콘크리트가 통로 외곽 밖으로 내민 폭
     start_joint: JointSpec = dataclasses.field(default_factory=JointSpec)   # 시작 접합부 (본체 측벽 — 분기 통로는 쓰지 않음)
     end_joint: JointSpec = dataclasses.field(default_factory=JointSpec)     # 끝 접합부 (환승통로 상대 정거장 측벽)
+    section: str = "box"           # 단면: box = 박스 | arch = 연직 벽 + 아치 천장 (passages.passage_arch — 헌치 없음, 라이닝 두께 = 벽 두께)
+    arch_r: Optional[float] = None  # 아치 위 원호 반경 R1 (None = 반원), 양옆 원호 반경은 벽·위 원호에 접하도록 자동
+    arch_angle: float = 60.0       # 아치 위 원호 중심각 (도)
     # 환승통로가 만든 통로만 (config.station_transfer — 입력 아님)
     transfer: str = ""             # 끝이 닿는 상대 정거장 이름 (비우면 일반 출구통로)
-    end_z: Optional[float] = None  # 끝 꼭짓점(상대 측벽 바깥면) 바닥 절대 표고 = 상대 층 FL — 마지막 구간은 수평
+    end_z: Optional[float] = None  # 끝 꼭짓점(상대 측벽 바깥면) 바닥 절대 표고 = 상대 층 FL + 끝 높이(end_dz) — 마지막 구간은 수평
     end_ledge: float = 0.0         # 상대 아래층 외벽이 더 두꺼운 턱 폭 — 마지막 구간 바닥 슬래브를 그만큼 앞에서 끝냄
 
     @property
@@ -125,9 +130,12 @@ class TransferSpec(PassageSpec):
     """환승통로 1개 (다중 정거장: 떨어진 두 정거장을 잇는 통로 — config.station_transfer).
     출구통로와 같은 경로·단면이고, 시작 = 이 정거장 floor 층 측벽(첫 꼭짓점 규칙 같음), 끝 = 상대 정거장(target)
     target_floor 층 측벽 바깥면: 마지막 입력 꼭짓점에서 상대 측벽에 내린 수선의 발이 끝 꼭짓점(자동, 마지막 구간은 상대 벽에 직각·수평,
-    마지막 입력 꼭짓점 높이는 비우면 상대 FL). 두 측벽에 통로 내공 크기(접합부 입력이 있으면 그 크기)의 개구부가 자동으로 뚫림. 이름은 비우면 TR + 순번"""
+    마지막 입력 꼭짓점 높이는 비우면 상대 FL). 두 측벽에 통로 내공 크기(접합부 입력이 있으면 그 크기)의 개구부가 자동으로 뚫림. 이름은 비우면 TR + 순번.
+    end_dz: 끝 바닥(= 상대 측벽 개구부 하단)을 상대 층 FL 보다 높일 때 그 높이 (m, 0 = FL).
+    이 정거장이 원형 수직구면 첫 꼭짓점은 라이닝 바깥 원 위 자동(입력값은 쓰지 않음 — 두 번째 꼭짓점에서 수직구 중심으로), 라이닝에 통로 내공 모양 개구부"""
     target: str = ""
     target_floor: int = 1
+    end_dz: float = 0.0
 
 
 def station_path(points: list) -> list:

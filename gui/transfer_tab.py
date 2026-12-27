@@ -21,7 +21,10 @@ class TransferTab(PassageTab):
             "• 끝 꼭짓점은 넣지 않음: 마지막 꼭짓점에서 상대 정거장 측벽에 직각으로 자동 연결\n"
             "• 마지막 꼭짓점 높이는 비우면 상대 층 FL (마지막 구간 수평), 높이차는 경사 통로로\n"
             "• 두 정거장 측벽에 개구부가 자동으로 뚫림 — 폭·높이를 비우면 통로 내공 크기\n"
-            "• 보강 기둥·거더(측벽 속)·통로 보강 틀은 0 이면 없음. 바닥 채움은 FL 아래로 내려감(내공 높이에 포함)")
+            "• 보강 기둥·거더(측벽 속)·통로 보강 틀은 0 이면 없음. 바닥 채움은 FL 아래로 내려감(내공 높이에 포함)\n"
+            "• 끝 높이: 상대 층 FL 보다 높은 곳에 뚫을 때 그 높이 (개구부 하단, 그 아래는 '벽 보강 아래 거더')\n"
+            "• 이 정거장이 원형 수직구면 첫 꼭짓점은 자동(라이닝 바깥) — 두 번째 꼭짓점에서 수직구 중심으로 붙음\n"
+            "• 아치 단면: 연직 벽 + 위 원호·양옆 원호 천장, 내공 높이 = 구조 바닥 ~ 꼭대기, 라이닝 두께 = 벽 두께")
 
     def _new_drafts(self):
         return TransferDrafts()
@@ -55,8 +58,12 @@ class TransferTab(PassageTab):
                     lambda c, k=i: self.set_target(k, c.get()), width=10).pack(side="left", padx=(2, 0))
         tk.Label(top, text="층", font=FONT).pack(side="left", padx=(4, 0))
         self._entry(top, it, "target_floor", (i, "target_floor"), width=3).pack(side="left", padx=(2, 0))
+        tk.Label(top, text="끝 높이", font=FONT).pack(side="left", padx=(4, 0))
+        self._entry(top, it, "end_dz", (i, "end_dz"), width=5).pack(side="left", padx=(2, 0))
 
     def refresh_info(self):
         start = self._float('start_station', 0.0)
+        sec = self.entries.get('section')
+        shaft = sec is not None and "수직구" in str(sec.get())
         for var, it in self._info_vars:
-            var.set(preview(it, start))
+            var.set(preview(it, start, shaft))

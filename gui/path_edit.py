@@ -119,7 +119,7 @@ def collect_paths(cfg, entries) -> list:
             if len(pts) != len(d.vertices):
                 continue
             moves = [FREE] * len(pts)
-            moves[0] = FIXED if getattr(lay, "parent", "") else ALONG_S
+            moves[0] = FIXED if getattr(lay, "parent", "") or getattr(lay, "shaft", False) else ALONG_S
             out.append(EditPath(kind, i, lay.name, lay.floor, pts, moves))
     drafts = _drafts(entries, INCLINE)                       # 경사갱 경로 방식: 꺾임점만 (양 끝은 자동 직각)
     lays = list(getattr(cfg, "incline_own", []) or [])      # 이 정거장에 입력한 경사갱 (터널 쪽 입력이면 배치는 상대 개착 정거장에)

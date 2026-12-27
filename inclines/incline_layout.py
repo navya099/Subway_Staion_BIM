@@ -536,7 +536,7 @@ def resolve_inclines(stations: list, label):
     from tunnels.tunnel_layout import is_tunnel
     by_name = {label(c): c for c in stations}
     for c in stations:
-        c.incline_layouts, c.lining_cuts, c.induced_end, c.incline_own, c.shaft_cuts = [], [], [], [], []
+        c.incline_layouts, c.lining_cuts, c.induced_end, c.incline_own = [], [], [], []     # shaft_cuts 는 apply_links 가 비움 (환승통로 것과 함께)
         c._inclines_ok = True
     for H in stations:
         specs = list(getattr(H, "inclines", []))

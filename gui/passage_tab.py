@@ -2,8 +2,8 @@ import tkinter as tk
 from tkinter import ttk
 from gui import pick_buttons as PB
 
-from gui.passage_draft import (COLUMN_LABELS, ESC_SIDES, JOINT_FIELDS, MODES, PassageDraft, PassageDrafts, StairSegDraft, VertexDraft,
-                               default_draft, floor_label, preview)
+from gui.passage_draft import (COLUMN_LABELS, ESC_SIDES, MODES, SECTIONS, PassageDraft, PassageDrafts, StairSegDraft, VertexDraft,
+                               default_draft, floor_label, joint_fields, preview)
 
 FONT = ("Malgun Gothic", 9)
 FONT_B = ("Malgun Gothic", 9, "bold")
@@ -43,7 +43,8 @@ class PassageTab:
             "층·바닥 높이는 부모를 따름\n"
             "• 끝 폐합: 경로 끝을 벽으로 막음 (출입구를 붙일 통로는 끔)\n"
             "• 바닥 채움: 꼭짓점 높이(FL)는 채움 윗면, 구조 바닥은 그만큼 아래 (내공 높이에 포함)\n"
-            "• 접합부: 개구부 폭·높이는 비우면 통로 내공 크기, 보강 기둥·거더·틀은 0 이면 없음")
+            "• 접합부: 개구부 폭·높이는 비우면 통로 내공 크기, 보강 기둥·거더·틀은 0 이면 없음\n"
+            "• 아치 단면: 연직 벽 + 위 원호·양옆 원호 천장, 내공 높이 = 구조 바닥 ~ 꼭대기, 라이닝 두께 = 벽 두께")
 
     def _new_drafts(self):
         return PassageDrafts()
@@ -177,6 +178,10 @@ class PassageTab:
     def set_finish(self, idx, name: str):
         self.drafts.items[idx].finish = name
 
+    def set_section(self, idx, label: str):
+        self.drafts.items[idx].section = label
+        self.render()                                                # 원호 입력칸이 나타나거나 사라짐
+
     def set_parent(self, idx, label: str):
         self.drafts.items[idx].parent = "" if label == BODY else label
         self.refresh_info()
@@ -239,10 +244,21 @@ class PassageTab:
                 tk.Label(grid, text=l2, font=FONT).grid(row=r, column=2, sticky="w")
                 self._entry(grid, it, a2, (i, a2), width=ENTRY_W).grid(row=r, column=3, padx=(2, 0), pady=1)
 
+        arow = tk.Frame(box)                                         # 단면: 박스 | 아치 (위 원호 반경·각)
+        arow.pack(fill="x", pady=(4, 0))
+        tk.Label(arow, text="단면", font=FONT).pack(side="left")
+        self._combo(arow, i, "section", list(SECTIONS), it.section if it.section in SECTIONS else "박스",
+                    lambda c, k=i: self.set_section(k, c.get()), width=5).pack(side="left", padx=(2, 8))
+        if it.section == "아치":
+            for label, attr in (("위 원호 반경(비우면 반원)", "arch_r"), ("위 원호 각(도)", "arch_angle")):
+                tk.Label(arow, text=label, font=FONT).pack(side="left")
+                self._entry(arow, it, attr, (i, attr), width=6).pack(side="left", padx=(2, 8))
+            tk.Label(arow, text="천장 두께·헌치는 쓰지 않음 (= 벽 두께)", font=("Malgun Gothic", 8), fg="#777777").pack(side="left")
+
         for title, pre in self.JOINTS:                               # 접합부: 개구부 크기 · 보강
             jf = tk.LabelFrame(box, text=title, font=("Malgun Gothic", 8), fg="#555555", padx=4, pady=2)
             jf.pack(fill="x", pady=(4, 0))
-            for n, (label, attr, _) in enumerate(JOINT_FIELDS):
+            for n, (label, attr, _) in enumerate(joint_fields(pre)):
                 r, c = divmod(n, 3)
                 tk.Label(jf, text=label, font=FONT).grid(row=r, column=2 * c, sticky="w")
                 self._entry(jf, it, pre + attr, (i, pre + attr), width=6).grid(row=r, column=2 * c + 1, padx=(2, 10), pady=1)

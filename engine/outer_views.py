@@ -123,6 +123,11 @@ def roof_exit_solids(x) -> list:
             for e in x.elements if e.kind not in ("LEAN", "SUPPORT", "LANDWALL") for p in e.pieces]
 
 
+def tower_plan_solids(x) -> list:
+    """지붕 위 환기탑·계단 지상 출구 평면 조각"""
+    return [Solid(e.name, "PLAN_VENT" if e.group == "VENT" else "PLAN_PASSAGE", p.faces()) for e in x.elements for p in e.pieces]
+
+
 def vent_solids(vt) -> list:
     return [Solid(e.name, "PLAN_VENT", p.faces()) for e in vt.elements + vt.grills for p in e.pieces]
 
@@ -135,7 +140,8 @@ def ground_floor(cfg) -> int:
 
 def has_ground(cfg) -> bool:
     """지상에 나오는 구조물(출입구·외부 EV·수직구로 끝나는 환기구)이 있는가"""
-    return bool(getattr(cfg, "entrances", None) or getattr(cfg, "roof_exits", None) or getattr(cfg, "ext_evs", None)
+    from rooftowers.tower_layout import has_towers
+    return bool(getattr(cfg, "entrances", None) or getattr(cfg, "roof_exits", None) or has_towers(cfg) or getattr(cfg, "ext_evs", None)
                 or any(v.grill_at_shaft for v in cfg.vent_layouts()))
 
 
@@ -166,6 +172,9 @@ def _objects(engine) -> list:
     rx = getattr(engine, "roof_exits", None)
     for x in (rx.exits if rx is not None else []):
         out.append((f"{x.name} ROOF EXIT", roof_exit_solids(x), ground_floor(cfg), x.layout.exit_level, x.layout.ground, x.layout.host_s))
+    tw = getattr(engine, "roof_towers", None)
+    for x in (tw.towers if tw is not None else []):
+        out.append((x.name, tower_plan_solids(x), ground_floor(cfg), x.layout.ground, x.layout.ground, x.layout.host_s))
     return out
 
 
@@ -391,6 +400,12 @@ def profile_outer_items(engine, sides: str = OUTER_BOTH) -> list:
     for x in (rx.exits if rx is not None else []):
         t = sum(q[1] for q in x.layout.inner) / len(x.layout.inner)
         groups.append((f"{x.name} ROOF EXIT", side_of(t), [(e.name, p.faces()) for e in x.elements if e.kind != "LEAN" for p in e.pieces]))
+    tw = getattr(engine, "roof_towers", None)
+    for x in (tw.towers if tw is not None else []):
+        o = x.layout.outer
+        mem = [(e.name, p.faces()) for e in x.elements if e.kind != "GRILL" for p in e.pieces]
+        mem += [(e.name, [f for p in e.pieces for f in p.faces()]) for e in x.elements if e.kind == "GRILL"]
+        groups.append((x.name, side_of((o[2] + o[3]) / 2.0), mem))
     ax = getattr(engine, "annexes", None)
     for a in (ax.annexes if ax is not None else []):              # 부속 박스: 벽·슬래브 (붙는 쪽 = 본체 측벽 쪽, 통로 끝이면 통로 쪽)
         pl = a.layout.place

@@ -98,7 +98,9 @@ def layout_ustair_floor(cfg, spec, group: str, k: int) -> UStairLayout:
         fin.check()
         if spec.enclose and fs.enabled:                    # 계단실 자동 실 바닥 마감 (실을 붙이기 전·후 같은 값)
             ffl_lo = ffl_hi = fs.for_room(STAIRWELL_USE).ffl
-            if k == st.floors and cfg.above is not None:   # 위 정거장 계단실은 그 정거장 마감표
+            if k == st.floors and spec.surface is not None:   # 지상 도착 슬래브 (마감 없음)
+                ffl_hi = 0.0
+            elif k == st.floors and cfg.above is not None:   # 위 정거장 계단실은 그 정거장 마감표
                 up = cfg.above.cfg.finish_settings
                 ffl_hi = up.for_room(STAIRWELL_USE).ffl if up.enabled else 0.0
         else:
@@ -197,7 +199,8 @@ def layout_ustair_floor(cfg, spec, group: str, k: int) -> UStairLayout:
 
     length = na * g + spec.landing_len
     s_lo, s_hi = sorted((s0, s_a(length)))
-    opening = OpeningSpec(kind=OpeningKind.STAIR, s_start=s_lo, length=s_hi - s_lo, t_center=spec.t_center,
+    o_lo, o_hi = (min(s_lo, sf0), max(s_hi, sf1)) if spec.surface is not None and k == st.floors else (s_lo, s_hi)   # 지상 출구: 층 계단참까지
+    opening = OpeningSpec(kind=OpeningKind.STAIR, s_start=o_lo, length=o_hi - o_lo, t_center=spec.t_center,
                           width=spec.well_width, slabs=[k], name=name)
     return UStairLayout(name=name, group=group, spec=spec, lower_floor=k, on_platform=on_pf, base_level=z_base,
                         n_risers=n, riser=r, flight_risers=[x for nb in nbs for x in (na, nb)], run=length, length=length,
@@ -329,6 +332,10 @@ def layout_ustairs(cfg) -> list:
                     raise ValueError(f"U자 계단 {group}: {what} (s {rect[0]:.3f} ~ {rect[1]:.3f}, t {rect[2]:.3f} ~ {rect[3]:.3f}) 이(가) "
                                      f"{st.level_name(n)} 내공(구조물 확폭 포함)을 벗어납니다")
         _check_headroom(cfg, spec, group, lays)
+        if spec.surface is not None:
+            clear = st.arrive_level(st.floors + 1) - spec.surface.slab_t - st.floor_level(st.floors)
+            if clear < spec.headroom - _EPS:
+                raise ValueError(f"U자 계단 {group}: 지상 도착 슬래브 아래 유효 높이 {clear:.3f}m 가 머리 높이({spec.headroom:g}m)보다 낮습니다")
         out += lays
     return out
 
@@ -337,6 +344,7 @@ def inside_clear(cfg, n, rect) -> bool:
     st = cfg.station
     if n > st.floors and getattr(cfg, "above", None) is not None:
         return cfg.above.contains(rect, _EPS)
+    n = min(n, st.floors)                                   # 지상 출구: 천장 슬래브 = 최상층 내공 안
     a, b = st.s_clear(n)
     if rect[0] < a - _EPS or rect[1] > b + _EPS:
         return False
@@ -372,6 +380,8 @@ def _check_headroom(cfg, spec, group, lays):
                 if hit or (i + 1 < len(lays) and not front):
                     continue
                 soffit = st.soffit_level(lay.lower_floor if front else lay.lower_floor + 1)
+                if front and spec.surface is not None and lay.lower_floor == st.floors:      # 천장이 뚫림 → 지상 도착 슬래브 하면까지
+                    soffit = st.arrive_level(st.floors + 1) - spec.surface.slab_t
                 for s in (sa, sb):
                     clear = cfg.lv(s) - st.offset + soffit - zt
                     if clear < spec.headroom - 1e-6:

@@ -179,6 +179,8 @@ def check_ext_ev_overlaps(cfg, layouts: list):
     solids = [(x.name, ev_solids(x)) for x in layouts]
     from roofexits.roofexit_layout import layout_roof_exits, roof_exit_solids
     targets += [(f"지붕 위 출입구 {x.name}", roof_exit_solids(x)) for x in layout_roof_exits(cfg)]
+    from rooftowers.tower_layout import layout_roof_towers, tower_solids
+    targets += [(x.label, tower_solids(x)) for x in layout_roof_towers(cfg)]
     for i, (name, mine) in enumerate(solids):
         tol = TOL + layouts[i].body_tol                            # 곡선 본체 벽에 붙는 곧은 EV 면
         body = layouts[i].host != "inside"                       # 정거장 안: 본체 슬래브 개구부를 지나감 (평면 검사는 오프닝·승강로가)

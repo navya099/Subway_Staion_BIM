@@ -34,7 +34,7 @@ def ustair_rooms(cfg, ulays: list) -> list:
             continue
         d, s0 = sp.direction, sp.s_start
         by_floor = {x.lower_floor: x for x in lays}
-        for n in range(sp.lower_floor, sp.upper_floor + 1):
+        for n in range(sp.lower_floor, min(sp.upper_floor, st.floors if sp.surface is not None else sp.upper_floor) + 1):   # 지상 출구는 둘레 벽(rooftowers)이 맡음
             own = cfg.above.cfg if n > st.floors else cfg                    # 수직구 위 정거장 바닥층은 그 정거장의 벽 두께·마감표
             tw = own.room_settings.partition_t
             h, face = tw / 2.0, face_of(STAIRWELL_USE, own.finish_settings)

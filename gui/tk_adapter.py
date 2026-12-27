@@ -7,6 +7,7 @@ from gui.elevator_draft import ElevatorDrafts
 from gui.ext_ev_draft import ExtEvDrafts
 from gui.finish_draft import FinishDrafts
 from gui.entrance_draft import EntranceDrafts
+from gui.roof_tower_draft import RoofTowerDrafts
 from gui.roofexit_draft import RoofExitDrafts
 from gui.escalator_draft import EscalatorDrafts
 from gui.opening_draft import OpeningDrafts
@@ -175,6 +176,7 @@ class TkAdapter:
                                    smoke_settings=(entries.get("smoke_draft") or SmokeDraft(enabled=False)).to_settings(),
                                    ustairs=(entries.get("ustair_drafts") or UStairDrafts()).to_specs(station_p.start_station),
                                    roof_exits=(entries.get("roof_exit_drafts") or RoofExitDrafts()).to_specs(station_p.start_station),
+                                   roof_towers=(entries.get("roof_tower_drafts") or RoofTowerDrafts()).to_specs(station_p.start_station),
                                    girders=girder_drafts.to_specs(station_p.start_station),
                                    girder_settings=girder_drafts.settings.to_settings(),
                                    props=(entries.get("prop_drafts") or PropDrafts()).to_specs(station_p.start_station),

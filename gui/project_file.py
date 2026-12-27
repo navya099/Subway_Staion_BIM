@@ -21,6 +21,7 @@ from gui.column_draft import FloorDraft, PatternDraft, RowDraft
 from gui.elevator_draft import ElevatorDraft, ElevatorDrafts
 from gui.ext_ev_draft import ExtEvDraft, ExtEvDrafts, migrate_entrance_evs
 from gui.entrance_draft import EntranceDraft, EntranceDrafts
+from gui.roof_tower_draft import RoofTowerDraft, RoofTowerDrafts
 from gui.roofexit_draft import RoofExitDraft, RoofExitDrafts, RoofLegDraft, RoofPointDraft, SupportDraft
 from gui.escalator_draft import EscalatorDraft, EscalatorDrafts
 from gui.finish_draft import FinishTypeDraft, StairFinishDraft, default_drafts
@@ -69,7 +70,7 @@ LIST_DRAFTS = {"opening_drafts": (OpeningDrafts, OpeningDraft), "stair_drafts": 
                "annex_drafts": (AnnexDrafts, AnnexDraft), "link_drafts": (LinkDrafts, LinkDraft),
                "transfer_drafts": (TransferDrafts, TransferDraft), "incline_drafts": (InclineDrafts, InclineDraft),
                "girder_drafts": (GirderDrafts, GirderDraft), "ustair_drafts": (UStairDrafts, UStairDraft),
-               "roof_exit_drafts": (RoofExitDrafts, RoofExitDraft)}
+               "roof_exit_drafts": (RoofExitDrafts, RoofExitDraft), "roof_tower_drafts": (RoofTowerDrafts, RoofTowerDraft)}
 
 
 # ====================================================================== 초안 dataclass ↔ JSON
@@ -262,6 +263,7 @@ class ProjectState:
     incline_drafts: list = field(default_factory=list)                           # 경사갱 (InclineDraft)
     ustair_drafts: list = field(default_factory=list)                            # U자 꺾임 계단 (UStairDraft, 계단 탭)
     roof_exit_drafts: list = field(default_factory=list)                         # 지붕 위 출입구 (RoofExitDraft, 출입구 탭)
+    roof_tower_drafts: list = field(default_factory=list)                        # 지붕 위 환기탑 (RoofTowerDraft, 환기구 탭)
     girder_drafts: list = field(default_factory=list)                            # 보강 거더 직접 입력 (GirderDraft, 오프닝 탭)
     girder_settings: GirderSettingsDraft = field(default_factory=GirderSettingsDraft)   # 오프닝 둘레 자동 거더
     prop_models: list = field(default_factory=list)                              # 비품 외부 모델 (ModelDraft, 파일 경로만)

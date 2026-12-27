@@ -29,6 +29,7 @@ from fixtures.fixture_engine import FixtureEngine
 from props.prop_engine import PropEngine
 from passages.passage_engine import PassageEngine
 from roofexits.roofexit_engine import RoofExitEngine
+from rooftowers.tower_engine import RoofTowerEngine
 from passages.passage_finish_engine import PassageFinishEngine
 from psds.psd_engine import PsdEngine
 from railings.railing_engine import RailingEngine
@@ -41,7 +42,7 @@ from walls.wall_engine import WallEngine
 
 
 
-MESH_HOOKS = ("add_platform_mesh", "add_slab_mesh", "add_wall_mesh", "add_column_mesh", "add_girder_mesh", "add_stair_mesh", "add_escalator_mesh", "add_passage_mesh", "add_vent_mesh", "add_elevator_mesh", "add_partition_mesh", "add_finish_mesh", "add_entrance_mesh", "add_ext_ev_mesh", "add_roof_exit_mesh", "add_tactile_mesh", "add_psd_mesh", "add_sign_mesh", "add_railing_mesh", "add_smoke_mesh", "add_passage_finish_mesh", "add_fixture_mesh", "add_prop_mesh", "add_annex_mesh", "add_linked_mesh", "add_tunnel_mesh", "add_shaft_mesh")
+MESH_HOOKS = ("add_platform_mesh", "add_slab_mesh", "add_wall_mesh", "add_column_mesh", "add_girder_mesh", "add_stair_mesh", "add_escalator_mesh", "add_passage_mesh", "add_vent_mesh", "add_elevator_mesh", "add_partition_mesh", "add_finish_mesh", "add_entrance_mesh", "add_ext_ev_mesh", "add_roof_exit_mesh", "add_roof_tower_mesh", "add_tactile_mesh", "add_psd_mesh", "add_sign_mesh", "add_railing_mesh", "add_smoke_mesh", "add_passage_finish_mesh", "add_fixture_mesh", "add_prop_mesh", "add_annex_mesh", "add_linked_mesh", "add_tunnel_mesh", "add_shaft_mesh")
 
 
 def add_engine_mesh(engine, msp):
@@ -70,6 +71,7 @@ class StationCADEngine:
         self.entrances = EntranceEngine(config)
         self.ext_evs = ExtEvEngine(config)
         self.roof_exits = RoofExitEngine(config)                 # 지붕 위 출입구 구조 (지상 구간 계단·ESC 는 출입구 엔진)
+        self.roof_towers = RoofTowerEngine(config)               # 지붕 위 환기탑·U자 계단 지상 출구 둘레 벽
         self.vents = VentEngine(config)
         self.rooms = RoomEngine(config)
         self.finishes = FinishEngine(config, self.columns)
@@ -89,7 +91,7 @@ class StationCADEngine:
         self.stairs.check_columns(self.columns)
         self.escalators.check_columns(self.columns)
         self.sub_engines = [self.platform, self.slabs, self.walls, self.columns, self.girders, self.stairs, self.escalators, self.elevators,
-                            self.passages, self.entrances, self.ext_evs, self.roof_exits, self.vents, self.rooms, self.finishes, self.tactiles, self.psds, self.signs,
+                            self.passages, self.entrances, self.ext_evs, self.roof_exits, self.roof_towers, self.vents, self.rooms, self.finishes, self.tactiles, self.psds, self.signs,
                             self.railings, self.smokes, self.passage_finishes, self.fixtures, self.corridor_fixtures, self.props]
         if self.tunnel.elements:
             self.sub_engines.insert(3, self.tunnel)
@@ -187,7 +189,7 @@ class StationCADEngine:
 
             floor_top_z = align_lv - p.offset
             floor_bot_z = floor_top_z - p.floor_t
-            roof_top_z = floor_top_z + top_h
+            roof_top_z = max([floor_top_z + top_h] + [x.layout.top for x in self.roof_towers.towers])   # 제목은 지붕 위 환기탑 위로
 
             # 주석 및 중심선
             msp.add_text(f"SECTION STA. {self._fmt_sta(sta)} (SLOPE {self.cfg.grade_permil(sta):.2f}‰)", dxfattribs={'height': 1.0, 'layer': 'SEC_TEXT'}).set_placement((x_offset, roof_top_z + 3.0))
@@ -245,8 +247,8 @@ class StationCADEngine:
             self._plan_frame(msp, xy, world_mode, half_w, dv)
             if n == ground:
                 items = OV.body_outline_items(self.cfg)
-                if self.roof_exits.exits:                         # 지붕 위 출입구: 중층에 도착하는 에스컬레이터·계단도 (층 = 층수 + 1)
-                    up = tuple(x.name for x in self.cfg.stair_layouts() + self.cfg.escalator_layouts() if x.lower_floor == p.floors)
+                if p.upper is not None and p.upper.roof:                       # 지붕 위 출입구: 중층에 도착하는 에스컬레이터·계단도 (층 = 층수 + 1)
+                    up = tuple(x.name for x in self.cfg.stair_layouts() + self.cfg.ustair_layouts() + self.cfg.escalator_layouts() if x.lower_floor == p.floors)
                     for eng in (self.stairs, self.escalators):
                         items += eng.plan_items(p.arrive_level(n) + cut_h, n)       # 중층에 서는 볼라드
                         items += [q for q in eng.plan_items(cut_h, p.floors) if up and q.name.startswith(up) and q.layer != "PLAN_BEYOND"
@@ -424,5 +426,6 @@ class StationCADEngine:
         exporter.export_entrances(self.entrances)
         exporter.export_ext_evs(self.ext_evs)
         exporter.export_roof_exits(self.roof_exits)
+        exporter.export_roof_towers(self.roof_towers)
         if self.annexes is not None:
             exporter.export_annexes(self.annexes)

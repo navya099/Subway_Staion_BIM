@@ -52,6 +52,7 @@ class StationProjectConfig:
     entrances: list = dataclasses.field(default_factory=list)     # list[EntranceSpec]: 출입구 (출구통로 끝에 이어 지표까지)
     elevators: list = dataclasses.field(default_factory=list)     # list[ElevatorSpec]: 엘리베이터 (승강로 슬래브 오프닝 자동)
     roof_exits: list = dataclasses.field(default_factory=list)    # list[RoofExitSpec]: 지붕 위 출입구 (개착 천장 슬래브 위 외부출입구, roofexits/)
+    roof_towers: list = dataclasses.field(default_factory=list)   # list[RoofTowerSpec]: 지붕 위 환기탑 (천장 슬래브 개구부 자동, rooftowers/)
     ext_evs: list = dataclasses.field(default_factory=list)       # list[ExtEvSpec]: 외부 엘리베이터 (통로·출입구와 별개 객체)
     props: list = dataclasses.field(default_factory=list)         # list[PropSpec]: 배치 객체 (비품)
     prop_models: list = dataclasses.field(default_factory=list)   # list[PropModel]: 비품에 쓰는 외부 3D 모델 (파일 경로)
@@ -141,6 +142,8 @@ class StationProjectConfig:
             raise ValueError(
                 f"정거장 구간 STA {st.start_station:.2f} ~ {st.start_station + st.length:.2f} 이(가) "
                 f"선형 범위 STA {a.start_station:.2f} ~ {a.end_station:.2f} 를 벗어납니다")
+        from rooftowers.tower_layout import set_surface
+        set_surface(self)                                                     # 지상까지 오르는 U자 계단: 지상 = 층수 + 1
         if not a.is_straight:
             # 곡선 안쪽 가장자리가 곡률 중심을 넘지 않도록: |곡률| * 반폭 < 0.5 (곡선반경 > 정거장 폭)
             half_w = st.width / 2.0 + st.max_wall_t + max((w.amount for w in self.widenings), default=0.0)   # 가장 바깥 외곽 기준
@@ -182,7 +185,8 @@ class StationProjectConfig:
         got = guests(self)                                                      # 아래 수직구에서 올라온 설비 (이 정거장 좌표)
         from elevators.ext_ev import inside_openings, inside_shafts
         in_evs = inside_shafts(self)                                            # 정거장 안에 선 외부 엘리베이터 승강로
-        all_ops = self.openings + self._auto_openings(stairs, escs, evs, ustairs) + got.openings + inside_openings(self)
+        from rooftowers.tower_layout import check_roof_towers, tower_openings
+        all_ops = self.openings + self._auto_openings(stairs, escs, evs, ustairs) + got.openings + inside_openings(self) + tower_openings(self)
         check_openings(self.station, all_ops, self)
         check_stair_layouts(self, stairs)
         check_ustair_layouts(self, ustairs, stairs, all_ops)
@@ -210,6 +214,7 @@ class StationProjectConfig:
         check_ext_ev_overlaps(self, layout_ext_evs(self))
         from roofexits.roofexit_layout import check_roof_exit_overlaps
         check_roof_exit_overlaps(self)
+        check_roof_towers(self, all_ops)
         from annexes.annex_layout import check_annex_overlaps, layout_annexes
         for a in layout_annexes(self):                                         # 박스 = 작은 정거장 (실·문·마감 검사)
             try:
@@ -273,8 +278,9 @@ class StationProjectConfig:
         내는 오프닝 (슬래브 엔진이 이 목록으로 슬래브를 뚫는다)"""
         from config.station_above import guests
         from elevators.ext_ev import inside_openings
+        from rooftowers.tower_layout import tower_openings
         return list(self.openings) + self._auto_openings(self.stair_layouts(), self.escalator_layouts(),
-                                                         self.elevator_layouts(), self.ustair_layouts()) + list(guests(self).openings) + inside_openings(self)
+                                                         self.elevator_layouts(), self.ustair_layouts()) + list(guests(self).openings) + inside_openings(self) + tower_openings(self)
 
     def passage_layouts(self) -> list:
         """출구통로별 배치 계산 결과 (PassageLayout). 통로·벽체 엔진이 같은 결과를 쓴다"""
@@ -288,6 +294,11 @@ class StationProjectConfig:
         """지붕 위 출입구별 배치 (RoofExitLayout). 지붕 위 출입구·출입구 엔진이 쓴다"""
         from roofexits.roofexit_layout import layout_roof_exits
         return layout_roof_exits(self)
+
+    def roof_tower_layouts(self) -> list:
+        """지붕 위 환기탑·U자 계단 지상 출구 배치 (RoofTowerLayout)"""
+        from rooftowers.tower_layout import layout_roof_towers
+        return layout_roof_towers(self)
 
     def ext_ev_layouts(self) -> list:
         """외부 엘리베이터별 배치 계산 결과 (ExtEvLayout). 외부 엘리베이터 엔진이 쓴다"""

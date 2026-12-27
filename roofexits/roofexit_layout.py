@@ -57,6 +57,8 @@ def set_upper(cfg):
     if st.section == "shaft":
         if specs:
             raise ValueError("지붕 위 출입구는 원형 수직구 정거장에 둘 수 없습니다 (위 개착 정거장에 넣으세요)")
+        if cfg.above is None:
+            st.upper = None                                # 지상 출구(rooftowers.set_surface)가 다시 채움
         return
     st.upper = None
     if not specs:

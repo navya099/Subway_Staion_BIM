@@ -3,6 +3,7 @@ from tkinter import ttk
 from gui import pick_buttons as PB
 
 from gui.passage_draft import COLUMN_LABELS, MODES, VertexDraft, floor_label
+from gui.roof_tower_panel import RoofTowerPanel
 from gui.vent_draft import NUM_FIELDS, VentDraft, VentDrafts, default_draft, preview
 
 FONT = ("Malgun Gothic", 9)
@@ -26,6 +27,7 @@ class VentTab:
         self.entries = entries_dict
         self.drafts = VentDrafts()
         self.entries['vent_drafts'] = self.drafts
+        self.towers = RoofTowerPanel(entries_dict, lambda: self.render())    # 지붕 위 환기탑 (entries['roof_tower_drafts'])
         self.floor_count = 0
         self._vars = {}            # 테스트/갱신용: (번호, 필드) → StringVar,  (번호, 'v', 꼭짓점, 'x'|'y'|'z') → StringVar
         self._info_vars = []       # (StringVar, VentDraft) 미리보기
@@ -40,11 +42,13 @@ class VentTab:
                       "• 같은 평면 위치에 높이만 다른 꼭짓점을 이어 넣으면 수직구 (위로만, 앞뒤 덕트는 수평)\n"
                       "• 수직구 위로 이어지는 덕트는 아래 덕트와 같은 선(같은/반대 방향)\n"
                       "• 단면 = n련 연속박스, 경로 마지막 끝면에 칸마다 금속 그릴\n"
-                      "• 수직구로 끝나면 마지막 높이를 비울 수 있음 = 지표 EL(1.선형 탭) + 지상 돌출 높이").pack(anchor="w", padx=15)
+                      "• 수직구로 끝나면 마지막 높이를 비울 수 있음 = 지표 EL(1.선형 탭) + 지상 돌출 높이\n"
+                      "• 지붕 위 환기탑: 본체 천장 슬래브에 칸마다 개구부를 뚫고 바로 지표 위까지 올라가는 탑 (통합환기수직구 등)").pack(anchor="w", padx=15)
 
         bar = tk.Frame(self.parent)
         bar.pack(fill="x", padx=15, pady=(6, 2))
         tk.Button(bar, text="+ 환기구 추가", font=FONT, command=self.add_vent).pack(side="left")
+        tk.Button(bar, text="+ 지붕 위 환기탑 추가", font=FONT, command=self.towers.add).pack(side="left", padx=(6, 0))
         self.count_var = tk.StringVar(value="")
         tk.Label(bar, textvariable=self.count_var, font=FONT, fg="#1565C0").pack(side="left", padx=10)
 
@@ -150,7 +154,9 @@ class VentTab:
             tk.Label(self.body, text="환기구 없음", fg="#888888", font=FONT).pack(anchor="w", padx=8, pady=6)
         for i, it in enumerate(self.drafts.items):
             self._build_vent(i, it)
-        self.count_var.set(f"환기구 {len(self.drafts.items)}개" if self.drafts.items else "")
+        self.towers.render(self.body)
+        n, m = len(self.drafts.items), len(self.towers.drafts.items)
+        self.count_var.set(" · ".join(x for x in (f"환기구 {n}개" if n else "", f"지붕 위 환기탑 {m}개" if m else "") if x))
         self.refresh_info()
         self.body.update_idletasks()
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))

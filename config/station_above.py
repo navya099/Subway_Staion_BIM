@@ -158,7 +158,7 @@ def climbing(cfg) -> list:
     is_ = lambda v: isinstance(v, int) and not isinstance(v, bool)
     return ([f"에스컬레이터 {sp.name}".strip() for sp in cfg.escalators if is_(sp.lower_floor) and sp.lower_floor == n]
             + [f"계단 {sp.name}".strip() for sp in cfg.stairs if is_(sp.lower_floor) and sp.lower_floor == n]
-            + [f"U자 계단 {sp.name}".strip() for sp in cfg.ustairs if is_(sp.upper_floor) and sp.upper_floor == n + 1]
+            + [f"U자 계단 {sp.name}".strip() for sp in cfg.ustairs if sp.surface is None and is_(sp.upper_floor) and sp.upper_floor == n + 1]
             + [f"엘리베이터 {sp.name}".strip() for sp in cfg.elevators if is_(sp.upper_floor) and sp.upper_floor == n + 1])
 
 

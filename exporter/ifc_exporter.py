@@ -611,26 +611,36 @@ class IFCExporter:
             self.file.create_entity("IfcRelContainedInSpatialStructure", GlobalId=ifcopenshell.guid.new(),
                                     RelatingStructure=storey, RelatedElements=[asm])
 
+    def export_roof_towers(self, engine):
+        """지붕 위 환기탑·U자 계단 지상 출구: IfcElementAssembly(USERDEFINED VENT_TOWER / STAIR_EXIT) ⊃ 벽·슬래브·그릴 (면 집합), 최상층 storey"""
+        from rooftowers.tower_engine import TOWER
+        for x in engine.towers:
+            self._roof_assembly(x, x.object_type, lambda e: TOWER[(e.group, e.kind)][2])
+
     def export_roof_exits(self, engine):
         """지붕 위 출입구: IfcElementAssembly(USERDEFINED ROOF_EXIT) ⊃ 외곽 벽·중층 슬래브·받침벽·도착 슬래브·앞마당 (면 집합), 최상층 storey"""
         from roofexits.roofexit_engine import ROOF_EXIT
         for x in engine.exits:
-            asm = self.file.create_entity(
-                "IfcElementAssembly", GlobalId=ifcopenshell.guid.compress(uuid.UUID(x.guid).hex), Name=x.name,
-                Description=f"{x.level} {x.family_name}", ObjectType="ROOF_EXIT", ObjectPlacement=self._placement(),
-                PredefinedType="USERDEFINED")
-            members = []
-            for e in x.elements:
-                entity, pre = ROOF_EXIT[e.kind][2]
-                el = self.file.create_entity(
-                    entity, GlobalId=ifcopenshell.guid.compress(uuid.UUID(e.guid).hex), Name=e.name, Description=e.family_name,
-                    ObjectType=e.type_name, ObjectPlacement=self._placement(),
-                    Representation=self._product_shape([self._face_set(p.faces()) for p in e.pieces], "Tessellation"), PredefinedType=pre)
-                self._assign_material(el, e.material)
-                members.append(el)
-            self.file.create_entity("IfcRelAggregates", GlobalId=ifcopenshell.guid.new(), RelatingObject=asm, RelatedObjects=members)
-            self.file.create_entity("IfcRelContainedInSpatialStructure", GlobalId=ifcopenshell.guid.new(),
-                                    RelatingStructure=self.storeys[x.level], RelatedElements=[asm])
+            self._roof_assembly(x, "ROOF_EXIT", lambda e: ROOF_EXIT[e.kind][2])
+
+    def _roof_assembly(self, x, object_type, entity_of):
+        """지붕 위 구조물 1개 → IfcElementAssembly ⊃ 부재 (entity_of(부재) = (IFC 엔티티, 종류))"""
+        asm = self.file.create_entity(
+            "IfcElementAssembly", GlobalId=ifcopenshell.guid.compress(uuid.UUID(x.guid).hex), Name=x.name,
+            Description=f"{x.level} {x.family_name}", ObjectType=object_type, ObjectPlacement=self._placement(),
+            PredefinedType="USERDEFINED")
+        members = []
+        for e in x.elements:
+            entity, pre = entity_of(e)
+            el = self.file.create_entity(
+                entity, GlobalId=ifcopenshell.guid.compress(uuid.UUID(e.guid).hex), Name=e.name, Description=e.family_name,
+                ObjectType=e.type_name, ObjectPlacement=self._placement(),
+                Representation=self._product_shape([self._face_set(p.faces()) for p in e.pieces], "Tessellation"), PredefinedType=pre)
+            self._assign_material(el, e.material)
+            members.append(el)
+        self.file.create_entity("IfcRelAggregates", GlobalId=ifcopenshell.guid.new(), RelatingObject=asm, RelatedObjects=members)
+        self.file.create_entity("IfcRelContainedInSpatialStructure", GlobalId=ifcopenshell.guid.new(),
+                                RelatingStructure=self.storeys[x.level], RelatedElements=[asm])
 
     def export_ext_evs(self, engine):
         """외부 엘리베이터: 지하 정지 층 storey 에 IfcElementAssembly(ELEVATOR) ⊃ 승강로·박스·기단 부재 +

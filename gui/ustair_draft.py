@@ -4,9 +4,9 @@ from dataclasses import dataclass
 from gui.column_draft import _num
 from gui.stair_draft import DIRECTIONS, UP_PLUS, _DIR
 from stairs.ustair_layout import turn_risers
-from stairs.ustair_spec import UStairSpec
+from stairs.ustair_spec import SurfaceExit, UStairSpec
 
-_SPEC = UStairSpec()
+_SPEC, _EXIT = UStairSpec(), SurfaceExit()
 TURN_LEFT = "왼쪽"
 TURN_RIGHT = "오른쪽"
 TURNS = [TURN_LEFT, TURN_RIGHT]
@@ -15,6 +15,11 @@ NUM_FIELDS = [("width", "런 폭"), ("gap", "두 줄 사이"), ("riser_max", "�
               ("landing_len", "계단참 길이"), ("waist_t", "계단 슬래브 두께"), ("headroom", "머리 높이")]
 ENC_FIELDS = [("front_len", "층 계단참 길이"), ("vestibule_len", "부속실 길이"), ("door_w", "방화문 폭"), ("door_h", "방화문 높이"),
               ("rail_h", "핸드레일 높이")]
+
+# 지상 출구 (SurfaceExit 속성, 초안에서는 앞에 x_)
+EXIT_FIELDS = [("arrive_dz", "도착 바닥 지표 위"), ("wall_dz", "둘레 벽 윗면 지표 위"), ("wall_t", "둘레 벽 두께"),
+               ("top_wall_t", "지표 부근 벽 두께"), ("thin_depth", "얇은 벽 시작 깊이"), ("taper_h", "두께 변화 높이"),
+               ("slab_t", "도착 슬래브 두께"), ("exit_w", "앞 벽 출구 폭")]
 
 
 @dataclass
@@ -44,6 +49,23 @@ class UStairDraft:
     rail: bool = True                         # 가운데 난간 + 벽 핸드레일
     rail_h: str = f"{_SPEC.rail_h:g}"
     wall_rail: bool = True
+    surface: bool = False                     # 지상 출구 (지붕 위 둘레 벽 — 켜면 끝 층 = 지상)
+    x_arrive_dz: str = f"{_EXIT.arrive_dz:g}"
+    x_wall_dz: str = f"{_EXIT.wall_dz:g}"
+    x_wall_t: str = f"{_EXIT.wall_t:g}"
+    x_top_wall_t: str = f"{_EXIT.top_wall_t:g}"        # 비우면 둘레 벽 두께 그대로
+    x_thin_depth: str = f"{_EXIT.thin_depth:g}"
+    x_taper_h: str = f"{_EXIT.taper_h:g}"
+    x_slab_t: str = f"{_EXIT.slab_t:g}"
+    x_exit_w: str = f"{_EXIT.exit_w:g}"
+
+    def to_exit(self, where: str):
+        if not self.surface:
+            return None
+        v = {a: None if a == "top_wall_t" and not str(getattr(self, "x_" + a)).strip() else
+             _num(getattr(self, "x_" + a), where, lb, positive=a in ("wall_t", "top_wall_t", "slab_t"), nonneg=a in ("thin_depth", "taper_h", "exit_w"))
+             for a, lb in EXIT_FIELDS}
+        return SurfaceExit(**v)
 
     def to_spec(self, where: str, start_station: float) -> UStairSpec:
         if self.direction not in _DIR:
@@ -58,7 +80,7 @@ class UStairDraft:
                      door_w=_num(self.door_w, where, "방화문 폭", positive=True),
                      door_h=_num(self.door_h, where, "방화문 높이", positive=True),
                      rail=bool(self.rail), rail_h=_num(self.rail_h, where, "핸드레일 높이", positive=True),
-                     wall_rail=bool(self.wall_rail))
+                     wall_rail=bool(self.wall_rail), surface=self.to_exit(where))
         return UStairSpec(lower_floor=int(self.lower_floor), upper_floor=int(self.upper_floor),
                           s_start=_num(self.sta_start, where, "첫 챌판 STA") - start_station, direction=_DIR[self.direction],
                           t_center=_num(self.t_center, where, "계단실 가운데 t"), turn=_TURN[self.turn],
@@ -89,10 +111,11 @@ def preview(it: UStairDraft, heights: list, start_station: float) -> str:
     """층마다 단수·계단실 길이 (FL 기준 추정)"""
     try:
         sp = it.to_spec("", start_station)
-        hs = [heights[n - 1] for n in range(sp.lower_floor, sp.upper_floor)]
+        last = len(heights) if sp.surface is not None else sp.upper_floor          # 지상 출구: 맨 위층은 지표까지 (단수는 모델에서)
+        hs = [heights[n - 1] for n in range(sp.lower_floor, last)]
     except (ValueError, IndexError, TypeError):
         return "→ 입력값을 확인하세요"
-    if not hs or any(h is None or h <= 0 for h in hs):
+    if not hs and sp.surface is None or any(h is None or h <= 0 for h in hs):
         return "→ 층 높이를 확인하세요"
     parts = []
     for h in sorted(set(hs)):
@@ -108,5 +131,8 @@ def preview(it: UStairDraft, heights: list, start_station: float) -> str:
             f", 방화문 {sp.door_w:g}×{sp.door_h:g}"
     if sp.rail:
         enc += f"\n   가운데 난간{' + 벽 핸드레일' if sp.enclose and sp.wall_rail else ''} (핸드레일 높이 {sp.rail_h:g}m)"
+    if sp.surface is not None:
+        parts.append(f"맨 위층은 지표 {sp.surface.arrive_dz:+g}m 까지")
+        enc += f"\n   지상 출구: 천장 슬래브 위 둘레 벽 (윗면 = 지표 {sp.surface.wall_dz:+g}m)"
     return ("→ " + " / ".join(parts) + f"\n   계단실 폭 {sp.well_width:g} (t {sp.t_lo:g} ~ {sp.t_hi:g}), 첫 챌판 STA {sta:g} "
             f"→ {DIRECTIONS[0 if sp.direction > 0 else 1]}" + enc)

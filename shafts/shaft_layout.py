@@ -2,7 +2,8 @@
 
 수직구 = 다중 정거장 목록의 정거장 하나 (StationParameters.section = "shaft") — 실·기둥·계단·ESC·EV·슬래브 오프닝을 개착 정거장과
 같은 길로 쓰기 위해 (이후 단계). 선형 = 수직구 축을 지나는 수평 직선 (내공 s 0 ~ L), 내공 = 정사각 W × W (L = W 이어야 함),
-원 중심 = 내공 가운데 (L/2, 0), 원 내경 = W.
+원 중심 = 내공 가운데 (L/2, 0), 원 내경 = W. 내경(ShaftParams.inner_d)을 주면 상부 박스 내공 L × W 를 원보다 큰 직사각형으로 하고
+원 중심(center_s, center_t)을 치우칠 수 있음 (사용자 지정 — 통합환기수직구 #16) — 원형 층은 내공 사각형에서 원 밖을 모두 뺌.
 - 전환 표고(ShaftParams.switch_el) 아래 = 원형 라이닝 (안 반지름 W/2, 두께 lining_t, 바닥 슬래브 상면 ~ 전환 표고),
   위 = 사각 박스 벽 (개착 정거장 벽과 같은 자리: 내공 정사각 바깥, 층별 외벽 두께) — 원 위에 박스가 얹힘 (전이부 상세는 단순화)
 - 슬래브: 바닥 = 원형 구간이면 라이닝 바깥 원(원판), 중간 = 원형 구간이면 라이닝 안 원, 위는 내공 정사각, 천장(두께 0 = 없음 —
@@ -38,8 +39,15 @@ def base_el(cfg) -> float:
 
 def radii(cfg) -> tuple[float, float]:
     """(라이닝 안 반지름, 바깥 반지름)"""
-    r = cfg.station.width / 2.0
+    d = params(cfg).inner_d
+    r = (cfg.station.width if d is None else d) / 2.0
     return r, r + params(cfg).lining_t
+
+
+def center(cfg) -> tuple[float, float]:
+    """원 중심 (정거장 로컬 s, t) — 비우면 내공 가운데"""
+    sp = params(cfg)
+    return (cfg.station.length / 2.0 if sp.center_s is None else sp.center_s), (0.0 if sp.center_t is None else sp.center_t)
 
 
 def wall_top(cfg) -> float:
@@ -105,19 +113,20 @@ def sector_cut(cfg, a0: float, a1: float):
 
 def local_pt(cfg, r: float, a: float) -> tuple[float, float]:
     """원 위 점 (정거장 로컬 s, t)"""
-    return cfg.station.length / 2.0 + r * math.cos(a), r * math.sin(a)
+    s, t = center(cfg)
+    return s + r * math.cos(a), t + r * math.sin(a)
 
 
 def world_pt(cfg, r: float, a: float) -> tuple[float, float]:
     """원 위 점 (세계 평면) — 수직구 선형은 직선이라 로컬 ↔ 세계가 강체 변환"""
-    cx, cy = cfg.to_world(cfg.station.length / 2.0, 0.0)
+    cx, cy = cfg.to_world(*center(cfg))
     th = cfg.theta_at(cfg.station.length / 2.0)
     return cx + r * math.cos(th + a), cy + r * math.sin(th + a)
 
 
 def world_angle(cfg, x: float, y: float) -> float:
     """세계 평면 점의 원 각 φ (정거장 로컬)"""
-    cx, cy = cfg.to_world(cfg.station.length / 2.0, 0.0)
+    cx, cy = cfg.to_world(*center(cfg))
     th = cfg.theta_at(cfg.station.length / 2.0)
     return _norm(math.atan2(y - cy, x - cx) - th)
 
@@ -158,8 +167,17 @@ def check_shaft(cfg):
     """수직구 제원 검사 (ValueError)"""
     st = cfg.station
     sp = params(cfg)
-    if abs(st.length - st.width) > 1e-6:
-        raise ValueError(f"수직구: 내공 길이({st.length:g}m)와 내공 폭({st.width:g}m)이 같아야 합니다 (원 내경 = 내공 폭)")
+    if sp.inner_d is None and abs(st.length - st.width) > 1e-6:
+        raise ValueError(f"수직구: 내공 길이({st.length:g}m)와 내공 폭({st.width:g}m)이 같아야 합니다 (원 내경 = 내공 폭) "
+                         "— 상부 박스를 직사각형으로 하려면 원 내경을 따로 입력하세요")
+    for label, v in (("원 내경", sp.inner_d), ("원 중심 s", sp.center_s), ("원 중심 t", sp.center_t)):
+        if v is not None and not math.isfinite(v):
+            raise ValueError(f"수직구: {label}이(가) 올바르지 않습니다 ({v})")
+    if sp.inner_d is not None and sp.inner_d <= 0:
+        raise ValueError(f"수직구: 원 내경은 0보다 커야 합니다 ({sp.inner_d})")
+    r, (cs, ct) = radii(cfg)[0], center(cfg)
+    if cs - r < -1e-6 or cs + r > st.length + 1e-6 or ct - r < -st.width / 2.0 - 1e-6 or ct + r > st.width / 2.0 + 1e-6:
+        raise ValueError(f"수직구: 원(내경 {2 * r:g}m, 중심 s {cs:g}, t {ct:g})이 내공 {st.length:g} × {st.width:g}m 밖으로 나갑니다")
     if not cfg.align.is_straight:
         raise ValueError("수직구: 선형은 직선이어야 합니다 (수직구 축을 지나는 직선)")
     if abs(cfg.lv(0.0) - cfg.lv(st.length)) > 1e-3:
@@ -181,7 +199,7 @@ def check_shaft(cfg):
             raise ValueError(f"수직구: {st.level_name(n)} 외벽 두께({st.wall_t_at(n):g}m)가 라이닝 두께({sp.lining_t:g}m)보다 얇습니다 "
                              "(외곽 상자가 원을 감싸도록 — 원형 층 외벽 두께 ≥ 라이닝 두께)")
     for i in range(1, st.floors):
-        slab_circle(cfg, st.floor_level(i + 1) - st.mid_t, st.mid_t, False)
+        slab_circle(cfg, st.floor_level(i + 1) - st.mid_t_at(i), st.mid_t_at(i), False)
     check_cuts(cfg)
     if st.roof_t > 0:
         slab_circle(cfg, st.height - st.roof_t, st.roof_t, True)
@@ -224,14 +242,14 @@ def _offset_vertices(cfg, d: float) -> list:
         dl = _norm(a1 - a0)
         m = a0 + dl / 2.0
         lines.append((math.cos(m), math.sin(m), r * math.cos(dl / 2.0) - d))
-    c = cfg.station.length / 2.0
+    c, e = center(cfg)
     out = []
     for k in range(n):
         ux, uy, h = lines[k - 1]
         vx, vy, g = lines[k]
         det = ux * vy - uy * vx
         x, y = (h * vy - uy * g) / det, (ux * g - h * vx) / det
-        out.append((c + x, y))
+        out.append((c + x, e + y))
     return out
 
 

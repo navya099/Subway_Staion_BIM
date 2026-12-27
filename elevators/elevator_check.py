@@ -101,7 +101,7 @@ def check_elevator_layouts(cfg, elevators: list, stairs: list, escalators: list)
         for kind, items in (("계단", stairs), ("에스컬레이터", escalators)):
             for b in items:
                 used = {b.lower_floor, b.lower_floor + 1}
-                if used & _floors(a) and overlap_area(ra, (*b.s_range, *b.t_range)) > 1e-9:
+                if used & _floors(a) and overlap_area(ra, (*(getattr(b, "block_range", None) or b.s_range), *b.t_range)) > 1e-9:
                     raise ValueError(f"엘리베이터 {a.name} 와 {kind} {b.name} 이(가) 평면에서 겹칩니다")
 
 

@@ -36,6 +36,7 @@ class RailPart:
     strips: list = field(default_factory=list)
     material: str = MATERIAL
     tag: str = ""
+    mid: bool = False                # 층 바닥이 아니라 바퀴 사이 층 계단참(공중) 쪽 난간
 
 
 class _Line:

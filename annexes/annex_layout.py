@@ -110,7 +110,7 @@ def sub_config(cfg, spec: AnnexSpec, name: str, pl):
         k = r.floor - pl.floor + 1
         if not 1 <= k <= n:
             raise ValueError(f"부속 박스 {name}: 실 {r.name or r.use} 의 층({st.level_name(r.floor)})이 박스 층({', '.join(names)}) 밖입니다")
-        rooms.append(dataclasses.replace(r, floor=k))
+        rooms.append(dataclasses.replace(r, floor=k, floor_to=None if r.floor_to is None else r.floor_to - pl.floor + 1))
     sub = StationProjectConfig(station=sst, platform=PlatformParameters(plat_thick=0.0),
                                column=ColumnParameters(floors={f: FloorColumnSpec(rows=[]) for f in range(1, n + 1)}), align=al,
                                rooms=rooms, room_settings=rs, finish_settings=cfg.finish_settings,

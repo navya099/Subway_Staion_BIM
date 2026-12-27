@@ -110,7 +110,7 @@ def _ustair_holes(n: int, ustairs) -> list:
     for lay in ustairs:
         d, s0 = lay.spec.direction, lay.spec.s_start
         for p in lay.railing:
-            if p.code != "POST" or lay.lower_floor != (n if p.group == "GUARD_A" else n - 1):
+            if p.code != "POST" or p.mid or lay.lower_floor != (n if p.group == "GUARD_A" else n - 1):
                 continue
             out += [(x.s0, x.s1, *p.t_range) for x in p.strips if d * ((x.s0 + x.s1) / 2.0 - s0) < 0]
     return out

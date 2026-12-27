@@ -125,7 +125,7 @@ def shaft_start(cfg, spec, name: str, what: str) -> tuple:
     """원형 수직구에서 시작하는 통로: 첫 꼭짓점 = 두 번째 꼭짓점에서 수직구 중심으로 가는 선 위, 라이닝 바깥 원에서 폭 = 통로 외곽 폭인
     현의 가운데 (통로 시작면 = 그 현 = 원 다각형 변, 라이닝과 맞닿음). 반환: ((x, y), 라이닝 개구부 (이름, φ0, φ1, [(f0, f1, z0, z1 절대)])).
     개구부 = 통로 내공 모양(바닥 채움 윗면 ~ 천장, v 조각마다 계단식) — 라이닝 안쪽 면에서도 내공 폭이 되도록 반지름 비만큼 벌림"""
-    from shafts.shaft_layout import base_el, circular_floor, lining_chord, radii, world_angle, z_switch
+    from shafts.shaft_layout import base_el, center, circular_floor, lining_chord, radii, world_angle, z_switch
     st, k = cfg.station, spec.floor
     if not isinstance(k, int) or not 1 <= k <= st.floors:
         raise ValueError(f"{what}: 층 번호 {k!r} 이(가) 범위(1 ~ {st.floors})를 벗어납니다")
@@ -141,7 +141,7 @@ def shaft_start(cfg, spec, name: str, what: str) -> tuple:
     if a * g > b + 1e-9:
         raise ValueError(f"{what}: 통로 벽({spec.wall_t:g}m)이 수직구 라이닝에 비해 얇아 라이닝 개구부가 통로 밖으로 나갑니다 "
                          f"— 벽 두께를 {a * (g - 1.0):.3f}m 이상으로 하세요")
-    cx, cy = cfg.to_world(st.length / 2.0, 0.0)
+    cx, cy = cfg.to_world(*center(cfg))
     D = math.hypot(p2[0] - cx, p2[1] - cy)
     if D <= ro + 1e-3:
         raise ValueError(f"{what}: 두 번째 꼭짓점이 수직구 라이닝 안입니다 (중심에서 {D:.2f}m)")

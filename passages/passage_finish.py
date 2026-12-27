@@ -212,11 +212,11 @@ def _host_station(cfg, lay):
     v0 = lay.vertices[0]
     a = lay.spec.half_in
     if lay.shaft:                                          # 원형 수직구: 시작 현 ~ 라이닝 안쪽 면 (그 변은 평평한 벽과 같음)
-        from shafts.shaft_layout import lining_chord, radii
+        from shafts.shaft_layout import center, lining_chord, radii
         wst = lining_chord(cfg, lay.spec.half_out)[1]
-        c = cfg.station.length / 2.0
-        k = (radii(cfg)[0] - 0.5) / math.hypot(v0.s - c, v0.t)
-        rf = room_finish_at(cfg, lay.floor, c + (v0.s - c) * k, v0.t * k)
+        c, d = center(cfg)
+        k = (radii(cfg)[0] - 0.5) / math.hypot(v0.s - c, v0.t - d)
+        rf = room_finish_at(cfg, lay.floor, c + (v0.s - c) * k, d + (v0.t - d) * k)
         face = rf.face if rf is not None and rf.wall_t > 0 else 0.0
         return wst, face, (rf.wall_t if rf is not None else 0.0), _back_of(rf)
     inner = inner_min(cfg, lay.floor, lay.side, v0.s - a, v0.s + a)

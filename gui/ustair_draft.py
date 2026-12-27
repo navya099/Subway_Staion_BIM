@@ -1,9 +1,9 @@
 """U자 꺾임 계단(특별피난계단) 입력의 화면 비의존 모델 (계단 탭) — 문자열 초안 → UStairSpec"""
-import math
 from dataclasses import dataclass
 
 from gui.column_draft import _num
 from gui.stair_draft import DIRECTIONS, UP_PLUS, _DIR
+from stairs.ustair_layout import turn_risers
 from stairs.ustair_spec import UStairSpec
 
 _SPEC = UStairSpec()
@@ -35,6 +35,7 @@ class UStairDraft:
     landing_len: str = f"{_SPEC.landing_len:g}"
     waist_t: str = f"{_SPEC.waist_t:g}"
     headroom: str = f"{_SPEC.headroom:g}"
+    flight_rise_max: str = ""                 # 런 높이 상한 (비우면 층마다 두 런 — 주면 여러 바퀴)
     enclose: bool = True                      # 계단실 벽·부속실 (자동 실 — GUI 기본 켬, 옛 프로젝트도)
     front_len: str = ""                       # 층 계단참 길이 (비우면 런 폭)
     vestibule_len: str = f"{_SPEC.vestibule_len:g}"
@@ -51,7 +52,8 @@ class UStairDraft:
             raise ValueError(f"{where}: 둘째 런 쪽이 올바르지 않습니다 ('{self.turn}')")
         vals = {a: _num(getattr(self, a), where, lb, positive=a != "gap", nonneg=a == "gap") for a, lb in NUM_FIELDS}
         front = str(self.front_len).strip()
-        extra = dict(enclose=bool(self.enclose), front_len=_num(front, where, "층 계단참 길이", positive=True) if front else None,
+        rise = str(self.flight_rise_max).strip()
+        extra = dict(flight_rise_max=_num(rise, where, "런 높이 상한", positive=True) if rise else None, enclose=bool(self.enclose), front_len=_num(front, where, "층 계단참 길이", positive=True) if front else None,
                      vestibule_len=_num(self.vestibule_len, where, "부속실 길이", nonneg=True),
                      door_w=_num(self.door_w, where, "방화문 폭", positive=True),
                      door_h=_num(self.door_h, where, "방화문 높이", positive=True),
@@ -94,9 +96,11 @@ def preview(it: UStairDraft, heights: list, start_station: float) -> str:
         return "→ 층 높이를 확인하세요"
     parts = []
     for h in sorted(set(hs)):
-        n = max(1, math.ceil(h / sp.riser_max - 1e-9))
-        na = (n + 1) // 2
-        parts.append(f"층 높이 {h:g}: {n}단 ({na}+{n - na}), 계단실 길이 {na * sp.tread + sp.landing_len:.2f}m")
+        try:
+            m, n, na, nbs = turn_risers(sp, h, sp.name)
+        except ValueError as e:
+            return f"→ {e}"
+        parts.append(f"층 높이 {h:g}: {n}단 ({na}+{nbs[0]}{f' × {m}바퀴' if m > 1 else ''}), 계단실 길이 {na * sp.tread + sp.landing_len:.2f}m")
     sta = sp.s_start + start_station
     enc = ""
     if sp.enclose:

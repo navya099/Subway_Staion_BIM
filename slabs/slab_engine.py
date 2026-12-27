@@ -54,21 +54,22 @@ class SlabEngine:
         defs = [(SlabKind.FLOOR, 1, -p.floor_t, p.floor_t, -w1, L + w1, -hw - w1, hw + w1)]          # 최하층 외곽
         for i in range(1, p.floors):              # 중간층 바닥 슬래브: 상면이 윗층 바닥 높이, 내공 영역 전체
             hm = p.width_at(i) / 2.0 if is_tunnel(self.cfg) else hw    # 터널: 가운데 = 아래층 내공 폭 (그 밖은 날개)
-            defs.append((SlabKind.MID, i + 1, p.floor_level(i + 1) - p.mid_t, p.mid_t, 0.0, L, -hm, hm))
+            defs.append((SlabKind.MID, i + 1, p.floor_level(i + 1) - p.mid_t_at(i), p.mid_t_at(i), 0.0, L, -hm, hm))
         if is_tunnel(self.cfg):           # 터널 단면: 바닥 = 아치 내공 바닥 폭 × 단부 막이까지, 천장 슬래브 없음 (그 위는 라이닝)
             a, w = tunnel_section(self.cfg).half, end_t(self.cfg)
             defs[0] = (SlabKind.FLOOR, 1, -p.floor_t, p.floor_t, -w, L + w, -a, a)
             return defs
-        from shafts.shaft_layout import is_shaft, slab_circle
+        from shafts.shaft_layout import center, is_shaft, slab_circle
         if is_shaft(self.cfg):            # 원형 수직구: 원형 구간 바닥·천장 = 라이닝 바깥 원 (외곽 사각형에서 귀를 뺌), 천장 두께 0 = 없음
+            cs, ct = center(self.cfg)
             r = slab_circle(self.cfg, -p.floor_t, p.floor_t, True)
             if r is not None:
-                defs[0] = (SlabKind.FLOOR, 1, -p.floor_t, p.floor_t, L / 2.0 - r, L / 2.0 + r, -r, r)
+                defs[0] = (SlabKind.FLOOR, 1, -p.floor_t, p.floor_t, cs - r, cs + r, ct - r, ct + r)
             if p.roof_t <= 0:
                 return defs
             r = slab_circle(self.cfg, p.height - p.roof_t, p.roof_t, True)
             if r is not None:
-                defs.append((SlabKind.ROOF, p.floors, p.height - p.roof_t, p.roof_t, L / 2.0 - r, L / 2.0 + r, -r, r))
+                defs.append((SlabKind.ROOF, p.floors, p.height - p.roof_t, p.roof_t, cs - r, cs + r, ct - r, ct + r))
                 return defs
         defs.append((SlabKind.ROOF, p.floors, p.height - p.roof_t, p.roof_t, -wn, L + wn, -hw - wn, hw + wn))   # 최상층 외곽
         return defs
@@ -84,9 +85,9 @@ class SlabEngine:
             up0, up1 = p.s_outer(i + 1)
             c0, c1 = p.s_clear(i)
             mid = clip_s(mid_slab_traps(self.cfg, i), max(c0, up0), min(c1, up1))
-            z_mid = p.floor_level(i + 1) - p.mid_t
+            z_mid = p.floor_level(i + 1) - p.mid_t_at(i)
             if mid:
-                defs.append((SlabKind.MID, i + 1, i, z_mid, p.mid_t, mid))
+                defs.append((SlabKind.MID, i + 1, i, z_mid, p.mid_t_at(i), mid))
             ex = [t for a, b in exposed(self.cfg, i) for t in outline_traps(self.cfg, i, a, b)]
             if ex:
                 defs.append((SlabKind.ROOF, i, i, z_mid, p.roof_t, ex))
@@ -124,7 +125,7 @@ class SlabEngine:
     def _build_slab_bim_objects(self):
         p = self.sp
         from shafts.shaft_layout import is_shaft
-        if min(p.floor_t, p.mid_t) <= 0 or p.roof_t < 0 or (p.roof_t == 0 and not is_shaft(self.cfg)):
+        if min(p.floor_t, p.mid_t, *(p.mid_t_at(i) for i in range(1, p.floors))) <= 0 or p.roof_t < 0 or (p.roof_t == 0 and not is_shaft(self.cfg)):
             raise ValueError("슬래브 두께는 0보다 커야 합니다.")
         if any(p.clear_height(n) <= 0 for n in range(1, p.floors + 1)):
             raise ValueError("층 높이가 위쪽 슬래브 두께보다 작거나 같습니다.")

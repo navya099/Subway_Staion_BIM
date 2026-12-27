@@ -16,7 +16,7 @@ from openings.opening_check import check_openings
 from passages.passage_check import check_passage_layouts, layout_passages
 from platforms.platform_params import PlatformParameters
 from rooms.room_check import check_room_layouts, layout_rooms
-from rooms.room_spec import RoomSettings, snap_rooms_to_clear
+from rooms.room_spec import RoomSettings, expand_floors, snap_rooms_to_clear
 from stairs.stair_check import check_stair_layouts, layout_stairs
 from ventilations.vent_check import check_vent_layouts, layout_vents
 from tactiles.tactile_layout import check_tactile
@@ -156,6 +156,7 @@ class StationProjectConfig:
         if is_tunnel(self):
             check_tunnel(self)                                                  # 아치 제원·내공 박스가 아치 안·미지원 기능
         self.rooms = [r for r in self.rooms if not getattr(r, "auto", "")]      # 자동 실(계단 옆 벽체)은 아래에서 다시 만듦
+        self.rooms += expand_floors(self.rooms, self.station)                   # 여러 층에 걸친 실 (floor_to)
         self.rooms = snap_rooms_to_clear(self.rooms, self.station, self.room_settings, self)
         from config.layout_cache import ATTR
         setattr(self, ATTR, {})                                                 # 배치 캐시 켬 (입력이 바뀌면 비움)

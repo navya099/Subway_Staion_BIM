@@ -88,7 +88,7 @@ def slab_ranges(st) -> dict:
     out = {0: (-st.floor_t, 0.0), st.floors: (st.height - st.roof_t, st.height)}
     for i in range(1, st.floors):
         top = st.floor_level(i + 1)
-        out[i] = (top - st.mid_t, top)
+        out[i] = (top - st.mid_t_at(i), top)
     if st.upper is not None:                                       # 수직구 위 정거장: 그 바닥 슬래브 = 층수, 그 위 슬래브 = 층수 + 1
         F = st.floors + 1
         out[st.floors] = (st.soffit_level(st.floors), st.arrive_level(F))

@@ -3,7 +3,7 @@ from tkinter import ttk
 from gui import pick_buttons as PB
 
 from gui.column_draft import level_name
-from gui.room_draft import (B_SEPARATION, BOUNDARY_LABELS, DOOR_HINGE_LABELS, DOOR_KIND_LABELS, DOOR_SIDE_LABELS, DOOR_SWING_LABELS, DoorDraft, RoomDraft,
+from gui.room_draft import (B_CONCRETE, B_PARTITION, SAME_FLOOR, BOUNDARY_LABELS, DOOR_HINGE_LABELS, DOOR_KIND_LABELS, DOOR_SIDE_LABELS, DOOR_SWING_LABELS, DoorDraft, RoomDraft,
                             RoomDrafts, door_center_label, preview)
 from rooms.room_spec import ROOM_USES, RoomSettings
 
@@ -170,15 +170,22 @@ class RoomTab:
         self.drafts.items[idx].finish = name
         self.refresh_info()
 
+    def set_floor_to(self, idx, floor_n: int):
+        """같은 실을 이 층까지 위로 되풀이 (0 = 이 층만)"""
+        self.drafts.items[idx].floor_to = floor_n
+        self.refresh_info()
+
     def set_boundary(self, idx, label: str):
         self.drafts.items[idx].boundary = label
+        if label == B_CONCRETE and self.drafts.items[idx].sep_t.strip() in ("", "0"):
+            self._vars[(idx, "sep_t")].set("0.4")            # 콘크리트 내벽은 두께가 있어야 함
         self._sync_sep(idx)
         self.refresh_info()
 
     def _sync_sep(self, idx):
         e = getattr(self, "_sep_entries", {}).get(idx)
         if e is not None:
-            e.configure(state="normal" if self.drafts.items[idx].boundary == B_SEPARATION else "disabled")
+            e.configure(state="normal" if self.drafts.items[idx].boundary != B_PARTITION else "disabled")
 
     def set_default_use(self, floor_n: int, use: str):
         self.drafts.settings.default_uses[str(floor_n)] = use
@@ -243,6 +250,12 @@ class RoomTab:
         fc.bind("<<ComboboxSelected>>", lambda e, c=fc, k=i: self.set_floor(k, c.current() + 1))
         fc.pack(side="left", padx=(2, 6))
         self._combos[(i, "floor")] = fc
+        tk.Label(top, text="~", font=FONT).pack(side="left")
+        tc = ttk.Combobox(top, values=[SAME_FLOOR] + floors, state="readonly", width=7, font=FONT)
+        tc.current(it.floor_to if it.floor < it.floor_to <= len(floors) else 0)
+        tc.bind("<<ComboboxSelected>>", lambda e, c=tc, k=i: self.set_floor_to(k, c.current()))
+        tc.pack(side="left", padx=(0, 6))
+        self._combos[(i, "floor_to")] = tc
         tk.Label(top, text="용도", font=FONT).pack(side="left")
         uvar = tk.StringVar(value=it.use)
         self._vars[(i, "use")] = uvar
@@ -274,12 +287,12 @@ class RoomTab:
         row = tk.Frame(box)
         row.pack(fill="x", pady=(4, 0))
         tk.Label(row, text="경계", font=FONT).pack(side="left")
-        bc = ttk.Combobox(row, values=BOUNDARY_LABELS, state="readonly", width=8, font=FONT)
+        bc = ttk.Combobox(row, values=BOUNDARY_LABELS, state="readonly", width=12, font=FONT)
         bc.set(it.boundary if it.boundary in BOUNDARY_LABELS else BOUNDARY_LABELS[0])
         bc.bind("<<ComboboxSelected>>", lambda e, c=bc, k=i: self.set_boundary(k, c.get()))
         bc.pack(side="left", padx=(2, 8))
         self._combos[(i, "boundary")] = bc
-        tk.Label(row, text="구획분리 두께 (0 = 가상 경계선)", font=FONT).pack(side="left")
+        tk.Label(row, text="두께 (구획분리 0 = 가상 경계선)", font=FONT).pack(side="left")
         se = self._entry(row, it, "sep_t", (i, "sep_t"), 5)
         se.pack(side="left", padx=(2, 0))
         self._sep_entries[i] = se

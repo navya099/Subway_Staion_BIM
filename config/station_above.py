@@ -107,13 +107,14 @@ def find_above(A, stations, label):
     ast = A.station
     if ast.section != "shaft":
         return None
+    from shafts.shaft_layout import center
     c = ast.length / 2.0
     for B in stations:
         bst = B.station
         if B is A or bst.section != "box":
             continue
         try:
-            sb, tb = B.to_station(*A.to_world(c, 0.0))
+            sb, tb = B.to_station(*A.to_world(*center(A)))
         except ValueError:
             continue
         if not (0.0 <= sb <= bst.length and abs(tb) <= bst.width / 2.0):

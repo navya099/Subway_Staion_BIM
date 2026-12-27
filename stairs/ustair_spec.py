@@ -34,6 +34,8 @@ class UStairSpec:
         gap: 두 줄 사이 폭 (m, 0 이상)
         riser_max / tread / waist_t / headroom: 직선 계단과 같음 (단수 = 올림(층 높이 / 단높이 상한), 두 런에 나눔)
         landing_len: 반층 계단참 길이 (m, s 방향)
+        flight_rise_max: 런 하나의 높이 상한 (m). 주면 층마다 여러 바퀴를 돌아 오름 (바퀴 사이에 첫 챌판 앞 공중 계단참,
+            길이 = 층 계단참 길이). None = 층마다 한 바퀴(두 런)
         enclose: 계단실 벽·부속실 (층마다 자동 실 — 계단실 '특별피난계단' + 첫 챌판 앞 부속실 '부속실', 칸막이벽·방화문)
         front_len: 계단실 안 층 계단참 길이 (첫 챌판 앞, None = 런 폭)
         vestibule_len: 부속실 길이 (s 방향, 0 = 부속실 없음 — 계단실 앞 벽에 바로 방화문)
@@ -54,6 +56,7 @@ class UStairSpec:
     riser_max: float = 0.18
     tread: float = 0.28
     landing_len: float = 1.4
+    flight_rise_max: Optional[float] = None
     waist_t: float = 0.2
     headroom: float = 2.1
     enclose: bool = False

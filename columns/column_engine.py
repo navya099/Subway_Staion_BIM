@@ -56,7 +56,7 @@ class ColumnEngine:
             z_bot = floor_top_z + p.floor_level(floor_n)
         # 상단: 최상층 = 천장 슬래브 하면, 그 외 = 위 중간층 바닥 슬래브 하면
         if floor_n < p.floors:
-            z_top = floor_top_z + p.floor_level(floor_n + 1) - p.mid_t
+            z_top = floor_top_z + p.floor_level(floor_n + 1) - p.mid_t_at(floor_n)
         else:
             z_top = floor_top_z + p.height - p.roof_t
         return z_bot, z_top

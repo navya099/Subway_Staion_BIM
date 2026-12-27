@@ -247,10 +247,10 @@ def shaft_walls(cfg, n: int, openings: list, stairs: list, escalators: list) -> 
         lo, hi = min(x.t_range[0] - c for x, c in zip(lays, sc)), max(x.t_range[1] + c for x, c in zip(lays, sc))
         mid = (o.s_start + o.s_end) / 2.0
         if o.t_hi > hi + 1e-5:
-            up = st.arrive_level(n + 1) + floor_ffl_at(cfg, n + 1, mid, o.t_hi + 0.01)
+            up = st.slab_top(n) + floor_ffl_at(cfg, n + 1, mid, o.t_hi + 0.01)
             out.append((o.s_start, o.s_end, 1, up, hi, o.t_hi))
         if o.t_lo < lo - 1e-5:
-            up = st.arrive_level(n + 1) + floor_ffl_at(cfg, n + 1, mid, o.t_lo - 0.01)
+            up = st.slab_top(n) + floor_ffl_at(cfg, n + 1, mid, o.t_lo - 0.01)
             out.append((o.s_start, o.s_end, -1, up, o.t_lo, lo))
     return out
 

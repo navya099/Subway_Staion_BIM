@@ -190,6 +190,7 @@ def layout_tactile(cfg, columns=()) -> list:
     openings = cfg.all_openings()
     stairs, escs, evs = list(cfg.stair_layouts()), list(cfg.escalator_layouts()), list(cfg.elevator_layouts())
     from config.station_above import guests
+    from elevators.ext_ev import inside_shafts
     got = guests(cfg)                                     # 아래 수직구에서 바닥층으로 올라온 설비
     out = []
     for n in range(1, st.floors + 1):
@@ -209,6 +210,7 @@ def layout_tactile(cfg, columns=()) -> list:
         holes += [ev.outer_rect() for ev in evs if ev.lower_floor <= n <= ev.upper_floor]
         holes += [(*x.s_range, *x.t_range) for x in stairs + escs if x.lower_floor == n]
         holes += _ustair_holes(n, cfg.ustair_layouts())
+        holes += [x.rect for x in inside_shafts(cfg) if x.lower_floor <= n]
         holes += [x.rect for x in got.shafts] + got.tactile_holes if n == 1 else []
         holes += [(o.s_start, o.s_end, o.t_lo, o.t_hi) for o in openings if n - 1 in o.slabs]
         from railings.railing_layout import railing_footprints

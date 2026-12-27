@@ -150,7 +150,7 @@ def layout_signs(cfg) -> list:
                                          NAMEPLATE, 1, s, side * face, normal, w, ss.plate_h, ss.plate_t, z0, True,
                                          {"right_plus": right_plus}))
     # ---- 타는 곳: 승강장으로 내려가는 계단·에스컬레이터 위층 도착 끝
-    if ss.boarding:
+    if ss.boarding and cfg.station.floors > 1:                # 1층 건물에서 오르는 것은 지붕 위 중층·위 정거장으로 감
         dirs = _directions(cfg)
         ends = [(lay.name, lay.s_at(lay.length + ss.hang_offset), lay.spec.direction, sum(lay.t_range) / 2.0)
                 for lay in cfg.stair_layouts() if lay.lower_floor == 1]

@@ -10,7 +10,8 @@ HOST_PASSAGE = "출구통로 옆"
 HOST_WALL = "본체 측벽 옆"
 HOST_ENTRANCE = "출입구 좌표"
 HOST_STATION = "정거장 좌표"
-HOSTS = {HOST_PASSAGE: "passage", HOST_WALL: "wall", HOST_ENTRANCE: "entrance", HOST_STATION: "station"}
+HOST_INSIDE = "정거장 안"
+HOSTS = {HOST_PASSAGE: "passage", HOST_WALL: "wall", HOST_ENTRANCE: "entrance", HOST_STATION: "station", HOST_INSIDE: "inside"}
 HOST_LABELS = list(HOSTS)
 SIDES = {"왼쪽 (+)": 1, "오른쪽 (−)": -1}
 SIDE_LABELS = list(SIDES)
@@ -27,6 +28,7 @@ LOW_LABELS = list(LOW_FINISHES)
 PLACE_FIELDS = {HOST_PASSAGE: [("along", "통로 거리(m)")],
                 HOST_WALL: [("sta", "중심 STA")],
                 HOST_ENTRANCE: [("u", "u"), ("t", "t"), ("low_z", "지하 EL(비우면 통로 끝 바닥)")],
+                HOST_INSIDE: [("sta", "중심 STA"), ("t", "t")],
                 HOST_STATION: [("sta", "중심 STA"), ("t", "t"), ("low_z", "지하 EL")]}
 
 
@@ -39,7 +41,7 @@ class ExtEvDraft:
     host_name: str = ""
     along: str = "6"
     side: str = SIDE_LABELS[0]
-    floor: int = 2                        # 본체 측벽 옆: 문이 나는 층 (1 = 최하층)
+    floor: int = 2                        # 본체 측벽 옆·정거장 안: 문이 나는 층 (1 = 최하층)
     u: str = "0"
     sta: str = "0"
     t: str = "0"
@@ -80,6 +82,9 @@ class ExtEvDraft:
                              host_side=SIDES[self.side], **v)
         if self.host == HOST_WALL:                                 # 지하 문 = 본체 쪽, 지하 바닥 = 그 자리 바닥 마감면
             return ExtEvSpec(u=_num(self.sta, where, "중심 측점") - start_station, floor=int(self.floor), host_side=SIDES[self.side], **v)
+        if self.host == HOST_INSIDE:                               # 승강로가 본체 천장을 지나 지상으로, 지하 바닥 = 그 자리 바닥 마감면
+            return ExtEvSpec(u=_num(self.sta, where, "중심 측점") - start_station, t=_num(self.t, where, "t 위치"), floor=int(self.floor),
+                             low_face=None if self.low_face == SAME_FACE else self.low_face, **v)
         v.update(t=_num(self.t, where, "t 위치"), low_z=blank(self.low_z, "지하 EL"),
                  low_face=None if self.low_face == SAME_FACE else self.low_face)
         if self.host == HOST_ENTRANCE:
@@ -121,6 +126,8 @@ def preview(it: ExtEvDraft, start_station: float) -> str:
         return f"→ {sp.host_name or '출구통로'} 시작에서 {sp.along:g}m, {'왼쪽' if sp.host_side > 0 else '오른쪽'} 벽 공유 · 지하 문 = 통로 쪽 · {size}"
     if sp.host == "wall":
         return f"→ STA {sp.u + start_station:.2f} {'왼쪽(+t)' if sp.host_side > 0 else '오른쪽(−t)'} 본체 측벽 공유 · 지하 문 = 본체 쪽 · {size}"
+    if sp.host == "inside":
+        return f"→ STA {sp.u + start_station:.2f}, t {sp.t:g} 정거장 안 (천장 슬래브 자동 개구부) · 지하 문 {sp.low_face or sp.face} · {size}"
     if sp.host == "entrance":
         return f"→ {sp.host_name or '출입구'} 좌표 u {sp.u:g}, t {sp.t:g} · 지하 문 {sp.low_face or sp.face} · {size}"
     return f"→ STA {sp.u + start_station:.2f}, t {sp.t:g} (u = 선형 진행방향) · 지하 문 {sp.low_face or sp.face} · {size}"

@@ -112,6 +112,8 @@ def element_materials(engine) -> dict:
     ent_fin = [f for en in (ents_.entrances if ents_ is not None else [])
                for f in (en.stair.finishes if en.stair is not None else []) + en.finishes
                + [e for e in en.elements if e.kind in ("PAVE", "LANDFIN", "ARCH")]]   # 출입구 계단·내부 마감·앞마당 포장·승강구 마감
+    rx = getattr(engine, "roof_exits", None)
+    ent_fin = ent_fin + [e for x in (rx.exits if rx is not None else []) for e in x.elements if e.kind == "PAVE"]      # 지붕 위 출입구 앞마당 포장
     for e in (engine.finishes.all_elements() + (tactile.elements if tactile is not None else []) + stair_fin
               + (pfin.elements if pfin is not None else []) + ent_fin):
         put(e, finish_material(e.material))

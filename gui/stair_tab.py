@@ -6,7 +6,7 @@ from gui.stair_draft import DIRECTIONS, StairDraft, StairDrafts, preview
 from gui.enclosure_draft import NUM_FIELDS as ENC_NUM, EnclosureDraft, preview as enc_preview
 from gui.smoke_draft import NUM_FIELDS as SMOKE_NUM, SmokeDraft, preview as smoke_preview
 from gui.ustair_draft import ENC_FIELDS as U_ENC, NUM_FIELDS as U_NUM, TURNS, UStairDraft, UStairDrafts, preview as u_preview
-from gui.upper_stop import climb_choices, stop_count, stop_list
+from gui.upper_stop import ABOVE, climb_choices, climb_height, climb_stops, stop_count, stop_list
 from gui.railing_draft import NUM_FIELDS as RAIL_NUM, TEXT_FIELDS as RAIL_TEXT, RailingDraft, preview as rail_preview
 
 FONT = ("Malgun Gothic", 9)
@@ -45,6 +45,7 @@ class StairTab:
         self.entries['ustair_drafts'] = self.ustairs
         self._u_info = []                               # (StringVar, UStairDraft)
         self.floor_count = self.stop_count = 0
+        self.top_name = ABOVE                # 최상층 위로 오를 때 도착 이름
         self._vars = {}            # 테스트/갱신용: (번호, 필드) → StringVar
         self._info_vars = []       # (StringVar, StairDraft) 미리보기
         self._combos = {}          # (번호, 'floor'|'direction') → Combobox
@@ -107,12 +108,12 @@ class StairTab:
         n = self._read_floor_count()
         if n is None:
             n = self.floor_count or 1
-        stops = stop_count(self.entries, n)                  # 수직구면 '위 정거장' 까지
-        if (n, stops) == (self.floor_count, self.stop_count):
+        stops, top = climb_stops(self.entries, n)            # 수직구면 '위 정거장', 지붕 위 출입구가 있으면 '중층' 까지
+        if (n, stops, top) == (self.floor_count, self.stop_count, self.top_name):
             return
         self.drafts.ensure_floors(stops)
-        self.ustairs.ensure_floors(stops)
-        self.floor_count, self.stop_count = n, stops
+        self.ustairs.ensure_floors(stop_count(self.entries, n))
+        self.floor_count, self.stop_count, self.top_name = n, stops, top
         self.render()
 
     def _start_station(self) -> float:
@@ -128,7 +129,7 @@ class StairTab:
             return None
 
     def floor_choices(self) -> list[str]:
-        return climb_choices(self.floor_count, self.stop_count)
+        return climb_choices(self.floor_count, self.stop_count, self.top_name)
 
     # ------------------------------------------------------------------ 편집 동작
     def add_stair(self):
@@ -248,7 +249,7 @@ class StairTab:
         top.pack(fill="x")
         tk.Label(top, text="이름", font=FONT).pack(side="left")
         self._entry(top, it, "name", ("u", i, "name"), width=6).pack(side="left", padx=(2, 6))
-        names = stop_list(self.floor_count, self.stop_count)
+        names = stop_list(self.floor_count, stop_count(self.entries, self.floor_count))
         for attr, label in (("lower_floor", "층"), ("upper_floor", "~")):
             tk.Label(top, text=label, font=FONT).pack(side="left")
             c = ttk.Combobox(top, values=names, state="readonly", width=6, font=FONT)
@@ -415,5 +416,5 @@ class StairTab:
         for var, it in getattr(self, "_u_info", []):
             var.set(u_preview(it, heights, start))
         for var, it in self._info_vars:
-            h = self._floor_height(it.lower_floor)
+            h = climb_height(self.entries, self.floor_count, it.lower_floor, self._floor_height(it.lower_floor))
             var.set("→ 층 높이를 확인하세요" if h is None or h <= 0 else preview(it, h, start))

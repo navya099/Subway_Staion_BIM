@@ -546,8 +546,9 @@ class IFCExporter:
             storey = self.storeys[ent.level]
             asm = self.file.create_entity(
                 "IfcElementAssembly", GlobalId=ifcopenshell.guid.compress(uuid.UUID(ent.guid).hex), Name=ent.name,
-                Description=f"{ent.level} {ent.family_name} (통로 {ent.passage})",
+                Description=f"{ent.level} {ent.family_name}" + (f" (통로 {ent.passage})" if ent.passage else ""),
                 ObjectType="INCLINE_SHAFT" if getattr(ent.layout, "incline", False) else
+                "ROOF_EXIT_LEG" if getattr(ent.layout, "roof_exit", False) else
                 ("PASSAGE_STAIR" if getattr(ent.layout, "stair_segment", False) else "ENTRANCE"),
                 ObjectPlacement=self._frame_placement(ent.frame), PredefinedType="USERDEFINED")
             members = []
@@ -609,6 +610,27 @@ class IFCExporter:
                                     RelatedObjects=members)
             self.file.create_entity("IfcRelContainedInSpatialStructure", GlobalId=ifcopenshell.guid.new(),
                                     RelatingStructure=storey, RelatedElements=[asm])
+
+    def export_roof_exits(self, engine):
+        """지붕 위 출입구: IfcElementAssembly(USERDEFINED ROOF_EXIT) ⊃ 외곽 벽·중층 슬래브·받침벽·도착 슬래브·앞마당 (면 집합), 최상층 storey"""
+        from roofexits.roofexit_engine import ROOF_EXIT
+        for x in engine.exits:
+            asm = self.file.create_entity(
+                "IfcElementAssembly", GlobalId=ifcopenshell.guid.compress(uuid.UUID(x.guid).hex), Name=x.name,
+                Description=f"{x.level} {x.family_name}", ObjectType="ROOF_EXIT", ObjectPlacement=self._placement(),
+                PredefinedType="USERDEFINED")
+            members = []
+            for e in x.elements:
+                entity, pre = ROOF_EXIT[e.kind][2]
+                el = self.file.create_entity(
+                    entity, GlobalId=ifcopenshell.guid.compress(uuid.UUID(e.guid).hex), Name=e.name, Description=e.family_name,
+                    ObjectType=e.type_name, ObjectPlacement=self._placement(),
+                    Representation=self._product_shape([self._face_set(p.faces()) for p in e.pieces], "Tessellation"), PredefinedType=pre)
+                self._assign_material(el, e.material)
+                members.append(el)
+            self.file.create_entity("IfcRelAggregates", GlobalId=ifcopenshell.guid.new(), RelatingObject=asm, RelatedObjects=members)
+            self.file.create_entity("IfcRelContainedInSpatialStructure", GlobalId=ifcopenshell.guid.new(),
+                                    RelatingStructure=self.storeys[x.level], RelatedElements=[asm])
 
     def export_ext_evs(self, engine):
         """외부 엘리베이터: 지하 정지 층 storey 에 IfcElementAssembly(ELEVATOR) ⊃ 승강로·박스·기단 부재 +

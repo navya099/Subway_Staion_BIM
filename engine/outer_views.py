@@ -117,6 +117,12 @@ def ext_ev_solids(x) -> list:
     return out
 
 
+def roof_exit_solids(x) -> list:
+    """지붕 위 출입구 구조 평면 조각 (버림 제외)"""
+    return [Solid(e.name, "PLAN_FINISH" if e.kind == "PAVE" else "PLAN_PASSAGE", p.faces())
+            for e in x.elements if e.kind not in ("LEAN", "SUPPORT", "LANDWALL") for p in e.pieces]
+
+
 def vent_solids(vt) -> list:
     return [Solid(e.name, "PLAN_VENT", p.faces()) for e in vt.elements + vt.grills for p in e.pieces]
 
@@ -129,7 +135,7 @@ def ground_floor(cfg) -> int:
 
 def has_ground(cfg) -> bool:
     """지상에 나오는 구조물(출입구·외부 EV·수직구로 끝나는 환기구)이 있는가"""
-    return bool(getattr(cfg, "entrances", None) or getattr(cfg, "ext_evs", None)
+    return bool(getattr(cfg, "entrances", None) or getattr(cfg, "roof_exits", None) or getattr(cfg, "ext_evs", None)
                 or any(v.grill_at_shaft for v in cfg.vent_layouts()))
 
 
@@ -147,12 +153,19 @@ def _objects(engine) -> list:
             lay = ent.layout
             out.append((f"{ent.name} INCLINE", entrance_solids(ent), ent.floor, lay.ground, lay.ground, lay.host_s))
             continue
+        if getattr(ent.layout, "roof_exit", False):         # 지붕 위 출입구 지상 구간: 지상 평면에만
+            lay = ent.layout
+            out.append((ent.name, entrance_solids(ent), ground_floor(cfg), lay.ground, lay.ground, 0.0))
+            continue
         s0 = by_name[ent.passage].vertices[0].s if ent.passage in by_name else 0.0
         out.append((f"{ent.name} ENTRANCE", entrance_solids(ent), ent.floor, ent.layout.z_floor, ent.layout.ground, s0))
     for x in engine.ext_evs.ext_evs:
         c = x.layout
         s0 = cfg.to_station(*x.frame.to_world((c.outer[0] + c.outer[1]) / 2.0, (c.outer[2] + c.outer[3]) / 2.0))[0]
         out.append((f"{x.name} EV", ext_ev_solids(x), c.floor, x.stops[1], c.ground, s0))
+    rx = getattr(engine, "roof_exits", None)
+    for x in (rx.exits if rx is not None else []):
+        out.append((f"{x.name} ROOF EXIT", roof_exit_solids(x), ground_floor(cfg), x.layout.exit_level, x.layout.ground, x.layout.host_s))
     return out
 
 
@@ -364,6 +377,8 @@ def profile_outer_items(engine, sides: str = OUTER_BOTH) -> list:
         mem += [(p.name, f) for p in (ent.stair.parts if ent.stair is not None else []) for f in _strips(ent.frame, p)]
         if getattr(ent.layout, "incline", False):
             groups.append((f"{ent.name} INCLINE", ent.layout.attach_side, mem))
+        elif getattr(ent.layout, "roof_exit", False):
+            groups.append((ent.name, side_of(cfg.to_station(ent.frame.px, ent.frame.py)[1]), mem))
         else:
             groups.append((f"{ent.name} ENTRANCE", side_of(by_name[ent.passage].vertices[0].t), mem))
     for x in engine.ext_evs.ext_evs:
@@ -372,6 +387,10 @@ def profile_outer_items(engine, sides: str = OUTER_BOTH) -> list:
         mem = [(e.name, f) for e in x.elements if e.kind not in ("SIGN", "SIGN_FACE", "SPIDER", "GIRT")
                for f in _strips(e.frame, e) + [p.faces() for p in e.pieces]]
         groups.append((f"{x.name} EV", side_of(t), mem))
+    rx = getattr(engine, "roof_exits", None)
+    for x in (rx.exits if rx is not None else []):
+        t = sum(q[1] for q in x.layout.inner) / len(x.layout.inner)
+        groups.append((f"{x.name} ROOF EXIT", side_of(t), [(e.name, p.faces()) for e in x.elements if e.kind != "LEAN" for p in e.pieces]))
     ax = getattr(engine, "annexes", None)
     for a in (ax.annexes if ax is not None else []):              # 부속 박스: 벽·슬래브 (붙는 쪽 = 본체 측벽 쪽, 통로 끝이면 통로 쪽)
         pl = a.layout.place

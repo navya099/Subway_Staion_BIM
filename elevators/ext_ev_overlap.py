@@ -177,9 +177,12 @@ def check_ext_ev_overlaps(cfg, layouts: list):
     targets += [(f"출입구 {e.name}", entrance_solids(e)) for e in cfg.entrance_layouts()]
     targets += [(f"환기구 {v.name}", [Convex("덕트", q.faces()) for q in v.pieces()]) for v in cfg.vent_layouts()]
     solids = [(x.name, ev_solids(x)) for x in layouts]
+    from roofexits.roofexit_layout import layout_roof_exits, roof_exit_solids
+    targets += [(f"지붕 위 출입구 {x.name}", roof_exit_solids(x)) for x in layout_roof_exits(cfg)]
     for i, (name, mine) in enumerate(solids):
         tol = TOL + layouts[i].body_tol                            # 곡선 본체 벽에 붙는 곧은 EV 면
-        for what, others in targets + [(f"외부 엘리베이터 {n}", s) for n, s in solids[:i]]:
+        body = layouts[i].host != "inside"                       # 정거장 안: 본체 슬래브 개구부를 지나감 (평면 검사는 오프닝·승강로가)
+        for what, others in targets[0 if body else 1:] + [(f"외부 엘리베이터 {n}", s) for n, s in solids[:i]]:
             hit = _hit(mine, others, tol if what == "정거장 본체" else TOL)
             if hit:
                 raise ValueError(f"외부 엘리베이터 {name}: {hit[0]} 이(가) {what} ({hit[1]}) 와(과) 겹칩니다")

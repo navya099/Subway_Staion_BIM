@@ -49,6 +49,7 @@ class StairLayout:
     opening: OpeningSpec
     finish: list = field(default_factory=list)     # 계단 마감 FinishPart (stairs.stair_finish, 마감을 켜고 계단 마감을 쓸 때)
     finish_base: float = None        # 마감을 쓰면 아래층 바닥 마감면 높이 (base_level 기준 FL 상대, 디딤판 높이 기준)
+    mid_open: tuple = None           # 지붕 위 출입구 중층 슬래브 개구부 (s0, s1) — 중층으로 오르는 계단만
 
     @property
     def landings(self) -> int:
@@ -271,7 +272,15 @@ def layout_stair(cfg, spec, name: str) -> StairLayout:
         for ua, ub, zt in p.surfaces:
             if min(elev(ua, z_head), elev(ub, z_head)) - zt < spec.headroom - 1e-9:
                 u_open = min(u_open, ua)
-    s_lo, s_hi = sorted((s_at(u_open), s_at(length)))
+    mid_open, u_shut = None, length
+    if st.roof_climb(k):                                 # 지붕 위 출입구: 천장 슬래브 개구부는 계단 하면이 그 위로 올라오는 곳까지
+        from escalators.escalator_layout import clear_from
+        mid_open = tuple(sorted((s_at(u_open), s_at(length))))    # 중층 슬래브 개구부 = 같은 시작 ~ 도착 끝
+        u_of = lambda s: d * (s - spec.s_start)
+        gap = lambda s, z: z - (cfg.lv(s) - st.offset + st.slab_top(k))
+        segs = [((x.s0, x.zb0), (x.s1, x.zb1))[::d] for p in parts for x in p.strips]
+        u_shut = clear_from(sorted((u_of(a[0]), u_of(b[0]), gap(*a), gap(*b)) for a, b in segs))
+    s_lo, s_hi = sorted((s_at(u_open), s_at(u_shut)))
     from finishes.finish_clear import shaft_opening_t
     o_lo, o_hi, _ = shaft_opening_t(cfg, k, s_lo, s_hi, tc - spec.width / 2.0, tc + spec.width / 2.0)
     o_lo, o_hi = min(o_lo, tc - spec.width / 2.0 - spec.side_clear), max(o_hi, tc + spec.width / 2.0 + spec.side_clear)
@@ -280,4 +289,4 @@ def layout_stair(cfg, spec, name: str) -> StairLayout:
     return StairLayout(name=name, spec=spec, lower_floor=k, on_platform=on_platform, base_level=z_base, n_risers=n, riser=r,
                        flight_risers=counts, run=run, length=length, s_range=tuple(sorted((s_at(0.0), s_at(length)))),
                        t_range=(t0, t1), parts=parts, opening=opening, finish=finish,
-                       finish_base=z_fin if fin is not None else None)
+                       finish_base=z_fin if fin is not None else None, mid_open=mid_open)

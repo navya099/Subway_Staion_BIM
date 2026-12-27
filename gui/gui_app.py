@@ -543,6 +543,7 @@ class StationBIMApp:
         state = e.cget("state")
         e.configure(state="normal")              # 비활성 칸(선형 파일 사용 중 BP/EP, 1개 층의 중간 슬래브)도 채움
         e.delete(0, "end")
+        e.configure(state="normal")              # 지우는 순간 변수 추적이 다시 비활성으로 바꿀 수 있음 (1개 층의 중간 슬래브)
         e.insert(0, text)
         e.configure(state=state)
 
@@ -580,6 +581,8 @@ class StationBIMApp:
         floors.update(copy.deepcopy(st.column_floors))                      # 상태(예: 새 프로젝트 기본값)는 그대로 두고 복사본을 편집
         for name in LIST_DRAFTS:
             self.entries[name].items[:] = copy.deepcopy(getattr(st, name))
+        self.stair_tab.update_floor_ui()                        # 지붕 위 출입구가 있고 없음에 따라 '중층' 선택이 달라짐
+        self.escalator_tab.update_floor_ui()
         td = self.platform_tab.train_draft                      # 초안 객체는 그대로 두고 내용만 교체 (entries 가 참조)
         td.__dict__.update(copy.deepcopy(st.train_draft).__dict__)
         self.platform_tab.render_train()

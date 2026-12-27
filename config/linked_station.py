@@ -73,6 +73,8 @@ def _attached(cfg) -> list:
     out = [(f"{'환승통로' if p.transfer else '출구통로'} {p.name}", passage_solids(p)) for p in cfg.passage_layouts()]
     out += [(f"출입구 {e.name}", entrance_solids(e)) for e in cfg.entrance_layouts()]
     out += [(f"환기구 {v.name}", [Convex("덕트", q.faces()) for q in v.pieces()]) for v in cfg.vent_layouts()]
+    from roofexits.roofexit_layout import roof_exit_solids
+    out += [(f"지붕 위 출입구 {x.name}", roof_exit_solids(x)) for x in cfg.roof_exit_layouts()]
     out += [(f"외부 엘리베이터 {x.name}", ev_solids(x)) for x in cfg.ext_ev_layouts()]
     out += [(f"부속 박스 {a.name}", [Convex("박스", box_faces(a))]) for a in cfg.annex_layouts()]
     out += [(f"경사갱 {x.name}", entrance_solids(x)) for x in getattr(cfg, "incline_layouts", [])]

@@ -65,6 +65,7 @@ class EscalatorLayout:
     bollards: list = field(default_factory=list)   # BollardLayout — 승강구 앞 볼라드 (상세 5단계)
     pit_box: list = field(default_factory=list)    # 매단 피트 박스 [(코드 FLOOR|WALL_*, s0, s1, t0, t1, z0, z1)] 본체 FL 기준
     pit_floor: int = 0                   # 매단 피트 박스가 내려오는 층 (아래 슬래브 아래 층, 0 = 바닥 슬래브 아래 지반)
+    mid_open: tuple = None               # 지붕 위 출입구 중층 슬래브 개구부 (s0, s1) — 중층으로 오르는 대만
     pit_shared: list = field(default_factory=list)   # 피트 박스를 함께 쓰는 에스컬레이터 이름 (자기 포함, 첫 대만 pit_box 를 가짐 — 혼자면 빈 목록)
     # 나란한 대와 개구부 합치기 (escalator_share): 사이 띠 오프닝(위층·피트), 승강장 구멍, 덮개판. opening/pit_opening 은 같은 객체를 함께 씀
     gap_openings: list = field(default_factory=list)
@@ -324,6 +325,16 @@ def _crossing(a, b, fa, fb):
     return a + (b - a) * fa / (fa - fb)
 
 
+def clear_from(segs) -> float:
+    """[(u0, u1, f0, f1)] (u 오름차순): 그 뒤로 f ≥ 0 이 끝까지 이어지는 첫 u (끝에서도 음수면 마지막 u1)"""
+    for a, b, fa, fb in reversed(segs):
+        if fb < -1e-9:
+            return b
+        if fa < -1e-9:
+            return _crossing(a, b, fa, fb)
+    return segs[0][0]
+
+
 def layout_escalator(cfg, spec, name: str) -> EscalatorLayout:
     """에스컬레이터 1대의 배치 (spec 의 기본 범위 검사는 escalator_check.check_escalator_spec 이 먼저 한다)"""
     st = cfg.station
@@ -393,7 +404,12 @@ def layout_escalator(cfg, spec, name: str) -> EscalatorLayout:
             low = elev(x, z_head) - nose(x) < spec.headroom - 1e-9
             if x >= 0.0 and (through or low):
                 u_open = min(u_open, a)
-    s_lo, s_hi = sorted((s_at(u_open), s_at(u_hi)))
+    mid_open, u_shut = None, u_hi
+    if st.roof_climb(k):                                 # 지붕 위 출입구: 천장 슬래브 개구부는 트러스 하면이 그 위로 올라오는 곳까지
+        mid_open = tuple(sorted((s_at(u_open), s_at(u_hi))))      # 중층 슬래브 개구부 = 같은 시작 ~ 도착 끝
+        f = [nose(x) - depth - elev(x, st.slab_top(k)) for x in us]
+        u_shut = clear_from(list(zip(us, us[1:], f, f[1:])))
+    s_lo, s_hi = sorted((s_at(u_open), s_at(u_shut)))
     from finishes.finish_clear import shaft_opening_t
     o_lo, o_hi, _ = shaft_opening_t(cfg, k, s_lo, s_hi, tc - spec.truss_width / 2.0, tc + spec.truss_width / 2.0)
     o_lo = min(o_lo, tc - spec.truss_width / 2.0 - spec.side_clear)
@@ -431,7 +447,7 @@ def layout_escalator(cfg, spec, name: str) -> EscalatorLayout:
                            rise=e1 - e0, u_range=(u_lo, u_hi), s_range=tuple(sorted((s_at(u_lo), s_at(u_hi)))),
                            t_range=t_truss, parts=parts, opening=opening, pit_opening=pit_opening,
                            platform_hole=platform_hole, steps=steps, nose=nose, pit_box=pit_box,
-                           pit_floor=k - 1 if pit_box else 0)
+                           pit_floor=k - 1 if pit_box else 0, mid_open=mid_open)
 
 
 

@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk
 
+from gui.roofexit_panel import RoofExitPanel
 from gui.entrance_draft import NUM_FIELDS, OUTDOORS, SIDES, EntranceDraft, EntranceDrafts, preview, zones_summary
 
 FONT = ("Malgun Gothic", 9)
@@ -20,6 +21,7 @@ class EntranceTab:
         self.entries = entries_dict
         self.drafts = EntranceDrafts()
         self.entries['entrance_drafts'] = self.drafts
+        self.roof = RoofExitPanel(entries_dict, lambda: self.render())     # 지붕 위 출입구 (entries['roof_exit_drafts'])
         self._vars = {}            # (번호, 필드) → StringVar / BooleanVar
         self._info_vars = []
         self._combos = {}
@@ -32,10 +34,13 @@ class EntranceTab:
                  text="• 출구통로 끝(마지막 꼭짓점)에 이어 통로 방향으로 지표까지 오름\n"
                       "• 지표 EL 만 주면 계단·에스컬레이터·박스 길이·천장 높이 자동 (비우면 정거장 공통 지표 EL)\n"
                       "• 천장은 지표에 닿는 곳에서 끝나고 그 뒤는 개구부 (측벽은 지표 + 파라펫)\n"
-                      "• 계단 시작 조정을 비우면 자동 (바닥 아래로 가면 하부 쪽으로 앞당김)").pack(anchor="w", padx=15)
+                      "• 계단 시작 조정을 비우면 자동 (바닥 아래로 가면 하부 쪽으로 앞당김)\n"
+                      "• 지붕 위 출입구: 본체 천장 위에 중층 슬래브를 두고 두 번에 나눠 오름. 중층까지는 7.계단·8.ESC 탭에서\n"
+                      "  시작 층을 '최상층 → 중층' 으로 고르고, 중층 → 지상은 여기서 위치·각도로 넣음").pack(anchor="w", padx=15)
         bar = tk.Frame(self.parent)
         bar.pack(fill="x", padx=15, pady=(6, 2))
         tk.Button(bar, text="+ 출입구 추가", font=FONT, command=self.add_entrance).pack(side="left")
+        tk.Button(bar, text="+ 지붕 위 출입구 추가", font=FONT, command=self.roof.add).pack(side="left", padx=(6, 0))
         self.count_var = tk.StringVar(value="")
         tk.Label(bar, textvariable=self.count_var, font=FONT, fg="#1565C0").pack(side="left", padx=10)
 
@@ -97,7 +102,9 @@ class EntranceTab:
             tk.Label(self.body, text="출입구 없음", fg="#888888", font=FONT).pack(anchor="w", padx=8, pady=6)
         for i, it in enumerate(self.drafts.items):
             self._build_entrance(i, it)
-        self.count_var.set(f"출입구 {len(self.drafts.items)}개" if self.drafts.items else "")
+        self.roof.render(self.body)
+        n, m = len(self.drafts.items), len(self.roof.drafts.items)
+        self.count_var.set(" · ".join(x for x in (f"출입구 {n}개" if n else "", f"지붕 위 출입구 {m}개" if m else "") if x))
         self.refresh_info()
         self.body.update_idletasks()
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))

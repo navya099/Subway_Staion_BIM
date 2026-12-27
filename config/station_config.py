@@ -129,8 +129,16 @@ class StationParameters:
     def pierce_t(self, floor_n: int) -> float:
         """층 floor_n 에서 오르는 설비가 지나는 슬래브 두께 (최상층은 위 정거장 바닥 슬래브, 없으면 천장 슬래브)"""
         if floor_n == self.floors and self.upper is not None:
-            return self.upper.slab_t
+            return self.upper.slab_t + (self.roof_t if self.upper.roof else 0.0)
         return self.slab_above_t(floor_n)
+
+    def roof_climb(self, floor_n: int) -> bool:
+        """층 floor_n 에서 오르면 지붕 위 출입구 중층에 닿는가 (천장 슬래브 상면 ≠ 도착 바닥)"""
+        return self.upper is not None and self.upper.roof and floor_n == self.floors
+
+    def slab_top(self, floor_n: int) -> float:
+        """층 floor_n 에서 오르는 설비가 뚫는 슬래브의 상면 (지붕 위 출입구 = 천장 슬래브 상면, 그 밖 = 도착 바닥)"""
+        return self.floor_level(floor_n + 1) if self.roof_climb(floor_n) else self.arrive_level(floor_n + 1)
 
     def soffit_level(self, floor_n: int) -> float:
         """층 floor_n 위 슬래브 하면 (층수 + 1 = 위 정거장 최하층 위 슬래브)"""

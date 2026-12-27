@@ -302,7 +302,7 @@ class ElevatorTab:
                 self.refresh_info()
             else:
                 self._vars[("ext", idx, "t")].set(f"{t:.3f}")
-        floor = self.ext.items[idx].floor if self.ext.items[idx].host == X.HOST_WALL else 1
+        floor = self.ext.items[idx].floor if self.ext.items[idx].host in (X.HOST_WALL, X.HOST_INSIDE) else 1
         PB.request(self, POINT, floor, f"외부 엘리베이터 {idx + 1} 중심", done)
 
     def _build_ext_ev(self, i, it):
@@ -352,7 +352,7 @@ class ElevatorTab:
             c.configure(postcommand=lambda: c.configure(values=self._host_names(it.host)))
             c.pack(side="left", padx=(0, 8))
             self._combos[("ext", i, "host_name")] = c
-        if it.host == X.HOST_WALL:
+        if it.host in (X.HOST_WALL, X.HOST_INSIDE):
             names = self.floor_names()
             tk.Label(row, text="층", font=FONT).pack(side="left", padx=(0, 2))
             fc = ttk.Combobox(row, values=names, state="readonly", width=5, font=FONT)
@@ -368,7 +368,7 @@ class ElevatorTab:
             entry(row, attr, text, 8)
         if it.host in (X.HOST_PASSAGE, X.HOST_WALL):
             combo(row, "side", "쪽", X.SIDE_LABELS, 9)
-        if it.host in (X.HOST_WALL, X.HOST_STATION):
+        if it.host in (X.HOST_WALL, X.HOST_STATION, X.HOST_INSIDE):
             PB.button(row, "위치 선택", lambda: self.pick_ext(i)).pack(side="left")
 
         row = line()

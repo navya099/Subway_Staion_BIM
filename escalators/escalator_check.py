@@ -121,7 +121,9 @@ def check_bollards(cfg, name, lay):
     r, L = lay.spec.bollard_d / 2.0, cfg.station.length
     for b in lay.bollards:
         s, t = b.s, b.t
-        if b.floor > cfg.station.floors and cfg.above is not None:             # 위 정거장 바닥층
+        if b.floor > cfg.station.floors and cfg.above is None:
+            continue                                         # 지붕 위 출입구 중층
+        if b.floor > cfg.station.floors:                                       # 위 정거장 바닥층
             out = not cfg.above.contains((s - r, s + r, t - r, t + r))
         else:
             out = s - r < -_EPS or s + r > L + _EPS or t + r > inner_min(cfg, b.floor, 1, s - r, s + r) + _EPS or \

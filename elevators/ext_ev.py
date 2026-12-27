@@ -7,6 +7,8 @@
               벽 공유 (EV 의 통로 쪽 RC 벽은 통로 벽 높이 구간을 비움). 지하 정지 바닥 = 그 자리 통로 바닥
 - 'wall'   : 본체 측벽 옆 박스형 (대합실 등) — 층 floor, 측점 u(s), 쪽 host_side. EV 본체 쪽 면 = 그 층 측벽 바깥면, 본체 측벽에 개구부,
               벽 공유 (바깥면이 맞닿는 층 높이 구간의 RC 벽을 비움). 지하 정지 바닥 = 그 자리 실의 바닥 마감면
+- 'inside' : 정거장 안 — 층 floor(지하 정지)·(s, t) 에 서서 천장 슬래브를 뚫고 지상까지 (지붕 위 출입구 옆 대합실 E/V). 지나는 슬래브에
+              승강로 외곽 크기 개구부, 실 마감은 승강로 둘레에. 지하 정지 바닥 = 문 앞 실의 바닥 마감면
 지표 = ground_el (비우면 출입구 지표 / 통로에 붙은 출입구 지표 / 정거장 공통 지표).
 
 - 지하: RC 승강로 (외곽 = 지상 유리 박스 외곽, 벽 wall_t, 피트 pit_depth + 피트 슬래브) — 피트 바닥 ~ 지상 정지 바닥.
@@ -40,7 +42,7 @@ from helper.vertical_prism import VerticalPrism, circle_points
 from openings import decompose
 
 FACES = ("+u", "-u", "+t", "-t")
-HOSTS = ("station", "entrance", "passage", "wall")
+HOSTS = ("station", "entrance", "passage", "wall", "inside")
 BESIDE = ("passage", "wall")         # 벽에 붙는 박스형 (지하 문 = 그 벽 쪽, EV 좌표 ±t 면)
 LOW_FINISHES = ("closed", "glass")
 LINING_T = 0.03                      # 투시형 개구부 둘레 금속 감싸기 두께 (통로 측벽 두께 속)
@@ -92,11 +94,11 @@ class ExtEvSpec:
     car_offset: float = 0.0
     door_open: float = 0.0
     host: str = "station"            # 위치 기준: station (정거장 s·t) | entrance (출입구 u·t) | passage (출구통로 옆, 벽 공유)
-    #                                  | wall (본체 측벽 옆, 벽 공유: u = s)
+    #                                  | wall (본체 측벽 옆, 벽 공유: u = s) | inside (정거장 안: u = s, t)
     host_name: str = ""              # 출입구 / 출구통로 이름 (하나뿐이면 비워도 됨)
     along: float = 0.0               # passage: 통로 첫 꼭짓점에서 중심선을 따라 잰 EV 중심 위치 (m, 수평 구간)
     host_side: int = 1               # passage: 통로 진행방향 왼쪽 +1 / 오른쪽 −1, wall: +t 측벽 +1 / −t 측벽 −1
-    floor: int = 1                   # wall: 문이 나는 층 (1 = 최하층)
+    floor: int = 1                   # wall·inside: 문이 나는 층 (1 = 최하층)
     ground_el: Optional[float] = None   # 지표 절대 표고 (None = 출입구·정거장 공통 지표)
     line_name: str = ""              # 역명 띠 사인 노선명 / 배경색
     sign_bg: str = "#3C3F45"
@@ -278,6 +280,85 @@ def wall_front(cfg, spec: ExtEvSpec, name: str) -> SimpleNamespace:
                            hole=(s - half, s + half, base, min(fin + h + slack, ceiling_of(st, n))))
 
 
+def inside_front(cfg, spec: ExtEvSpec, name: str) -> tuple:
+    """정거장 안 EV: (개구부를 천장에 맞춘 spec, 지하 정지 바닥 절대 표고, 문 앞 벽 마감 표면 거리, 지하 문 면 (축, 부호))"""
+    from signs.sign_layout import finish_at, floor_and_ceiling
+    what, st = f"외부 엘리베이터 {name}", cfg.station
+    n = spec.floor
+    if not 1 <= n <= st.floors:
+        raise ValueError(f"{what}: 층이 1 ~ {st.floors} 범위가 아닙니다 ({n})")
+    if st.section != "box":
+        raise ValueError(f"{what}: '정거장 안' 위치는 개착 박스 정거장에만 쓸 수 있습니다")
+    if n == 1 and cfg.platform.exists:
+        from config.widening import platform_ranges
+        _, _, t0, t1 = spec.outer()
+        if any(min(b, t1) - max(a, t0) > _EPS for a, b in platform_ranges(cfg)):
+            raise ValueError(f"{what}: 승강장 슬래브 위에는 놓을 수 없습니다 (승강장 위는 정거장 내부 엘리베이터를 쓰세요)")
+    lf = spec.low_face or spec.face
+    ax, sg = lf[1], 1 if lf[0] == "+" else -1
+    hu, ht = spec.halves()
+    s, t = (spec.u + sg * (hu + 0.3), spec.t) if ax == "u" else (spec.u, spec.t + sg * (ht + 0.3))
+    fin, ceil = floor_and_ceiling(cfg, n, s, t)
+    ft = finish_at(cfg, n, s, t)
+    if spec.low_finish == "glass":
+        spec = dataclasses.replace(spec, low_open_h=min(spec.low_open_h, ceil - fin))
+    h = spec.low_front()[1]
+    if h < spec.door_h + spec.door_frame_w - _EPS or h > ceil - fin + _EPS:
+        raise ValueError(f"{what}: 천장 아래 높이({ceil - fin:.2f}m)가 문 높이 + 문틀({spec.door_h + spec.door_frame_w:.2f}m)보다 낮습니다")
+    slab = st.floor_t if n == 1 else st.mid_t                      # 피트 아래: 뚫린 슬래브 하면까지는 피트 슬래브로 채움
+    pit_bot = fin - spec.pit_depth - spec.pit_slab_t
+    soffit = st.floor_level(n) - slab
+    if pit_bot > soffit:
+        spec = dataclasses.replace(spec, pit_slab_t=spec.pit_slab_t + pit_bot - soffit)
+        pit_bot = soffit
+    if n > 1 and pit_bot - st.floor_level(n - 1) < 2.1 - _EPS and pit_bot < soffit - _EPS:
+        raise ValueError(f"{what}: 피트 슬래브 아래가 {st.level_name(n - 1)} 바닥에서 {pit_bot - st.floor_level(n - 1):.2f}m 로 낮습니다 "
+                         "(2.1m 이상)")
+    face = ft.face if ft is not None and ft.wall_t > 0 else 0.0
+    return spec, cfg.lv(spec.u) - st.offset + fin, face, (ax, sg)
+
+
+def _inside(cfg) -> list:
+    return [(nm, x) for nm, x in zip(ext_ev_names(cfg), cfg.ext_evs) if isinstance(x, ExtEvSpec) and x.host == "inside"] \
+        if any(getattr(x, "host", "") == "inside" for x in cfg.ext_evs) else []
+
+
+def inside_openings(cfg) -> list:
+    """정거장 안 EV 가 뚫는 슬래브 오프닝 (피트 아래 슬래브 ~ 천장 슬래브, 승강로 외곽)"""
+    from openings.opening_kind import OpeningKind
+    from openings.opening_spec import OpeningSpec
+    out = []
+    for nm, x in _inside(cfg):
+        check_ext_ev(x, nm)
+        if not 1 <= x.floor <= cfg.station.floors:
+            raise ValueError(f"외부 엘리베이터 {nm}: 층이 1 ~ {cfg.station.floors} 범위가 아닙니다 ({x.floor})")
+        s0, s1, t0, t1 = x.outer()
+        out.append(OpeningSpec(kind=OpeningKind.ELEVATOR, s_start=s0, length=s1 - s0, t_center=(t0 + t1) / 2.0, width=t1 - t0,
+                               slabs=list(range(x.floor - 1, cfg.station.floors + 1)), name=f"{nm}_SHAFT"))
+    return out
+
+
+@cached_layout("inside_shafts")
+def inside_shafts(cfg) -> list:
+    """정거장 안 EV 승강로 (GuestShaft: 실·마감·기구·비품이 피하는 승강로, 지하 문 자리는 둘레 마감에서 비움)"""
+    from config.station_above import GuestShaft, _ShaftSpec
+    out = []
+    for nm, x in _inside(cfg):
+        check_ext_ev(x, nm)
+        spec, zl, _, (ax, sg) = inside_front(cfg, x, nm)
+        S0, S1, T0, T1 = spec.outer()
+        half, h = spec.low_front()
+        w = spec.wall_t
+        if ax == "u":
+            r = (S1 - w, S1, spec.t - half, spec.t + half) if sg > 0 else (S0, S0 + w, spec.t - half, spec.t + half)
+        else:
+            r = (spec.u - half, spec.u + half, T1 - w, T1) if sg > 0 else (spec.u - half, spec.u + half, T0, T0 + w)
+        code = f"WALL_{'P' if sg > 0 else 'N'}{'S' if ax == 'u' else 'T'}"
+        out.append(GuestShaft(nm, (S0, S1, T0, T1), [(f"{nm}_DOOR", code, x.floor, r, zl, zl + h)], _ShaftSpec(spec.u, spec.t, "rc"),
+                              lower_floor=x.floor, upper_floor=cfg.station.floors))
+    return out
+
+
 def ceiling_of(st, n: int) -> float:
     from rooms.room_layout import ceiling_rel
     return ceiling_rel(st, n)
@@ -341,6 +422,13 @@ def place(cfg, spec: ExtEvSpec, name: str) -> SimpleNamespace:
                               shared=_body_share(cfg, sd, s, hu, wf.outer, wf.FL),
                               recess=(wf.outer - wf.inner, wf.face, max(0.0, wf.ffl - wf.slack)),
                               body_tol=max(0.0, wf.outer - min(corners)) + abs(cfg.curvature_at(s)) * 25.0 / 8.0)   # + 본체 현(5m) 근사
+    elif spec.host == "inside":
+        spec2, zl, face, _ = inside_front(cfg, spec, name)
+        x, y = cfg.to_world(spec.u, 0.0)
+        th = cfg.theta_at(spec.u)
+        out = SimpleNamespace(frame=EntranceFrame(x, y, math.cos(th), math.sin(th)), spec=dataclasses.replace(spec2, u=0.0, low_z=zl),
+                              G=spec.ground_el if spec.ground_el is not None else st.ground_el, zp=zl, floor=spec.floor, shared=None,
+                              recess=(0.0, face, 0.0), host_name="", own_wall=True)
     elif spec.host == "entrance":
         lay = _pick(cfg.entrance_layouts(), spec.host_name, what, "출입구")
         from passages.passage_finish import passage_finish_type
@@ -365,10 +453,10 @@ def place(cfg, spec: ExtEvSpec, name: str) -> SimpleNamespace:
     return out
 
 
-def layout_ext_ev(spec: ExtEvSpec, name: str, frame, G: float, zp: float, shared=None, recess=None) -> ExtEvLayout:
+def layout_ext_ev(spec: ExtEvSpec, name: str, frame, G: float, zp: float, shared=None, recess=None, own_wall=False) -> ExtEvLayout:
     """외부 엘리베이터 배치 (frame 좌표). G = 지표, zp = 지하 정지 바닥 기본값 (spec.low_z 가 None 일 때).
     shared = [(하면, 상면)]: 지하 문 면 RC 벽을 그 높이 구간들에서 빼고 통로·본체 측벽이 대신함 (벽 공유),
-    recess = (그 측벽 두께, 벽 마감 표면 거리, 바닥 마감 높이)"""
+    recess = (그 측벽 두께, 벽 마감 표면 거리, 바닥 마감 높이), own_wall: 지하 문 면이 EV 자기 RC 벽 (정거장 안 — 문틀이 그 두께까지)"""
     U0, U1, T0, T1 = spec.outer()
     uc, tc = spec.u, spec.t
     w, gt, ps = spec.wall_t, spec.glass_t, spec.post
@@ -416,7 +504,7 @@ def layout_ext_ev(spec: ExtEvSpec, name: str, frame, G: float, zp: float, shared
         for k, (v0, v1, z0, z1) in enumerate(decompose.subtract_rects((tan[0], tan[1], pit_top, Zs), holes), start=1):
             put(f"RC_WALL_{tag}", "RC_WALL", a, nrm, (v0, v1), z0, z1, k)
 
-    _low_front(spec, frame, parts, put, face_box, (U0, U1, T0, T1), (lax, lsg, lmid), zl, (pit_top, Zs), recess)
+    _low_front(spec, frame, parts, put, face_box, (U0, U1, T0, T1), (lax, lsg, lmid), zl, (pit_top, Zs), recess, own_wall)
 
     # ---- 지상 유리 박스 높이
     z_sill = Zs + spec.sill
@@ -539,7 +627,7 @@ def layout_ext_ev(spec: ExtEvSpec, name: str, frame, G: float, zp: float, shared
     return ExtEvLayout(name=name, spec=spec, parts=parts, stops=rel, car_z=zc, outer=(U0, U1, T0, T1), frame=frame)
 
 
-def _low_front(spec, frame, parts, put, face_box, outer, low, zl, zr, recess):
+def _low_front(spec, frame, parts, put, face_box, outer, low, zl, zr, recess, own_wall=False):
     """지하 정면 (지하 문 면 개구부): 폐쇄형 = 문틀, 투시형 = 유리 정면 + RC 박스 안 강관 기둥·가로재 (모듈 설명 참고)"""
     U0, U1, T0, T1 = outer
     ax, sg, mid = low
@@ -552,7 +640,7 @@ def _low_front(spec, frame, parts, put, face_box, outer, low, zl, zr, recess):
     if recess is not None and ffl > _EPS:                          # 통로 측벽 두께 속 바닥 (통로 바닥 마감에 이음)
         put("LOW_FLOOR", "LOW_FLOOR", ax, nrm(0.0, tw), (mid - half, mid + half), zl - ffl, zl)
     if not glass:                                                  # 폐쇄형 문틀: 개구부 두께 전체 (통로 옆 = 벽 마감 표면까지)
-        n = nrm(0.0, tw + face) if recess is not None else nrm(-spec.wall_t, 0.0)
+        n = nrm(-spec.wall_t if own_wall else 0.0, tw + face) if recess is not None else nrm(-spec.wall_t, 0.0)
         put("LFRAME", "DOOR_FRAME", ax, n, (mid - half, mid - dw), zl, zl + h)
         put("LFRAME", "DOOR_FRAME", ax, n, (mid + dw, mid + half), zl, zl + h)
         put("LFRAME", "DOOR_FRAME", ax, n, (mid - dw, mid + dw), zl + spec.door_h, zl + h)
@@ -704,6 +792,8 @@ def check_ext_ev(spec: ExtEvSpec, name: str):
         raise ValueError(f"외부 엘리베이터 {name}: 통로 쪽(±1)·통로 거리(0 이상)가 올바르지 않습니다")
     if spec.host == "wall" and spec.host_side not in (1, -1):
         raise ValueError(f"외부 엘리베이터 {name}: 본체 측벽 쪽(±1)이 올바르지 않습니다")
+    if spec.host == "inside" and (not isinstance(spec.floor, int) or isinstance(spec.floor, bool)):
+        raise ValueError(f"외부 엘리베이터 {name}: 층 번호가 올바르지 않습니다 ({spec.floor!r})")
     if spec.canopy_w > spec.width + 1e-9:
         raise ValueError(f"외부 엘리베이터 {name}: 캐노피 폭({spec.canopy_w:g}m)이 박스 폭보다 넓습니다")
 
@@ -729,7 +819,7 @@ def layout_ext_evs(cfg) -> list:
     for name, spec in zip(ext_ev_names(cfg), cfg.ext_evs):
         check_ext_ev(spec, name)
         pl = place(cfg, spec, name)
-        lay = layout_ext_ev(pl.spec, name, pl.frame, pl.G, pl.zp, pl.shared, pl.recess)
+        lay = layout_ext_ev(pl.spec, name, pl.frame, pl.G, pl.zp, pl.shared, pl.recess, getattr(pl, "own_wall", False))
         lay.floor, lay.host, lay.host_name, lay.ground = pl.floor, spec.host, pl.host_name, pl.G
         lay.body_tol = getattr(pl, "body_tol", 0.0)
         out.append(lay)

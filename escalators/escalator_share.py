@@ -134,6 +134,8 @@ def _covers(a, b, name):
     if iv:
         add("L", a.lower_floor, *iv, min(a.finish_levels[0], b.finish_levels[0]))
     iv = between(a.opening is b.opening, a.gap_openings, b.gap_openings, _rect(a.opening))
+    if iv and a.mid_open and b.mid_open:                     # 지붕 위 출입구: 위쪽 개구부 = 중층 슬래브 개구부
+        iv = (max(a.mid_open[0], b.mid_open[0]), min(a.mid_open[1], b.mid_open[1]))
     la, lb = _landing(a), _landing(b)
     if iv and la and lb:
         add("U", a.lower_floor + 1, max(iv[0], min(la[0], lb[0])), min(iv[1], max(la[1], lb[1])), min(a.finish_levels[1], b.finish_levels[1]))

@@ -25,6 +25,7 @@ class UpperFloor:
     clear_h: float               # 위 정거장 최하층 내공 높이
     over_t: float                # 그 위 슬래브 두께
     name: str                    # 층 이름 (위 정거장 이름)
+    roof: bool = False           # 지붕 위 출입구 중층 (roofexits/): slab_t = 천장 슬래브 상면 ~ 중층 상면, 뚫는 슬래브는 천장 슬래브
 
 
 class Above:

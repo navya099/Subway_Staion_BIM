@@ -51,6 +51,7 @@ class StationProjectConfig:
     passages: list = dataclasses.field(default_factory=list)      # list[PassageSpec]: 출구통로 (본체 측벽 오프닝 자동 생성)
     entrances: list = dataclasses.field(default_factory=list)     # list[EntranceSpec]: 출입구 (출구통로 끝에 이어 지표까지)
     elevators: list = dataclasses.field(default_factory=list)     # list[ElevatorSpec]: 엘리베이터 (승강로 슬래브 오프닝 자동)
+    roof_exits: list = dataclasses.field(default_factory=list)    # list[RoofExitSpec]: 지붕 위 출입구 (개착 천장 슬래브 위 외부출입구, roofexits/)
     ext_evs: list = dataclasses.field(default_factory=list)       # list[ExtEvSpec]: 외부 엘리베이터 (통로·출입구와 별개 객체)
     props: list = dataclasses.field(default_factory=list)         # list[PropSpec]: 배치 객체 (비품)
     prop_models: list = dataclasses.field(default_factory=list)   # list[PropModel]: 비품에 쓰는 외부 3D 모델 (파일 경로)
@@ -124,6 +125,8 @@ class StationProjectConfig:
 
     def _validate(self):
         self.station.validate()
+        from roofexits.roofexit_layout import set_upper
+        set_upper(self)                                                       # 지붕 위 출입구: 중층 = 층수 + 1
         from shafts.shaft_layout import check_shaft, is_shaft, normalize_shaft
         if is_shaft(self):                                                    # 원형 수직구: 승강장 기능 끔 + 제원 검사
             normalize_shaft(self)
@@ -173,16 +176,18 @@ class StationProjectConfig:
             [r for r in ustair_rooms(self, ustairs) if r.floor <= st.floors] + list(guests(self).rooms)   # U자 계단 계단실·부속실
         setattr(self, ATTR, {})
         got = guests(self)                                                      # 아래 수직구에서 올라온 설비 (이 정거장 좌표)
-        all_ops = self.openings + self._auto_openings(stairs, escs, evs, ustairs) + got.openings
+        from elevators.ext_ev import inside_openings, inside_shafts
+        in_evs = inside_shafts(self)                                            # 정거장 안에 선 외부 엘리베이터 승강로
+        all_ops = self.openings + self._auto_openings(stairs, escs, evs, ustairs) + got.openings + inside_openings(self)
         check_openings(self.station, all_ops, self)
         check_stair_layouts(self, stairs)
         check_ustair_layouts(self, ustairs, stairs, all_ops)
         check_escalator_layouts(self, escs, stairs + ustairs)
-        check_elevator_layouts(self, evs + got.shafts, stairs + ustairs, escs)
+        check_elevator_layouts(self, evs + got.shafts + in_evs, stairs + ustairs, escs)
         check_guests(self, [("계단", x) for x in stairs] + [("U자 계단", x) for x in ustairs] + [("에스컬레이터", x) for x in escs])
         from girders.girder_layout import layout_girders
         layout_girders(self)                                                    # 보강 거더 (직접 입력 + 오프닝 둘레 자동) 검사
-        check_room_layouts(self, layout_rooms(self), all_ops, stairs + ustairs, escs, evs + got.shafts)
+        check_room_layouts(self, layout_rooms(self), all_ops, stairs + ustairs, escs, evs + got.shafts + in_evs)
         check_finishes(self)
         check_train(self)
         check_psd(self)
@@ -196,6 +201,8 @@ class StationProjectConfig:
         layout_entrances(self, passages)
         check_vent_layouts(self, layout_vents(self), passages)
         check_ext_ev_overlaps(self, layout_ext_evs(self))
+        from roofexits.roofexit_layout import check_roof_exit_overlaps
+        check_roof_exit_overlaps(self)
         from annexes.annex_layout import check_annex_overlaps, layout_annexes
         for a in layout_annexes(self):                                         # 박스 = 작은 정거장 (실·문·마감 검사)
             try:
@@ -234,9 +241,10 @@ class StationProjectConfig:
         return layout_ustairs(self)
 
     def shaft_layouts(self) -> list:
-        """이 정거장 층을 지나는 승강로: 자기 엘리베이터 + 아래 수직구에서 올라온 것 (GuestShaft)"""
+        """이 정거장 층을 지나는 승강로: 자기 엘리베이터 + 아래 수직구에서 올라온 것 + 정거장 안에 선 외부 엘리베이터 (GuestShaft)"""
         from config.station_above import guests
-        return list(self.elevator_layouts()) + list(guests(self).shafts)
+        from elevators.ext_ev import inside_shafts
+        return list(self.elevator_layouts()) + list(guests(self).shafts) + list(inside_shafts(self))
 
     @staticmethod
     def _auto_openings(stairs: list, escs: list, evs: list = (), ustairs: list = ()) -> list:
@@ -252,8 +260,9 @@ class StationProjectConfig:
         """직접 입력한 오프닝 + 계단·에스컬레이터·엘리베이터가 자동으로 뚫는 오프닝 + 아래 수직구 설비·개구부가 바닥 슬래브에
         내는 오프닝 (슬래브 엔진이 이 목록으로 슬래브를 뚫는다)"""
         from config.station_above import guests
+        from elevators.ext_ev import inside_openings
         return list(self.openings) + self._auto_openings(self.stair_layouts(), self.escalator_layouts(),
-                                                         self.elevator_layouts(), self.ustair_layouts()) + list(guests(self).openings)
+                                                         self.elevator_layouts(), self.ustair_layouts()) + list(guests(self).openings) + inside_openings(self)
 
     def passage_layouts(self) -> list:
         """출구통로별 배치 계산 결과 (PassageLayout). 통로·벽체 엔진이 같은 결과를 쓴다"""
@@ -262,6 +271,11 @@ class StationProjectConfig:
     def entrance_layouts(self) -> list:
         """출입구별 배치 계산 결과 (EntranceLayout). 출입구 엔진이 쓴다"""
         return layout_entrances(self, self.passage_layouts())
+
+    def roof_exit_layouts(self) -> list:
+        """지붕 위 출입구별 배치 (RoofExitLayout). 지붕 위 출입구·출입구 엔진이 쓴다"""
+        from roofexits.roofexit_layout import layout_roof_exits
+        return layout_roof_exits(self)
 
     def ext_ev_layouts(self) -> list:
         """외부 엘리베이터별 배치 계산 결과 (ExtEvLayout). 외부 엘리베이터 엔진이 쓴다"""

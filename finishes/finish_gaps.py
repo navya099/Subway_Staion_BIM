@@ -81,7 +81,8 @@ def opening_linings(cfg, floor_n: int, room, ft, ceiling_rel: float, openings: l
     f = ft.wall_t
     if not ft.ceiling or f <= _EPS:
         return [], []
-    slab_top = st.arrive_level(floor_n + 1)              # 최상층 = 천장 슬래브 상면 (수직구는 위 정거장 바닥 슬래브 상면)
+    slab_top = st.slab_top(floor_n)                      # 최상층 = 천장 슬래브 상면 (수직구는 위 정거장 바닥 슬래브 상면)
+    roof = st.roof_climb(floor_n)                        # 지붕 위 출입구: 부재가 개구부 끝 위로 지나가므로 도착 쪽에도 천장 속 막이
     from rooms.room_layout import ceiling_rel as slab_bottom_of
     slab_bot = slab_bottom_of(st, floor_n)
     off = st.offset
@@ -113,14 +114,14 @@ def opening_linings(cfg, floor_n: int, room, ft, ceiling_rel: float, openings: l
         if 1 not in walled:
             edges.append(("s", (S0 - f, S1 + f, T1, T1 + f), (S0, S1, T1 - f, T1)))
         ta, tb = T0, T1                                      # 입구·끝 막이는 패널(오프닝 s 구간 안)과 s 로 맞닿아 겹치지 않음
-        if not skip_s0:
-            edges.append(("t", (S0 - f, S0, ta, tb), (S0, S0 + f, T0 + f, T1 - f)))
-        if not skip_s1:
-            edges.append(("t", (S1, S1 + f, ta, tb), (S1 - f, S1, T0 + f, T1 - f)))
-        if skip_s0:                                      # 도착 쪽에는 막이도 옆면도 없음: s 방향 가장자리를 그 끝까지만
+        if not skip_s0 or roof:
+            edges.append(("t", (S0 - f, S0, ta, tb), None if skip_s0 else (S0, S0 + f, T0 + f, T1 - f)))
+        if not skip_s1 or roof:
+            edges.append(("t", (S1, S1 + f, ta, tb), None if skip_s1 else (S1 - f, S1, T0 + f, T1 - f)))
+        if skip_s0 and not roof:                                      # 도착 쪽에는 막이도 옆면도 없음: s 방향 가장자리를 그 끝까지만
             edges = [(a, (max(r[0], S0), r[1], r[2], r[3]), (max(q[0], S0), q[1], q[2], q[3])) if a == "s" else (a, r, q)
                      for a, r, q in edges]
-        if skip_s1:
+        if skip_s1 and not roof:
             edges = [(a, (r[0], min(r[1], S1), r[2], r[3]), (q[0], min(q[1], S1), q[2], q[3])) if a == "s" else (a, r, q)
                      for a, r, q in edges]
         for axis, out_r, in_r in edges:
@@ -130,6 +131,8 @@ def opening_linings(cfg, floor_n: int, room, ft, ceiling_rel: float, openings: l
                     pieces.append((*r, ceiling_rel, slab_bot))
                     footprint.append(r)
             # 안쪽 옆면: 슬래브 하면 ~ 상면, 부재 상면이 슬래브 하면보다 높은 s 구간은 뺌 (s 방향 가장자리만 해당)
+            if in_r is None:
+                continue
             s0, s1, t0, t1 = in_r
             holes = []
             if axis == "s":

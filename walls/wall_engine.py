@@ -171,7 +171,7 @@ class WallEngine:
             spans = exposed(self.cfg, floor_n)
             if not spans:
                 continue
-            top = p.floor_level(floor_n + 1) - p.mid_t
+            top = p.floor_level(floor_n + 1) - p.mid_t_at(floor_n)
             for wall in package.walls:
                 new, hit = [], False
                 for m in wall.members:

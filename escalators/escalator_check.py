@@ -153,7 +153,7 @@ def check_escalator_layouts(cfg, esc_layouts: list, stair_layouts: list):
             if a.lower_floor == b.lower_floor and overlap_area(_rect(a), _rect(b)) > 1e-9:
                 raise ValueError(f"에스컬레이터 {a.name} 와 {b.name} 이(가) {level(a.lower_floor)} 에서 서로 겹칩니다")
         for s in stair_layouts:
-            if a.lower_floor == s.lower_floor and overlap_area(_rect(a), (*s.s_range, *s.t_range)) > 1e-9:
+            if a.lower_floor == s.lower_floor and overlap_area(_rect(a), (*(getattr(s, "block_range", None) or s.s_range), *s.t_range)) > 1e-9:
                 raise ValueError(f"에스컬레이터 {a.name} 와 계단 {s.name} 이(가) {level(a.lower_floor)} 에서 서로 겹칩니다")
     others = list(zip(resolve_names(cfg.openings), cfg.openings)) + [(s.opening.name, s.opening) for s in stair_layouts if s.opening]
     for lay in esc_layouts:
@@ -196,7 +196,7 @@ def check_pit_boxes(cfg, esc_layouts: list, stair_layouts: list):
             raise ValueError(f"에스컬레이터 {lay.name}: 매단 피트 박스(s {rect[0]:.3f} ~ {rect[1]:.3f}, t {rect[2]:.3f} ~ "
                              f"{rect[3]:.3f}) 이(가) {level(n)} 내공을 벗어납니다")
         for other in list(esc_layouts) + list(stair_layouts):
-            if other.lower_floor == n and overlap_area(rect, (*other.s_range, *other.t_range)) > 1e-9:
+            if other.lower_floor == n and overlap_area(rect, (*(getattr(other, "block_range", None) or other.s_range), *other.t_range)) > 1e-9:
                 raise ValueError(f"에스컬레이터 {lay.name}: 매단 피트 박스가 {level(n)} 에서 오르는 {other.name} 과(와) 겹칩니다")
         for ev in evs:
             sp = ev.spec

@@ -49,7 +49,7 @@ class TunnelEngine:
             lv = st.level_name(i + 1)
             for side, poly in mid_wings(config, i):
                 nm = f"SLAB_{lv}_MID_W{side}"
-                add(nm, "WING", "콘크리트-중간슬래브 날개", f"{int(round(st.mid_t * 1000))}mm", lv, i + 1,
+                add(nm, "WING", "콘크리트-중간슬래브 날개", f"{int(round(st.mid_t_at(i) * 1000))}mm", lv, i + 1,
                     [SectionSweep(nm, poly, 0.0, L)])
 
     # ---------- 3D ----------

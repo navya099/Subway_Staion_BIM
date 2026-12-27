@@ -180,7 +180,7 @@ class LinkedEngine:
             out += [(x.name, "SEC_CONCRETE", True, p.world_faces(cfg)) for p in x.pieces]
         rooms = getattr(e, "rooms", None)
         for pw in (rooms.partitions if rooms is not None else []):
-            out += [(pw.name, "SEC_PARTITION", True, f) for p in pw.pieces for f in _chunks(cfg, p)]
+            out += [(pw.name, "SEC_CONCRETE" if pw.kind == "concrete" else "SEC_PARTITION", True, f) for p in pw.pieces for f in _chunks(cfg, p)]
         self._solid_memo[key] = out
         return out
 

@@ -6,10 +6,16 @@ from helper.view_item import ViewItem
 from rooms.door_parts import AUTO, door_shape, in_sign
 from rooms.room_data import DoorData, DoorPartData, PartitionData, RoomData, RoomPiece, SeparationLineData
 from rooms.room_layout import ceiling_rel
-from rooms.room_spec import PARTITION
+from rooms.room_spec import CONCRETE, PARTITION
+from shafts.shaft_layout import circular_floor
 
 
 DOOR_PART_LABELS = {"FRAME": "문틀", "LEAF": "문짝", "GLASS": "유리", "HANDLE": "손잡이", "SILL": "문턱", "HEADER": "구동부"}
+
+# 경계 벽 종류 → (3D, 횡단, 종단, 평면) 레이어 — 콘크리트 내벽은 구조 벽과 같은 레이어
+LAYERS = {PARTITION: ("STRUCT_PARTITION", "SEC_PARTITION", "PROF_PARTITION", "PLAN_PARTITION"),
+          CONCRETE: ("STRUCT_WALL", "SEC_CONCRETE", "PROF_CONCRETE", "PLAN_OUTLINE")}
+_SEP = ("STRUCT_SEPARATION", "SEC_PARTITION", "PROF_PARTITION", "PLAN_SEPARATION")
 
 
 class RoomEngine:
@@ -58,12 +64,13 @@ class RoomEngine:
             rs = self.cfg.room_settings
             for pw in fl.partitions:
                 pieces = [self._piece(f"{pw.name}_P{k}", *p) for k, p in enumerate(pw.pieces, start=1)]
-                part = pw.kind == PARTITION
+                family, mat = {PARTITION: ("칸막이벽", rs.partition_material), CONCRETE: ("콘크리트-내벽", "Concrete_C24")}.get(
+                    pw.kind, ("구획분리벽", rs.separation_material))
                 self.partitions.append(PartitionData(
-                    name=pw.name, family_name="칸막이벽" if part else "구획분리벽",
+                    name=pw.name, family_name=family,
                     type_name=f"{int(round(pw.thickness * 1000))}mm", level=level,
                     pos_x=pieces[0].pos_x, pos_y=pieces[0].pos_y, pos_z=pieces[0].pos_z,
-                    material=rs.partition_material if part else rs.separation_material, floor=fl.floor, axis=pw.axis,
+                    material=mat, floor=fl.floor, axis=pw.axis,
                     kind=pw.kind, thickness=pw.thickness, pieces=pieces))
             walls = {pw.name: pw for pw in fl.partitions}
             for d in fl.doors:
@@ -102,7 +109,7 @@ class RoomEngine:
     def add_partition_mesh(self, msp):
         """3D 메쉬 (칸막이벽 = STRUCT_PARTITION). 한 번만 호출할 것"""
         for pw in self.partitions:
-            layer = "STRUCT_PARTITION" if pw.kind == PARTITION else "STRUCT_SEPARATION"
+            layer = LAYERS.get(pw.kind, _SEP)[0]
             faces = [f for p in pw.pieces for f in PM.mesh_faces(self.cfg, p)]
             pw.source_element = [msp.add_3dface(f, dxfattribs={"layer": layer}) for f in faces]
         for d in self.doors:
@@ -119,7 +126,7 @@ class RoomEngine:
                 cut = PM.section_rect(self.cfg, p, sta)
                 if cut:
                     t0, t1, zb = cut
-                    items.append(ViewItem.rect(pw.name, "SEC_PARTITION", t0, t1, zb, zb + p.shape.height,
+                    items.append(ViewItem.rect(pw.name, LAYERS.get(pw.kind, _SEP)[1], t0, t1, zb, zb + p.shape.height,
                                                hatch_layer="SEC_HATCH"))
         for d in self.doors:
             for p in d.parts:
@@ -135,7 +142,7 @@ class RoomEngine:
         for pw in self.partitions:
             for p in pw.pieces:
                 if CommonHelper.cut_by_t(*PM.t_range(p), t_cut):
-                    items.append(PM.profile_view(self.cfg, p, "PROF_PARTITION", hatch_layer="PROF_HATCH"))
+                    items.append(PM.profile_view(self.cfg, p, LAYERS.get(pw.kind, _SEP)[2], hatch_layer="PROF_HATCH"))
         for d in self.doors:
             for p in d.parts:
                 if p.code not in ("HANDLE", "SILL") and CommonHelper.cut_by_t(*PM.t_range(p.piece), t_cut):
@@ -152,7 +159,7 @@ class RoomEngine:
         items = []
         for pw in self.partitions:
             if pw.floor == floor:
-                layer = "PLAN_PARTITION" if pw.kind == PARTITION else "PLAN_SEPARATION"
+                layer = LAYERS.get(pw.kind, _SEP)[3]
                 for p in pw.pieces:
                     z0 = PM.z_off(self.cfg, p)                     # 절단 높이를 지나는 조각만 (문 위 인방은 안 보임)
                     if not z0 - 1e-9 <= cut_h < z0 + p.shape.height - 1e-9:
@@ -168,6 +175,10 @@ class RoomEngine:
         for r in self.rooms_on(floor):
             big = max(r.pieces, key=lambda p: p.shape.length * p.shape.width)
             text = f"{r.use if r.is_default else r.name} ({r.area:.1f}m2)"
-            items.append(ViewItem(r.name, "PLAN_ROOM", u0=big.pos_x, u1=big.pos_x, pts=[],
-                                  label=(text, big.pos_x - 0.15 * len(text), big.pos_y, 0.6, "PLAN_ROOM")))
+            x, y = big.pos_x, big.pos_y
+            if any(p.trap for p in r.pieces) and circular_floor(self.cfg, floor):      # 원에 잘린 실은 조각이 잘아 넓이 가운데에
+                vol = sum(p.shape.volume for p in r.pieces)
+                x, y = (sum(p.shape.volume * getattr(p, a) for p in r.pieces) / vol for a in ("pos_x", "pos_y"))
+            items.append(ViewItem(r.name, "PLAN_ROOM", u0=x, u1=x, pts=[],
+                                  label=(text, x - 0.15 * len(text), y, 0.6, "PLAN_ROOM")))
         return items

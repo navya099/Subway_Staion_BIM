@@ -7,6 +7,8 @@ UStairLayout(층마다 1개)이라 계단 엔진이 3D·2D·IFC 를 함께 만�
 - A 줄(첫 런): s_start 에서 direction 으로 nA 단 → 반층 계단참 높이, 마지막 디딤판 끝(s_start + d·nA·g)에서 계단참
 - 계단실 계단참: s_start + d·nA·g ~ + 계단참 길이, 계단실 폭 전체 (상면 = 반층, 연직 두께 = 런과 같음)
 - B 줄(둘째 런): 반대 방향으로 nB 단 → 위층 바닥, 위층 도착 = s_start (nA > nB 면 B 줄 첫 챌판 앞 한 칸은 계단참 높이)
+- 여러 바퀴(flight_rise_max, 사용자 지정 — 통합환기수직구처럼 층이 높은 곳): 위 두 런을 m 번 되풀이. 바퀴 사이에는 첫 챌판 앞에
+  공중 층 계단참(길이 = front, 계단실 폭 전체) — 슬래브 k 의 오프닝은 그대로
 - 오프닝: 슬래브 k 에 s_start ~ 계단참 끝 × 계단실 폭. 그래서 위층(k+1) 첫 런은 바닥 없이 매달림(하면 = 디딤판 선 − 연직 두께),
   최하층 첫 런만 바닥 위에서 잘림 (직선 계단과 같음).
 """
@@ -44,7 +46,7 @@ class UStairLayout:
     base_level: float
     n_risers: int
     riser: float
-    flight_risers: list              # [nA, nB]
+    flight_risers: list              # [nA, nB] × 바퀴 수
     run: float
     length: float
     s_range: tuple
@@ -54,11 +56,12 @@ class UStairLayout:
     finish: list = field(default_factory=list)
     finish_base: float = None
     railing: list = field(default_factory=list)      # ustair_railing.RailPart (가운데 난간·벽 핸드레일)
+    block_range: tuple = None        # 위로 막힌 s 범위 (여러 바퀴면 바퀴 사이 층 계단참 포함) — 벽·ESC·EV 겹침 검사
     family: str = FAMILY
 
     @property
     def landings(self) -> int:
-        return 1
+        return len(self.flight_risers) - 1
 
     def s_at(self, u: float) -> float:
         return u
@@ -105,77 +108,121 @@ def layout_ustair_floor(cfg, spec, group: str, k: int) -> UStairLayout:
     z_fin = z_base + ffl_lo                                            # 디딤판 높이 기준 = 아래층 바닥 마감면
     e_base = elev(s0, z_fin)
     height = elev(s0, st.arrive_level(k + 1) + ffl_hi) - e_base     # 위층 도착 = 첫 챌판과 같은 s → 종단구배 무관
-    n = riser_count(height, spec.riser_max)
-    if n < 4:
-        raise ValueError(f"U자 계단 {name}: 층 높이 {height:.3f}m 에 비해 단높이 상한이 커서 단수가 4 미만입니다")
+    m, n, na, nbs = turn_risers(spec, height, name)
     r = height / n
-    na = (n + 1) // 2
-    nb = n - na
     cf = lambda sa, sb, t: PM.curve_factor(cfg, sa, sb, t)
 
     def s_a(u):
         return s0 + d * u
-    floor_a = (lambda u: elev(s_a(u), z_base)) if lowest else (lambda u: _NO_FLOOR)
-    e_land = e_base + na * r
     band = spec.waist_t * math.sqrt(1.0 + (r / g) ** 2)
-    sb0 = s_a(nb * g)                                     # B 줄 첫 챌판 (위층 도착이 s_start 가 되게)
-
-    def s_b(u):
-        return sb0 - d * u
     sl0, sl1 = sorted((s_a(na * g), s_a(na * g + spec.landing_len)))
-    pa, pb = sorted((sb0, s_a(na * g)))                   # nA > nB: B 줄 첫 챌판 앞 한 칸 = 계단참 높이
-    finish = []
-    if fin is None:
-        (fa,) = stair_part_strips(SimpleNamespace(tread=g, waist_t=spec.waist_t, t_center=ta), [na], r, e_base, floor_a, s_a, cf)
-        (fb,) = stair_part_strips(SimpleNamespace(tread=g, waist_t=spec.waist_t, t_center=tb), [nb], r, e_land,
-                                  lambda u: _NO_FLOOR, s_b, cf)
-        z_land = e_land                                    # 계단참 구조 상면
-    else:
+    sf0, sf1 = sorted((s0, s0 - d * spec.front))          # 공중 층 계단참 (여러 바퀴 도는 층의 바퀴 사이, 첫 챌판 앞)
+    top_floor = k + 1 == spec.upper_floor
+    z_up = st.arrive_level(k + 1) + ffl_hi
+    if fin is not None:
         from stairs.stair_finish import finished_stair
         fin.check(r)
         sides = {lane: _lane_sides(cfg, spec, fin, k, lane, *sorted((s0, s_a(na * g)))) for lane in ("A", "B")}
-        (fa,), fin_a = finished_stair(_lane(spec, ta), fin, [na], r, e_base, floor_a, s_a, cf, sides["A"])
-        (fb,), fin_b = finished_stair(_lane(spec, tb), fin, [nb], r, e_land, lambda u: _NO_FLOOR, s_b, cf, sides["B"])
-        z_land = e_land - fin.depth
-        finish = fin_a + fin_b + _flat_finish(fin, spec, [(sl0, sl1, spec.t_lo, spec.t_hi, (0.0, 0.0))]
-                                               + ([(pa, pb, tb - hw, tb + hw, sides["B"])] if pb - pa > _EPS else []),
-                                               z_land, e_land, cf)
-    _surfaces(fa, s_a)
-    fa.t_range = (ta - hw, ta + hw)
-    land = PartLayout(StairPartKind.LANDING, [StairStrip(sl0, sl1, z_land - band, z_land - band, z_land,
-                                                          curve_factor=cf(sl0, sl1, spec.t_center))],
-                      surfaces=[(sl0, sl1, e_land)], t_range=(spec.t_lo, spec.t_hi))
-    _surfaces(fb, s_b)
-    if pb - pa > _EPS:
-        fb.strips = sorted(fb.strips + [StairStrip(pa, pb, z_land - band, z_land - band, z_land, curve_factor=cf(pa, pb, tb))],
-                           key=lambda x: x.s0)
-        fb.surfaces.append((pa, pb, e_land))
-    fb.t_range = (tb - hw, tb + hw)
+    drop = fin.depth if fin is not None else 0.0           # 마감면 → 구조 상면
+    parts, finish, railing, fronts = [], [], [], []
 
-    lines = lane_lines(spec, e_base, e_land, e_base + n * r, r, na, nb)
-    top = k + 1 == spec.upper_floor
-    upper = e_base + n * r
-    guard = extend_lines(spec, lines, e_base, e_land, upper, r, na, nb, lowest, top)
-    z_up = st.arrive_level(k + 1) + ffl_hi
+    def landing(z, a, b):
+        """계단참 (계단실 폭 전체, 마감면 z) + 그 마감"""
+        zs = z - drop
+        parts.append(PartLayout(StairPartKind.LANDING, [StairStrip(a, b, zs - band, zs - band, zs, curve_factor=cf(a, b, spec.t_center))],
+                                surfaces=[(a, b, z)], t_range=(spec.t_lo, spec.t_hi)))
+        if fin is not None:
+            finish.extend(_flat_finish(fin, spec, [(a, b, spec.t_lo, spec.t_hi, (0.0, 0.0))], zs, z, cf))
 
-    def stand(z_floor, always):
-        """난간 기둥이 서는 면 (s, m = 기둥 가운데): 첫 챌판 앞 = 층 바닥 마감면, 두 런 뒤 = 계단참, 그 사이 = 없음(always 면 바닥)"""
-        def f(s, m):
-            u = d * (m - s0)
-            if u > na * g:
-                return e_land
-            return elev(s, z_floor) if always or u < 0.0 else _NO_FLOOR
-        return f
-    railing = layout_ustair_railing(spec, lines, guard, cf, (stand(z_fin, lowest), stand(z_up, False)), upper, top)
+    e_lo = e_base
+    for i, nb in enumerate(nbs):                            # 한 바퀴 = A 런 · 반층 계단참 · B 런
+        ground, last = lowest and i == 0, i == m - 1
+        e_land, e_up = e_lo + na * r, e_lo + (na + nb) * r
+        floor_a = (lambda u: elev(s_a(u), z_base)) if ground else (lambda u: _NO_FLOOR)
+        sb0 = s_a(nb * g)                                 # B 줄 첫 챌판 (위층 도착이 s_start 가 되게)
+
+        def s_b(u, sb0=sb0):
+            return sb0 - d * u
+        pa, pb = sorted((sb0, s_a(na * g)))               # nA > nB: B 줄 첫 챌판 앞 한 칸 = 계단참 높이
+        z_land = e_land - drop
+        if fin is None:
+            (fa,) = stair_part_strips(SimpleNamespace(tread=g, waist_t=spec.waist_t, t_center=ta), [na], r, e_lo, floor_a, s_a, cf)
+            (fb,) = stair_part_strips(SimpleNamespace(tread=g, waist_t=spec.waist_t, t_center=tb), [nb], r, e_land,
+                                      lambda u: _NO_FLOOR, s_b, cf)
+        else:
+            (fa,), fin_a = finished_stair(_lane(spec, ta), fin, [na], r, e_lo, floor_a, s_a, cf, sides["A"])
+            (fb,), fin_b = finished_stair(_lane(spec, tb), fin, [nb], r, e_land, lambda u: _NO_FLOOR, s_b, cf, sides["B"])
+            finish += fin_a + fin_b
+        _surfaces(fa, s_a)
+        fa.t_range = (ta - hw, ta + hw)
+        parts.append(fa)
+        landing(e_land, sl0, sl1)
+        _surfaces(fb, s_b)
+        if pb - pa > _EPS:
+            fb.strips = sorted(fb.strips + [StairStrip(pa, pb, z_land - band, z_land - band, z_land, curve_factor=cf(pa, pb, tb))],
+                               key=lambda x: x.s0)
+            fb.surfaces.append((pa, pb, e_land))
+            if fin is not None:
+                finish += _flat_finish(fin, spec, [(pa, pb, tb - hw, tb + hw, sides["B"])], z_land, e_land, cf)
+        fb.t_range = (tb - hw, tb + hw)
+        parts.append(fb)
+        if not last:                                      # 바퀴 사이 층 계단참 (공중)
+            fronts.append(e_up)
+            landing(e_up, sf0, sf1)
+
+        top = top_floor and last
+        lines = lane_lines(spec, e_lo, e_land, e_up, r, na, nb)
+        guard = extend_lines(spec, lines, e_lo, e_land, e_up, r, na, nb, ground, top)
+
+        def stand(floor_z, always, e_land=e_land):
+            """난간 기둥이 서는 면 (s, m = 기둥 가운데): 첫 챌판 앞 = 층 바닥 마감면(공중이면 계단참), 두 런 뒤 = 계단참, 그 사이 = 없음(always 면 바닥)"""
+            def f(s, mid):
+                u = d * (mid - s0)
+                if u > na * g:
+                    return e_land
+                return floor_z(s) if always or u < 0.0 else _NO_FLOOR
+            return f
+        low = (lambda s: elev(s, z_fin)) if i == 0 else (lambda s, z=e_lo: z)
+        high = (lambda s: elev(s, z_up)) if last else (lambda s, z=e_up: z)
+        rails = layout_ustair_railing(spec, lines, guard, cf, (stand(low, ground), stand(high, False)), e_up, top)
+        for p in rails:
+            p.mid = i > 0 if p.group in ("GUARD_A", "WALL_A") else not last
+            if i > 0:
+                p.tag += f"_R{i + 1}"
+        railing += rails
+        e_lo = e_up
+    if fronts and fronts[0] - drop - band - e_base < spec.headroom - 1e-6:
+        raise ValueError(f"U자 계단 {name}: 바퀴 사이 층 계단참 아래 유효 높이 {fronts[0] - drop - band - e_base:.3f}m 가 "
+                         f"머리 높이({spec.headroom:g}m)보다 낮습니다 — 런 높이 상한을 키우세요")
 
     length = na * g + spec.landing_len
     s_lo, s_hi = sorted((s0, s_a(length)))
     opening = OpeningSpec(kind=OpeningKind.STAIR, s_start=s_lo, length=s_hi - s_lo, t_center=spec.t_center,
                           width=spec.well_width, slabs=[k], name=name)
     return UStairLayout(name=name, group=group, spec=spec, lower_floor=k, on_platform=on_pf, base_level=z_base,
-                        n_risers=n, riser=r, flight_risers=[na, nb], run=length, length=length,
-                        s_range=(s_lo, s_hi), t_range=(spec.t_lo, spec.t_hi), parts=[fa, land, fb], opening=opening,
-                        finish=finish, finish_base=z_fin if fin is not None else None, railing=railing)
+                        n_risers=n, riser=r, flight_risers=[x for nb in nbs for x in (na, nb)], run=length, length=length,
+                        s_range=(s_lo, s_hi), t_range=(spec.t_lo, spec.t_hi), parts=parts, opening=opening,
+                        finish=finish, finish_base=z_fin if fin is not None else None, railing=railing,
+                        block_range=(min(s_lo, sf0), max(s_hi, sf1)) if fronts else (s_lo, s_hi))
+
+
+def turn_risers(spec, height: float, name: str = "") -> tuple:
+    """층 높이 → (바퀴 수 m, 단수 n, A 런 단수, 바퀴마다 B 런 단수). 런 높이 상한이 없으면 한 바퀴(두 런).
+    위층 도착·계단참 자리가 바퀴마다 같도록 A 런은 모두 같은 단수, B 런은 같거나 한 단 적음 (안 맞으면 단수를 늘림)"""
+    n0 = riser_count(height, spec.riser_max)
+    lim = spec.flight_rise_max
+    m = 1 if lim is None else max(1, math.ceil(height / (2.0 * lim) - 1e-9))
+    while True:
+        na = -(-n0 // (2 * m))
+        n = max(n0, m * (2 * na - 1))
+        if n < 4 * m:
+            raise ValueError(f"U자 계단 {name}: 층 높이 {height:.3f}m 에 비해 단높이 상한이 커서 " +
+                             ("단수가 4 미만입니다" if m == 1 else f"{m}바퀴를 돌 수 없습니다 (런 높이 상한 {lim:g}m 확인)"))
+        if lim is None or na * height / n <= lim + 1e-9:
+            break
+        m += 1
+    full = n - m * (2 * na - 1)
+    return m, n, na, [na if i < full else na - 1 for i in range(m)]
 
 
 def _lane(spec, tc):
@@ -239,6 +286,8 @@ def check_ustair_spec(station, spec, name: str):
                      ("계단참 길이", spec.landing_len), ("계단 슬래브 두께", spec.waist_t), ("머리 높이", spec.headroom)):
         if not v > 0:
             raise ValueError(f"U자 계단 {name}: {label}은(는) 0보다 커야 합니다 ({v})")
+    if spec.flight_rise_max is not None and not spec.flight_rise_max > 0:
+        raise ValueError(f"U자 계단 {name}: 런 높이 상한은 0보다 커야 합니다 ({spec.flight_rise_max})")
     if not spec.gap >= 0:
         raise ValueError(f"U자 계단 {name}: 두 줄 사이 폭은 0 이상이어야 합니다 ({spec.gap})")
     for label, v in (("방화문 폭", spec.door_w), ("방화문 높이", spec.door_h), ("핸드레일 높이", spec.rail_h)):
@@ -301,33 +350,37 @@ def _check_headroom(cfg, spec, group, lays):
     """층마다 걷는 면 위 유효 높이: 위층 U자 계단 부재 하면까지 (맨 위층은 그 위 슬래브 하면까지) ≥ 머리 높이"""
     st = cfg.station
     for i, lay in enumerate(lays):
-        above = lays[i + 1] if i + 1 < len(lays) else None
+        higher = lay.parts + (lays[i + 1].parts if i + 1 < len(lays) else [])
         for p in lay.parts:
             for sa, sb, zt in p.surfaces:
-                if above is not None:
-                    for q in above.parts:
-                        if min(p.t_range[1], q.t_range[1]) - max(p.t_range[0], q.t_range[0]) <= _EPS:
+                hit = False
+                for q in higher:
+                    if min(p.t_range[1], q.t_range[1]) - max(p.t_range[0], q.t_range[0]) <= _EPS:
+                        continue
+                    for x in q.strips:
+                        lo, hi = max(sa, x.s0), min(sb, x.s1)
+                        if hi - lo <= _EPS:
                             continue
-                        for x in q.strips:
-                            lo, hi = max(sa, x.s0), min(sb, x.s1)
-                            if hi - lo <= _EPS:
-                                continue
-                            clear = min(x.zb_at(lo), x.zb_at(hi)) - zt
-                            if clear < spec.headroom - 1e-6:
-                                raise ValueError(f"U자 계단 {group}: {st.level_name(lay.lower_floor)} 계단 위 유효 높이 {clear:.3f}m 가 "
-                                                 f"머리 높이({spec.headroom:g}m)보다 낮습니다 (위층 계단 하면 — 층 높이·계단 슬래브 두께를 확인)")
-                else:
-                    k = lay.lower_floor + 1
-                    soffit = st.soffit_level(k)
-                    for s in (sa, sb):
-                        clear = cfg.lv(s) - st.offset + soffit - zt
+                        clear = min(x.zb_at(lo), x.zb_at(hi)) - zt
+                        if clear <= 0:                       # 자기 부재·아래 바퀴
+                            continue
+                        hit = True
                         if clear < spec.headroom - 1e-6:
                             raise ValueError(f"U자 계단 {group}: {st.level_name(lay.lower_floor)} 계단 위 유효 높이 {clear:.3f}m 가 "
-                                             f"머리 높이({spec.headroom:g}m)보다 낮습니다 (위 슬래브 하면)")
+                                             f"머리 높이({spec.headroom:g}m)보다 낮습니다 (위 계단 하면 — 층 높이·계단 슬래브 두께를 확인)")
+                front = spec.direction * ((sa + sb) / 2.0 - spec.s_start) < 0          # 바퀴 사이 층 계단참 (그 층 위 슬래브 아래)
+                if hit or (i + 1 < len(lays) and not front):
+                    continue
+                soffit = st.soffit_level(lay.lower_floor if front else lay.lower_floor + 1)
+                for s in (sa, sb):
+                    clear = cfg.lv(s) - st.offset + soffit - zt
+                    if clear < spec.headroom - 1e-6:
+                        raise ValueError(f"U자 계단 {group}: {st.level_name(lay.lower_floor)} 계단 위 유효 높이 {clear:.3f}m 가 "
+                                         f"머리 높이({spec.headroom:g}m)보다 낮습니다 (위 슬래브 하면)")
 
 
 def _rect(lay):
-    return (*lay.s_range, *lay.t_range)
+    return (*lay.block_range, *lay.t_range)
 
 
 def check_ustair_layouts(cfg, ulays: list, stairs: list, openings: list):
@@ -353,5 +406,5 @@ def check_ustair_layouts(cfg, ulays: list, stairs: list, openings: list):
         own = {u.name for u in ulays if u.group == a.group and u.lower_floor == base}
         for op in openings:
             if base in op.slabs and op.name not in own and \
-                    overlap_area(_rect(a), (op.s_start, op.s_end, op.t_lo, op.t_hi)) > 1e-9:
+                    overlap_area((*a.s_range, *a.t_range), (op.s_start, op.s_end, op.t_lo, op.t_hi)) > 1e-9:
                 raise ValueError(f"U자 계단 {a.name} 이(가) {slab_label(base, floors)} 의 오프닝 {op.name or op.kind.label} 위에 놓입니다")

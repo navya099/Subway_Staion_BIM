@@ -102,7 +102,7 @@ def mid_wings(cfg, i: int) -> list:
     """층 i/i+1 사이 중간 슬래브 날개 [(쪽 'L'(−t) | 'R'(+t), 다각형)] — 가운데 ±(아래층 내공 폭)/2 는 중간 슬래브"""
     st, sec = cfg.station, tunnel_section(cfg)
     zt = st.floor_level(i + 1)
-    zb = zt - st.mid_t
+    zb = zt - st.mid_t_at(i)
     hw, big = st.width_at(i) / 2.0, sec.outer_half + 10.0                 # 가운데 = 아래층 내공 폭
     out = []
     for side, (t0, t1) in (("L", (-big, -hw)), ("R", (hw, big))):

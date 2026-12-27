@@ -269,7 +269,7 @@ class StairTab:
             self._combos[("u", i, attr)] = c
         grid = tk.Frame(box)
         grid.pack(fill="x", pady=(4, 0))
-        fields = [("sta_start", "첫 챌판 STA"), ("t_center", "계단실 가운데 t")] + U_NUM
+        fields = [("sta_start", "첫 챌판 STA"), ("t_center", "계단실 가운데 t")] + U_NUM + [("flight_rise_max", "런 높이 상한 (비우면 두 런)")]
         for n, (attr, label) in enumerate(fields):
             r, col = divmod(n, 2)
             tk.Label(grid, text=label, font=FONT).grid(row=r, column=col * 2, sticky="w")

@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 from openings import decompose
 from rooms.door_parts import AUTO, AUTO_HEAD_H, SLIDE_OVER
-from rooms.room_spec import PARTITION, SEPARATION
+from rooms.room_spec import CONCRETE, PARTITION, SEPARATION
 
 _EPS = 1e-6
 _SLIVER = 1e-4               # 이보다 얇은 칸막이벽 조각은 만들지 않음 (반올림 자투리)
@@ -51,6 +51,10 @@ class PartitionLayout:
     pieces: list = field(default_factory=list)      # [(s0, s1, t0, t1, z_rel0, z_rel1)]
     kind: str = PARTITION        # PARTITION(칸막이벽) | SEPARATION(구획분리 벽, 두께 > 0)
     thickness: float = 0.0
+
+    @property
+    def label(self) -> str:
+        return {CONCRETE: "콘크리트 내벽", SEPARATION: "구획분리 벽"}.get(self.kind, "칸막이벽")
 
 
 @dataclass
@@ -127,7 +131,46 @@ def connected_groups(rects: list) -> list:
 
 def ceiling_rel(st, floor: int) -> float:
     """그 층 위 슬래브 하면 (FL 기준)"""
-    return st.height - st.roof_t if floor == st.floors else st.floor_level(floor + 1) - st.mid_t
+    return st.height - st.roof_t if floor == st.floors else st.floor_level(floor + 1) - st.mid_t_at(floor)
+
+
+PREFIX = {PARTITION: "PW", SEPARATION: "SW", CONCRETE: "CW"}      # 벽 이름 앞 글자
+
+
+def _boundary(sp, rs) -> tuple:
+    """실 경계 (종류, 두께)"""
+    if sp.boundary == PARTITION:
+        return PARTITION, rs.partition_t
+    return (CONCRETE if sp.boundary == CONCRETE else SEPARATION), sp.sep_t
+
+
+def _strongest(cover: list) -> tuple:
+    """같은 선에 겹친 경계 [(종류, 두께)] 중 남길 것: 콘크리트 내벽 > 칸막이벽 > 구획분리, 같은 종류는 두꺼운 쪽"""
+    for kind in (CONCRETE, PARTITION, SEPARATION):
+        ths = [th for k, th in cover if k == kind]
+        if ths:
+            return kind, max(ths)
+    raise ValueError("실 경계 종류가 없습니다")
+
+
+def _square_ends(ps: list) -> list:
+    """원형 층의 벽 영역(라이닝까지 잘린 사다리꼴): 두께 전체가 곧은 가운데 구간은 직사각형 하나로, 끝의 기운 자투리만 사다리꼴로 (문을 낼 수 있게)"""
+    from helper import trap_region as T
+    if not ps:
+        return ps
+    s0, s1 = min(p[0] for p in ps), max(p[1] for p in ps)
+    spans = [(-T.BIG, T.BIG)]
+    cuts = sorted({v for p in ps for v in p[:2]})
+    for a, b in zip(cuts, cuts[1:]):
+        if b - a <= _EPS:
+            continue
+        ends = [(T.at(p, a), T.at(p, b)) for p in ps if p[0] <= a + _EPS and b <= p[1] + _EPS]
+        col = [(max(x[0], y[0]), min(x[1], y[1])) for x, y in ends]
+        spans = [(max(x, u), min(y, v)) for x, y in spans for u, v in col if min(y, v) - max(x, u) > _SLIVER]
+    if spans:
+        core = [T.rect(s0, s1, a, b) for a, b in spans]
+        return core + T.subtract(ps, core)
+    return ps
 
 
 def layout_floor_rooms(cfg, floor: int, specs: list, names: list) -> FloorRoomsLayout:
@@ -150,8 +193,7 @@ def layout_floor_rooms(cfg, floor: int, specs: list, names: list) -> FloorRoomsL
     lines = {}                       # ('s', t) → [(s0, s1, 종류, 두께)] s 방향 선,  ('t', s) → [(t0, t1, …)] t 방향 선
     tops = {}                        # (축, 좌표) → 벽 윗면 상한 (RoomSpec.wall_tops: 계단 아래를 가로지르는 끝 벽)
     for sp in specs:
-        kind = PARTITION if sp.boundary == PARTITION else SEPARATION
-        thick = rs.partition_t if kind == PARTITION else sp.sep_t
+        kind, thick = _boundary(sp, rs)
         opened = set(getattr(sp, "open_sides", ()) or ())
         wtops = getattr(sp, "wall_tops", None) or {}
         for side, t in (("-t", sp.t0), ("+t", sp.t1)):
@@ -173,8 +215,7 @@ def layout_floor_rooms(cfg, floor: int, specs: list, names: list) -> FloorRoomsL
             if not cover:
                 cur = None
                 continue
-            part = [th for k, th in cover if k == PARTITION]
-            key = (PARTITION, part[0]) if part else (SEPARATION, max(th for _, th in cover))   # 칸막이벽 우선
+            key = _strongest(cover)
             if cur is not None and cur[2] == key and abs(cur[1] - a) < _EPS:
                 cur[1] = b
             else:
@@ -224,7 +265,7 @@ def layout_floor_rooms(cfg, floor: int, specs: list, names: list) -> FloorRoomsL
             pieces = with_heights(r, top)
             if not pieces:
                 continue
-            pre = "PW" if kind == PARTITION else "SW"
+            pre = PREFIX[kind]
             counters[(pre, axis)] = counters.get((pre, axis), 0) + 1
             partitions.append(PartitionLayout(f"{pre}_{level}_{axis.upper()}{counters[(pre, axis)]}", floor, axis,
                                               pieces, kind, th))
@@ -266,8 +307,7 @@ def _layout_pocket_floor(cfg, floor: int, specs: list, names: list) -> FloorRoom
     rs = cfg.room_settings
     lines = {}
     for sp, (lo_x, hi_x) in zip(specs, ext):
-        kind = PARTITION if sp.boundary == PARTITION else SEPARATION
-        thick = rs.partition_t if kind == PARTITION else sp.sep_t
+        kind, thick = _boundary(sp, rs)
         for t, station in ((sp.t0, lo_x), (sp.t1, hi_x)):
             if not station:
                 lines.setdefault(("s", round(t, 6)), []).append((sp.s0, sp.s1, kind, thick))
@@ -284,20 +324,22 @@ def _layout_pocket_floor(cfg, floor: int, specs: list, names: list) -> FloorRoom
             if not cover:
                 cur = None
                 continue
-            part = [th for k, th in cover if k == PARTITION]
-            key = (PARTITION, part[0]) if part else (SEPARATION, max(th for _, th in cover))
+            key = _strongest(cover)
             if cur is not None and cur[2] == key and abs(cur[1] - a) < _EPS:
                 cur[1] = b
             else:
                 cur = [a, b, key]
                 segments[axis].append((c, cur))
+    from shafts.shaft_layout import circular_floor
+    circular = circular_floor(cfg, floor)
     s_walls, t_walls, vlines = [], [], []          # 벽: (조각 목록, 종류, 두께)
     for t, (a, b, (kind, th)) in segments["s"]:
         if th <= _EPS:
             vlines.append((max(a, 0.0), min(b, L), t, t))
             continue
         h = th / 2.0
-        s_walls.append((T.intersect(clear, [T.rect(max(a - h, 0.0), min(b + h, L), t - h, t + h)]), kind, th))
+        ps = T.intersect(clear, [T.rect(max(a - h, 0.0), min(b + h, L), t - h, t + h)])
+        s_walls.append((T.merge(ps) if circular else ps, kind, th))
     s_regs = [p for ps, _, _ in s_walls for p in ps]
     for s, (a, b, (kind, th)) in segments["t"]:
         lo_f, hi_f = -inner_at(cfg, floor, -1, s), inner_at(cfg, floor, 1, s)
@@ -307,6 +349,8 @@ def _layout_pocket_floor(cfg, floor: int, specs: list, names: list) -> FloorRoom
         h = th / 2.0
         reg = T.intersect(clear, [T.rect(max(s - h, 0.0), min(s + h, L), a, b)])
         ps = T.subtract(reg, s_regs) if s_regs else reg
+        if circular:
+            ps = _square_ends(ps)
         t_walls.append(([p for p in ps if T.bbox(p)[1] - T.bbox(p)[0] > _SLIVER and T.bbox(p)[3] - T.bbox(p)[2] > _SLIVER], kind, th))
 
     z0, z1 = st.floor_level(floor), ceiling_rel(st, floor)
@@ -333,7 +377,7 @@ def _layout_pocket_floor(cfg, floor: int, specs: list, names: list) -> FloorRoom
         for ps, kind, th in walls:
             if not ps:
                 continue
-            pre = "PW" if kind == PARTITION else "SW"
+            pre = PREFIX[kind]
             counters[(pre, axis)] = counters.get((pre, axis), 0) + 1
             partitions.append(PartitionLayout(f"{pre}_{level}_{axis.upper()}{counters[(pre, axis)]}", floor, axis,
                                               with_heights(ps), kind, th))

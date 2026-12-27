@@ -160,8 +160,8 @@ def _ray_hit(o, d, edges):
 
 def _shaft_dir(A, q, what: str) -> tuple[float, float]:
     """경로 마지막 꼭짓점 q 에서 수직구 중심 방향 (q 가 수직구 라이닝 바깥이어야 함)"""
-    from shafts.shaft_layout import radii
-    cx, cy = A.to_world(A.station.length / 2.0, 0.0)
+    from shafts.shaft_layout import center, radii
+    cx, cy = A.to_world(*center(A))
     if math.hypot(cx - q[0], cy - q[1]) < radii(A)[1] + 1e-6:
         raise ValueError(f"{what}: 경로 마지막 꼭짓점이 이 정거장(수직구) 라이닝 안입니다")
     return _unit(cx - q[0], cy - q[1])
@@ -170,11 +170,11 @@ def _shaft_dir(A, q, what: str) -> tuple[float, float]:
 def _shaft_hit(A, o, d, ao: float, what: str) -> tuple:
     """반직선 o + u·d (경사갱 축) 이 수직구 라이닝 바깥 원에 닿는 현: (가운데 u, 연귀 k — 끝 u = 가운데 + k·v,
     v = −ao 점 각, v = +ao 점 각) — 축이 중심을 향하지 않으면 (ANGLE_TOL) 오류"""
-    from shafts.shaft_layout import radii, world_angle
+    from shafts.shaft_layout import center, radii, world_angle
     ri, ro = radii(A)
     if ao >= ri - 1e-6:
         raise ValueError(f"{what}: 경사갱 외곽 폭({2 * ao:g}m)이 수직구 내경({2 * ri:g}m)보다 큽니다")
-    cx, cy = A.to_world(A.station.length / 2.0, 0.0)
+    cx, cy = A.to_world(*center(A))
     nx, ny = -d[1], d[0]
     off = (cx - o[0]) * nx + (cy - o[1]) * ny                # 축에서 중심까지 (왼쪽 +)
     if abs(off) > ro * math.sin(math.radians(ANGLE_TOL)) + 1e-9 or (cx - o[0]) * d[0] + (cy - o[1]) * d[1] <= 0:
@@ -201,7 +201,7 @@ def layout_incline(A, by_name: dict, sp, name: str, what: str, owner=None) -> tu
     from helper.shear_piece import ShearPiece
     from passages.passage_layout import lower_ledge
     from passages.passage_stair import StairSegmentSpec, entrance_spec
-    from shafts.shaft_layout import is_shaft, z_switch
+    from shafts.shaft_layout import center, is_shaft, z_switch
     from tunnels.tunnel_layout import inner_chord, is_tunnel, tunnel_section
     check_incline_spec(sp, what)
     shaft = is_shaft(A)                                    # 위 끝 = 원형 수직구 (shafts/)
@@ -307,7 +307,7 @@ def layout_incline(A, by_name: dict, sp, name: str, what: str, owner=None) -> tu
     fl = ast.floor_level(kA)
     a_c, e_c = ast.s_clear(kA)
     if kind == "SHAFT":
-        s_ref, ledge, upper = ast.length / 2.0, 0.0, False
+        s_ref, ledge, upper = center(A)[0], 0.0, False
     elif kind == "SIDE":
         if s_hit - a < a_c - 1e-6 or s_hit + a > e_c + 1e-6:
             raise ValueError(f"{what}: 이 정거장 측벽 개구부 s {s_hit - a:.3f} ~ {s_hit + a:.3f} 이(가) {ast.level_name(kA)} 내공 길이"
@@ -380,7 +380,7 @@ def layout_incline(A, by_name: dict, sp, name: str, what: str, owner=None) -> tu
     top_in = max(p[1] for p in sec.inner)
     if z0r + H + sec_a.crown_out > top_in - 0.05:
         raise ValueError(f"{what}: 경사갱 꼭대기(FL + {H + sec_a.crown_out:.2f}m)가 터널 {bst.level_name(k)} 에서 아치 내공보다 높습니다")
-    if k < bst.floors and z0r + H + sec_a.crown_in > bst.floor_level(k + 1) - bst.mid_t + 1e-6:
+    if k < bst.floors and z0r + H + sec_a.crown_in > bst.floor_level(k + 1) - bst.mid_t_at(k) + 1e-6:
         raise ValueError(f"{what}: 경사갱 안 꼭대기(FL + {H + sec_a.crown_in:.2f}m)가 터널 위층 중간 슬래브 하면보다 높습니다 "
                          "(벽 높이·내공 폭을 줄이세요)")
     if H > ast.clear_height(kA) + 1e-6:
@@ -388,7 +388,7 @@ def layout_incline(A, by_name: dict, sp, name: str, what: str, owner=None) -> tu
     if upper and fl + H + sec_a.crown_out > ast.floor_level(kA + 1) + 1e-6:
         raise ValueError(f"{what}: 이 정거장 위층 외벽이 더 바깥이라 경사갱 아치와 겹칩니다")
     if shaft:
-        lim = min(z_switch(A), ast.floor_level(kA + 1) - ast.mid_t if kA < ast.floors else ast.height - ast.roof_t)
+        lim = min(z_switch(A), ast.floor_level(kA + 1) - ast.mid_t_at(kA) if kA < ast.floors else ast.height - ast.roof_t)
         if fl + H + sec_a.crown_out > lim + 1e-6:
             raise ValueError(f"{what}: 경사갱 꼭대기(FL + {H + sec_a.crown_out:.2f}m)가 수직구 {ast.level_name(kA)} 의 위 슬래브 하면 또는 "
                              f"원형 → 박스 전환 높이(FL + {lim - fl:.2f}m)보다 높습니다")

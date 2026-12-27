@@ -11,7 +11,8 @@ DOOR_KINDS = {"여닫이": "SINGLE_SWING_LEFT", "양개 여닫이": "DOUBLE_DOOR
               "방화문": "SINGLE_SWING_LEFT", "자동문": "DOUBLE_DOOR_SLIDING"}
 PARTITION = "partition"      # 실 경계 = 칸막이벽 (공통 두께)
 SEPARATION = "separation"    # 실 경계 = 구획분리 (두께 0 = 가상 경계선, > 0 = 얇은 실제 벽)
-BOUNDARIES = (PARTITION, SEPARATION)
+CONCRETE = "concrete"        # 실 경계 = 콘크리트 내벽 (두께 sep_t — 수직구 구획벽 등)
+BOUNDARIES = (PARTITION, SEPARATION, CONCRETE)
 
 
 @dataclasses.dataclass
@@ -45,14 +46,16 @@ class RoomSpec:
         s0 / s1: 진행방향 범위 (내공 시점 기준 s, s0 < s1)
         t0 / t1: 직교방향 범위 (t, 왼쪽 +, t0 < t1)
         name: 비우면 용도 + 층 안 일련번호 (예: 역무실1)
-        boundary: 경계 종류 — PARTITION(칸막이벽, 공통 두께) | SEPARATION(구획분리)
-        sep_t: 구획분리 두께 (m). 0 = 두께 없는 가상 경계선(공간만 나눔), > 0 = 얇은 실제 벽
+        boundary: 경계 종류 — PARTITION(칸막이벽, 공통 두께) | SEPARATION(구획분리) | CONCRETE(콘크리트 내벽)
+        sep_t: 구획분리 두께 (m). 0 = 두께 없는 가상 경계선(공간만 나눔), > 0 = 얇은 실제 벽. 콘크리트 내벽이면 그 벽 두께 (> 0)
+        floor_to: 같은 실을 이 층까지 위로 되풀이 (None = floor 층만). 위층 실에는 문이 없음 (validate 가 자동 실로 만듦)
         doors: 이 실의 변에 내는 문 (DoorSpec). 그 변에 벽이 있어야 함 (본체 벽·가상 경계선은 불가)
         open_sides: 벽을 세우지 않는 변 ('+s' / '-s' / '+t' / '-t') — 계단실 앞면처럼 열린 변 (가상선도 없음)
         wall_tops: 변 → 그 변 벽의 윗면 높이 (본체 FL 기준, 비우면 위 슬래브 하면) — 계단 아래를 가로지르는 끝 벽
         auto: 자동 생성한 실의 출처 (예: 'ENC:ST1' 계단 옆 벽체) — 검사 전 다시 만들므로 입력 실과 구분
     경계 중 본체 벽(내공면)이 아닌 변에는 칸막이벽/구획분리가 중심선에 맞춰 자동으로 선다.
-    같은 선에서 겹치면 칸막이벽이 우선 (구획분리끼리는 두꺼운 쪽).
+    같은 선에서 겹치면 콘크리트 내벽 > 칸막이벽 > 구획분리 순 (같은 종류끼리는 두꺼운 쪽).
+    원형 수직구 층에서는 범위가 원 밖으로 나가도 되고, 실과 벽을 원(라이닝 안쪽 면)까지 자른다.
     """
     floor: int = 1
     use: str = "역무실"
@@ -68,6 +71,7 @@ class RoomSpec:
     open_sides: tuple = ()
     wall_tops: dict = dataclasses.field(default_factory=dict)
     auto: str = ""
+    floor_to: Optional[int] = None
 
     @property
     def rect(self) -> tuple:
@@ -98,8 +102,24 @@ class RoomSettings:
 
 def snap_tolerance(spec: RoomSpec, settings: RoomSettings) -> float:
     """실 경계를 내공면에 붙이는 허용 거리 = 그 실 경계 벽 두께 (구획분리면 sep_t, 칸막이벽이면 공통 두께), 최소 칸막이벽 두께"""
-    own = spec.sep_t if spec.boundary == SEPARATION else settings.partition_t
+    own = settings.partition_t if spec.boundary == PARTITION else spec.sep_t
     return max(own, settings.partition_t)
+
+
+def expand_floors(specs: list, station) -> list:
+    """floor_to 를 준 실을 위층마다 되풀이한 자동 실 (auto = 'FLR:이름', 문 없음, 이름을 주었으면 뒤에 층 이름)"""
+    out = []
+    for sp in specs:
+        top = getattr(sp, "floor_to", None)
+        if top is None or not isinstance(sp.floor, int):
+            continue
+        what = f"실 {sp.name.strip() or sp.use}"
+        if not isinstance(top, int) or isinstance(top, bool) or not sp.floor <= top <= station.floors:
+            raise ValueError(f"{what}: 끝 층({top!r})은 시작 층({sp.floor}) ~ {station.floors} 이어야 합니다")
+        for n in range(sp.floor + 1, top + 1):
+            out.append(dataclasses.replace(sp, floor=n, floor_to=None, doors=[], auto=f"FLR:{sp.name.strip() or sp.use}",
+                                           name=f"{sp.name.strip()}_{station.level_name(n)}" if sp.name.strip() else ""))
+    return out
 
 
 def snap_to_clear(spec: RoomSpec, length: float, half_w: float, settings: RoomSettings,

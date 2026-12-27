@@ -29,9 +29,14 @@ class ShaftParams:
     """원형 수직구 정거장 (shafts/shaft_layout.py) — 내공 = 정사각 W × W (L = W), 원 내경 = W, 원 중심 = 내공 가운데.
 
     lining_t: 원형 라이닝 두께 (m), switch_el: 원형 → 박스 전환 절대 표고 (그 아래 = 원형 라이닝, 위 = 사각 박스 벽 —
-    벽 두께 = 층별 외벽 두께), None = 꼭대기까지 원형"""
+    벽 두께 = 층별 외벽 두께), None = 꼭대기까지 원형
+    inner_d: 원 내경 (m). None = 내공 폭 W (이때 L = W 이어야 함). 주면 상부 박스 내공 L × W 를 원보다 크게(직사각형) 할 수 있음
+    center_s / center_t: 원 중심의 정거장 로컬 위치 (m). None = 내공 가운데 (L/2, 0)"""
     lining_t: float = 0.9
     switch_el: Optional[float] = None
+    inner_d: Optional[float] = None
+    center_s: Optional[float] = None
+    center_t: Optional[float] = None
 
 
 @dataclasses.dataclass
@@ -64,6 +69,7 @@ class StationParameters:
             아래층이 없는 위층 부분은 바닥 두께 슬래브(상면 = 그 층 FL) — config/floor_trim.py
         widths: 층별 내공 폭 (m), 최하층부터, None = W. 터널 단면만 — W 보다 넓은 층은 양쪽 같은 양의 전 길이 내공 확폭으로 바뀜
             (config.widening.widenings_of → 실·마감·승강장이 넓어진 내공을 씀, 중간 슬래브 가운데 = 아래층 내공 폭)
+        mid_ts: 중간 슬래브별 두께 (m), 아래부터 (i 번째 = i층/i+1층 사이), None = mid_t. 비우면 모두 mid_t
     """
     start_station: float = 0.0
     length: float = 200.0          # L (m) 내공 길이
@@ -82,6 +88,8 @@ class StationParameters:
     tunnel: Optional[TunnelParams] = None   # 터널 단면 제원 (section = tunnel 일 때, None 이면 기본값)
     shaft: Optional[ShaftParams] = None     # 수직구 제원 (section = shaft 일 때, None 이면 기본값 — shafts/shaft_layout.py)
     widths: list = dataclasses.field(default_factory=list)   # 층별 내공 폭 (m, 최하층부터, None = W) — 터널 단면만 (config/widening.widenings_of)
+
+    mid_ts: list = dataclasses.field(default_factory=list)   # 중간 슬래브별 두께 (m, 아래부터, None = mid_t)
 
     upper = None                   # 수직구 위에 얹힌 정거장 바닥층 (config.station_above.UpperFloor, apply_links 가 정함 — 입력 아님)
 
@@ -193,9 +201,15 @@ class StationParameters:
         w = self.wall_t_at(floor_n)
         return a - w, b + w
 
+    def mid_t_at(self, slab_no: int) -> float:
+        """중간 슬래브 slab_no (= 아래층 번호, 1 ~ 층수 − 1) 의 두께"""
+        if self.mid_ts and 1 <= slab_no <= len(self.mid_ts) and self.mid_ts[slab_no - 1] is not None:
+            return float(self.mid_ts[slab_no - 1])
+        return self.mid_t
+
     def slab_above_t(self, floor_n: int) -> float:
         """층 floor_n 바로 위 슬래브 두께 (최상층은 천장 슬래브)"""
-        return self.mid_t if floor_n < self.floors else self.roof_t
+        return self.mid_t_at(floor_n) if floor_n < self.floors else self.roof_t
 
     def clear_height(self, floor_n: int) -> float:
         """층 floor_n 의 내공 높이 = 층 높이 − 위쪽 슬래브 두께"""
@@ -226,6 +240,11 @@ class StationParameters:
             raise ValueError(f"층별 외벽 두께 개수({len(self.wall_ts)})가 층수({self.floors})와 다릅니다")
         for n, wt in enumerate(self.wall_ts, start=1):
             _positive(wt, f"{self.level_name(n)} 외벽 두께")
+        if self.mid_ts:
+            if len(self.mid_ts) > self.floors - 1:
+                raise ValueError(f"중간 슬래브별 두께 개수({len(self.mid_ts)})가 중간 슬래브 수({self.floors - 1})보다 많습니다")
+            for i in range(1, self.floors):
+                _positive(self.mid_t_at(i), f"{self.level_name(i)} 위 슬래브 두께")
         if self.trims:
             if len(self.trims) != self.floors:
                 raise ValueError(f"층별 시점·종점 줄임 개수({len(self.trims)})가 층수({self.floors})와 다릅니다")

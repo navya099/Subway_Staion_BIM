@@ -80,7 +80,12 @@ class TkAdapter:
         if "section" in entries and _text(entries, "section") == "원형 수직구":
             from config.station_config import ShaftParams
             sw = _text(entries, "shaft_switch_el") if "shaft_switch_el" in entries else ""
+            opt = lambda key, label: _float(entries, key, label) if key in entries and _text(entries, key) else None
+            cs = opt("shaft_center_s", "수직구 원 중심 STA")
             return {"section": "shaft", "shaft": ShaftParams(
+                inner_d=opt("shaft_inner_d", "수직구 원 내경"),
+                center_s=None if cs is None else cs - _float(entries, "start_station"),
+                center_t=opt("shaft_center_t", "수직구 원 중심 t"),
                 lining_t=_float(entries, "shaft_lining_t", "수직구 라이닝 두께"),
                 switch_el=_float(entries, "shaft_switch_el", "원형→박스 전환 EL") if sw else None)}
         if "section" not in entries or not _text(entries, "section").startswith("터널"):
@@ -114,6 +119,10 @@ class TkAdapter:
                    if f"clear_w_{n}" in entries and _text(entries, f"clear_w_{n}") else None) for n in range(1, floors + 1)]
         if all(w is None for w in widths):
             widths = []
+        mid_ts = [(_float(entries, f"slab_t_{n}", f"{level_name(floors, n)} 위 슬래브 두께")
+                   if f"slab_t_{n}" in entries and _text(entries, f"slab_t_{n}") else None) for n in range(1, floors)]
+        if all(t is None for t in mid_ts):
+            mid_ts = []
         station_p = StationParameters(
             start_station=_float(entries, "start_station"),
             length=_float(entries, "length"),
@@ -123,6 +132,7 @@ class TkAdapter:
             floor_heights=floor_heights,
             wall_ts=wall_ts,
             trims=trims,
+            mid_ts=mid_ts,
             widths=widths,
             floor_t=_float(entries, "floor_t"),
             mid_t=_float(entries, "mid_t"),

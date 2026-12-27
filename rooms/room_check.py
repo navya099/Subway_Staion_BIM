@@ -3,9 +3,16 @@ from config.widening import clear_contains_rect, has_pockets
 from openings.decompose import overlap_area
 from rooms.room_layout import layout_floor_rooms, resolve_room_names
 from rooms.door_parts import HINGES, MIN_H, MIN_W, SWINGS
-from rooms.room_spec import BOUNDARIES, DOOR_KINDS, DOOR_SIDES, SEPARATION, DoorSpec, RoomSettings, RoomSpec
+from rooms.room_spec import BOUNDARIES, CONCRETE, DOOR_KINDS, DOOR_SIDES, SEPARATION, DoorSpec, RoomSettings, RoomSpec
 
 _EPS = 1e-6
+
+
+def any_inside(cfg, sp) -> bool:
+    """실 범위가 원형 층 내공(원 안)과 겹치는가"""
+    from config.widening import clear_traps
+    from helper import trap_region as T
+    return T.area(T.intersect(clear_traps(cfg, sp.floor), [T.rect(*sp.rect)])) > 1e-3
 
 
 def check_room_specs(cfg, specs: list, names: list):
@@ -19,6 +26,7 @@ def check_room_specs(cfg, specs: list, names: list):
     for n, use in rs.default_uses.items():
         if not isinstance(use, str) or not use.strip():
             raise ValueError(f"{n}층 기본 실 용도를 입력하세요")
+    from shafts.shaft_layout import circular_floor
     L, hw = st.length, st.width / 2.0
     for name, sp in zip(names, specs):
         if not isinstance(sp, RoomSpec):
@@ -29,6 +37,8 @@ def check_room_specs(cfg, specs: list, names: list):
             raise ValueError(f"실 {name}: 용도를 입력하세요")
         if sp.boundary not in BOUNDARIES:
             raise ValueError(f"실 {name}: 경계 종류는 {' / '.join(BOUNDARIES)} 중 하나여야 합니다 ({sp.boundary!r})")
+        if sp.boundary == CONCRETE and not sp.sep_t > 0:
+            raise ValueError(f"실 {name}: 콘크리트 내벽 두께는 0보다 커야 합니다 ({sp.sep_t})")
         if sp.boundary == SEPARATION and not sp.sep_t >= 0:
             raise ValueError(f"실 {name}: 구획분리 두께는 0 이상이어야 합니다 ({sp.sep_t}, 0 = 가상 경계선)")
         for k, d in enumerate(sp.doors, start=1):
@@ -50,7 +60,11 @@ def check_room_specs(cfg, specs: list, names: list):
         if not (sp.s1 - sp.s0 > rs.partition_t + _EPS and sp.t1 - sp.t0 > rs.partition_t + _EPS):
             raise ValueError(f"실 {name}: 크기({sp.s1 - sp.s0:g} x {sp.t1 - sp.t0:g}m)가 칸막이벽 두께보다 커야 합니다 "
                              "(시작 < 끝 인지 확인)")
-        if has_pockets(cfg, sp.floor):                       # 구조물 내공 확폭: 넓어진 내공 안이면 됨
+        if circular_floor(cfg, sp.floor):                    # 원형 수직구 층: 내공 사각형 안이면 원까지 자름
+            if sp.s0 < -_EPS or sp.s1 > L + _EPS or sp.t0 < -hw - _EPS or sp.t1 > hw + _EPS or not any_inside(cfg, sp):
+                raise ValueError(f"실 {name}: 범위 s {sp.s0:g} ~ {sp.s1:g}, t {sp.t0:g} ~ {sp.t1:g} 이(가) "
+                                 f"{st.level_name(sp.floor)} 수직구 내공을 벗어납니다")
+        elif has_pockets(cfg, sp.floor):                       # 구조물 내공 확폭: 넓어진 내공 안이면 됨
             if not clear_contains_rect(cfg, sp.floor, sp.rect, _EPS):
                 raise ValueError(f"실 {name}: 범위 s {sp.s0:g} ~ {sp.s1:g}, t {sp.t0:g} ~ {sp.t1:g} 이(가) "
                                  f"{st.level_name(sp.floor)} 내공(확폭 포함)을 벗어납니다")
@@ -103,12 +117,12 @@ def check_room_layouts(cfg, floors: list, openings: list, stairs: list, escalato
                 r_in = (s0 + 1e-5, s1 - 1e-5, t0 + 1e-5, t1 - 1e-5)      # 벽 선 좌표는 1e-6 반올림 — 계단·ESC 끝에 맞닿은 창고 뒷 벽은 겹침이 아님
                 for op in openings:
                     if fl.floor - 1 in op.slabs and overlap_area(r, (op.s_start, op.s_end, op.t_lo, op.t_hi)) > 1e-9:
-                        raise ValueError(f"칸막이벽 {pw.name}: {st.level_name(fl.floor)} 바닥 슬래브의 오프닝 {op.name or op.kind.label} "
+                        raise ValueError(f"{pw.label} {pw.name}: {st.level_name(fl.floor)} 바닥 슬래브의 오프닝 {op.name or op.kind.label} "
                                          "위에 놓입니다 (실 경계를 옮기세요)")
                 for kind, items in (("계단", stairs), ("에스컬레이터", escalators)):
                     for it in items:
-                        if it.lower_floor == fl.floor and overlap_area(r_in, (*it.s_range, *it.t_range)) > 1e-9                                 and not _below_member(cfg, r, zz[1] if len(zz) > 1 else None, it):
-                            raise ValueError(f"칸막이벽 {pw.name}: {kind} {it.name} 과(와) 겹칩니다 (실 경계를 옮기세요)")
+                        if it.lower_floor == fl.floor and overlap_area(r_in, (*(getattr(it, "block_range", None) or it.s_range), *it.t_range)) > 1e-9                                 and not _below_member(cfg, r, zz[1] if len(zz) > 1 else None, it):
+                            raise ValueError(f"{pw.label} {pw.name}: {kind} {it.name} 과(와) 겹칩니다 (실 경계를 옮기세요)")
                 for ev in elevators:
                     if ev.lower_floor <= fl.floor <= ev.upper_floor and overlap_area(r, ev.outer_rect()) > 1e-9:
-                        raise ValueError(f"칸막이벽 {pw.name}: 엘리베이터 {ev.name} 승강로와 겹칩니다 (실 경계를 옮기세요)")
+                        raise ValueError(f"{pw.label} {pw.name}: 엘리베이터 {ev.name} 승강로와 겹칩니다 (실 경계를 옮기세요)")

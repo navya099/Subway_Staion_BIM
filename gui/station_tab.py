@@ -162,12 +162,15 @@ class StationTab:
         shaft = tk.Frame(box)                  # 원형 수직구 (shafts/ — 내공 길이 = 내공 폭 = 원 내경)
         shaft.pack(fill="x", pady=(2, 0))
         for k, (key, lbl, val, w) in enumerate((("shaft_lining_t", "수직구 라이닝 두께", "0.9", 7),
-                                                 ("shaft_switch_el", "원형→박스 전환 EL (비우면 모두 원형)", "", 9))):
-            tk.Label(shaft, text=lbl, font=font).grid(row=0, column=k * 2, sticky="w")
+                                                 ("shaft_switch_el", "원형→박스 전환 EL (비우면 모두 원형)", "", 9),
+                                                 ("shaft_inner_d", "원 내경 (비우면 내공 폭)", "", 7),
+                                                 ("shaft_center_s", "원 중심 STA (비우면 가운데)", "", 9),
+                                                 ("shaft_center_t", "원 중심 t (비우면 0)", "", 7))):
+            tk.Label(shaft, text=lbl, font=font).grid(row=k // 2, column=k % 2 * 2, sticky="w")
             var = tk.StringVar(value=val)
             self._field_vars[key] = var
             e = tk.Entry(shaft, width=w, font=font, textvariable=var)
-            e.grid(row=0, column=k * 2 + 1, padx=(2, 10), sticky="w")
+            e.grid(row=k // 2, column=k % 2 * 2 + 1, padx=(2, 10), sticky="w")
             self.entries[key] = e
             var.trace_add("write", lambda *a: self.refresh_section())
         self._section_var.trace_add("write", lambda *a: self.refresh_section())
@@ -183,7 +186,11 @@ class StationTab:
         if self._section_var.get() == SECTION_LABELS[2]:
             try:
                 w, lt = float(self.entries["width"].get()), float(self.entries["shaft_lining_t"].get())
-                self._section_info.set(f"원 내경 = 내공 폭 {w:g} m (내공 길이도 같게) · 외경 {w + 2 * lt:.2f} m")
+                d = self.entries["shaft_inner_d"].get().strip()
+                if d:
+                    self._section_info.set(f"원 내경 {float(d):g} m · 외경 {float(d) + 2 * lt:.2f} m · 상부 박스 내공 = 내공 길이 × 폭 {w:g} m")
+                else:
+                    self._section_info.set(f"원 내경 = 내공 폭 {w:g} m (내공 길이도 같게) · 외경 {w + 2 * lt:.2f} m")
             except Exception:
                 self._section_info.set("→ 수직구 제원을 확인하세요")
             return
@@ -302,6 +309,7 @@ class StationTab:
         self._wall_text: dict[int, str] = {}
         self._trim_s_text: dict[int, str] = {}           # 층별 시점·종점 줄임 (비우면 0 — 층마다 길이가 다른 정거장)
         self._trim_e_text: dict[int, str] = {}
+        self._slab_text: dict[int, str] = {}             # 그 층 바로 위 중간 슬래브 두께 (비우면 mid_t)
         self._cw_text: dict[int, str] = {}               # 층별 내공 폭 (터널만, 비우면 W)
         self._trim_vars: dict[tuple, tk.StringVar] = {}
         self._clear_labels: dict[int, tuple] = {}       # 층 번호 → (StringVar, Label)
@@ -328,7 +336,7 @@ class StationTab:
         self.floor_count = n
         for w in self.heights_frame.winfo_children():
             w.destroy()
-        for key in [k for k in self.entries if k.startswith(("floor_height_", "wall_t_", "trim_s_", "trim_e_", "clear_w_"))]:
+        for key in [k for k in self.entries if k.startswith(("floor_height_", "wall_t_", "trim_s_", "trim_e_", "clear_w_", "slab_t_"))]:
             del self.entries[key]
         self._clear_labels.clear()
         self._height_vars.clear()
@@ -337,7 +345,7 @@ class StationTab:
         font, small = ("Malgun Gothic", 9), ("Malgun Gothic", 8)
         grid = tk.Frame(self.heights_frame)
         grid.pack(fill="x")
-        for col, title in enumerate(("층", "층 높이 (m)", "외벽 두께 (m)", "시점 줄임", "종점 줄임", "내공 폭(터널)", "내공 높이 / 외곽 폭")):
+        for col, title in enumerate(("층", "층 높이 (m)", "외벽 두께 (m)", "시점 줄임", "종점 줄임", "내공 폭(터널)", "위 슬래브", "내공 높이 / 외곽 폭")):
             tk.Label(grid, text=title, font=small, fg="#555555", anchor="w").grid(row=0, column=col, sticky="w", padx=(0, 8))
         last_h, last_w = str(DEFAULTS.floor_heights[0]), str(DEFAULTS.wall_ts[0])
         for i in range(1, n + 1):
@@ -356,7 +364,9 @@ class StationTab:
                 self.entries[f"{key}{i}"] = e
                 var.trace_add("write", lambda *a, i=i, v=var, store=store: (store.__setitem__(i, v.get()), self.refresh_heights()))
             for col, (store, key) in enumerate(((self._trim_s_text, "trim_s_"), (self._trim_e_text, "trim_e_"),
-                                                (self._cw_text, "clear_w_")), start=3):
+                                                (self._cw_text, "clear_w_"), (self._slab_text, "slab_t_")), start=3):
+                if key == "slab_t_" and i == n:                  # 최상층 위 = 천장 슬래브 (천장 두께 입력)
+                    continue
                 var = tk.StringVar(value=store.setdefault(i, ""))
                 self._trim_vars[(key, i)] = var                  # 보관하지 않으면 회수되면서 변경 감지(trace)가 사라짐
                 e = tk.Entry(grid, width=7, font=font, textvariable=var)
@@ -365,7 +375,7 @@ class StationTab:
                 var.trace_add("write", lambda *a, i=i, v=var, store=store: (store.__setitem__(i, v.get()), self.refresh_heights()))
             clear_var = tk.StringVar(value="")
             lbl = tk.Label(grid, textvariable=clear_var, font=small, fg="#555555", anchor="w")
-            lbl.grid(row=i, column=6, sticky="w")
+            lbl.grid(row=i, column=7, sticky="w")
             self._clear_labels[i] = (clear_var, lbl)
         tk.Label(self.heights_frame, textvariable=self.total_var, font=("Malgun Gothic", 9, "bold"), fg="#1565C0").pack(anchor="w", pady=(4, 0))
         tk.Label(self.heights_frame, justify="left", fg="#666666", font=small, wraplength=410,
@@ -375,6 +385,7 @@ class StationTab:
                       "(외곽 폭 = 내공 폭 + 2 × 외벽 두께, 내공 높이 = 층 높이 − 위쪽 슬래브 두께). "
                       "시점·종점 줄임(m, 비우면 0)을 주면 그 층만 짧아집니다 (단부 벽이 그 자리에, 최하층은 줄일 수 없음). "
                       "위층이 없는 아래층 부분은 천장 두께 슬래브, 아래층이 없는 위층 부분은 바닥 두께 슬래브가 됩니다. "
+                      "위 슬래브(m, 비우면 중간층 바닥 두께)는 그 층 바로 위 중간 슬래브만 두께를 다르게 합니다. "
                       "내공 폭(터널 단면만, 비우면 W)을 주면 그 층 내공이 양쪽으로 넓어집니다 (W 이상, 아치 안 — 승강장층을 넓게).").pack(anchor="w")
         self.refresh_heights()
 
@@ -403,6 +414,8 @@ class StationTab:
         heights = [num(f"floor_height_{i}") for i in range(1, n + 1)]
         for i, h in enumerate(heights, start=1):
             above, wt = (mid if i < n else roof), num(f"wall_t_{i}")
+            own = trim(f"slab_t_{i}") if i < n else 0.0
+            above = None if own is None or own < 0 else (own or above)
             var, lbl = self._clear_labels[i]
             if h is None or above is None or wt is None or width is None:
                 var.set("→ 입력값을 확인하세요")

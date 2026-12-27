@@ -880,7 +880,7 @@ class IFCExporter:
 
     def export_rooms(self, room_engine: RoomEngine):
         """실: 층마다 IfcSpace(INTERNAL, LongName = 용도)를 IfcRelAggregates 로 IfcBuildingStorey 에 넣고(공간 분할),
-        칸막이벽·구획분리 벽은 IfcWall(PARTITIONING, Description = 종류), 두께 없는 구획분리선은 IfcVirtualElement(바닥 높이의
+        칸막이벽·구획분리 벽은 IfcWall(PARTITIONING, Description = 종류), 콘크리트 내벽은 IfcWall(SOLIDWALL), 두께 없는 구획분리선은 IfcVirtualElement(바닥 높이의
         Axis 곡선)로 그 층 storey 에 포함. 형상 = 조각마다 닫힌 면 집합(세계 좌표)"""
         cfg = self.config
         by_level: dict = {}
@@ -901,7 +901,7 @@ class IFCExporter:
                 "IfcWall", GlobalId=ifcopenshell.guid.compress(uuid.UUID(pw.guid).hex), Name=pw.name,
                 Description=pw.family_name, ObjectType=f"{pw.family_name} {pw.type_name}",
                 ObjectPlacement=self._placement(), Representation=self._product_shape(items, "Tessellation"),
-                PredefinedType="PARTITIONING")
+                PredefinedType="SOLIDWALL" if pw.kind == "concrete" else "PARTITIONING")
             if pw.material:
                 self._assign_material(wall, pw.material)
             by_level.setdefault(pw.level, ([], []))[1].append(wall)

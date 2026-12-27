@@ -2,14 +2,16 @@
 from dataclasses import dataclass, field
 
 from gui.column_draft import _num, level_name
-from rooms.room_spec import DOOR_KINDS, PARTITION, SEPARATION, DoorSpec, RoomSettings, RoomSpec, snap_to_clear
+from rooms.room_spec import CONCRETE, DOOR_KINDS, PARTITION, SEPARATION, DoorSpec, RoomSettings, RoomSpec, snap_to_clear
 
 _SET = RoomSettings()
 
 B_PARTITION = "칸막이벽"
 B_SEPARATION = "구획분리"
-BOUNDARY_LABELS = [B_PARTITION, B_SEPARATION]
-_BOUNDARY = {B_PARTITION: PARTITION, B_SEPARATION: SEPARATION}
+B_CONCRETE = "콘크리트 내벽"
+BOUNDARY_LABELS = [B_PARTITION, B_SEPARATION, B_CONCRETE]
+_BOUNDARY = {B_PARTITION: PARTITION, B_SEPARATION: SEPARATION, B_CONCRETE: CONCRETE}
+SAME_FLOOR = "이 층만"                 # 여러 층에 걸친 실: 끝 층 콤보의 첫 값
 
 # 문이 있는 변: 화면 표기 → 모델 값.  ±t 변(s 방향 벽)은 문 중심을 STA 로, ±s 변(t 방향 벽)은 t 로 입력
 DOOR_SIDE_LABELS = {"−t 변 (오른쪽)": "-t", "+t 변 (왼쪽)": "+t", "−s 변 (시점 쪽)": "-s", "+s 변 (종점 쪽)": "+s"}
@@ -63,6 +65,7 @@ class RoomDraft:
     sep_t: str = "0"                     # 구획분리 두께 (0 = 가상 경계선)
     doors: list = field(default_factory=list)     # DoorDraft
     finish: str = "(용도 기준)"                    # 마감 종류 덮어쓰기 ('(용도 기준)' = 용도 이름으로 마감표에서 찾음)
+    floor_to: int = 0                             # 같은 실을 이 층까지 위로 되풀이 (0 = 이 층만)
     zone: str = ""                                # 구역: "" = 본체, 부속 박스 이름 = 그 박스 (STA·문 위치 = 박스 s, t = 박스 t)
 
     def to_spec(self, where: str, start_station: float) -> RoomSpec:
@@ -71,10 +74,15 @@ class RoomDraft:
         if self.boundary not in _BOUNDARY:
             raise ValueError(f"{where}: 경계 종류가 올바르지 않습니다 ('{self.boundary}')")
         kind = _BOUNDARY[self.boundary]
-        sep_t = _num(self.sep_t, where, "구획분리 두께", nonneg=True) if kind == SEPARATION else 0.0
+        sep_t = 0.0
+        if kind == SEPARATION:
+            sep_t = _num(self.sep_t, where, "구획분리 두께", nonneg=True)
+        elif kind == CONCRETE:
+            sep_t = _num(self.sep_t, where, "콘크리트 내벽 두께", positive=True)
         doors = [d.to_spec(f"{where} 문 {k}", start_station) for k, d in enumerate(self.doors, start=1)]
         finish = "" if str(self.finish).strip() in ("", "(용도 기준)") else str(self.finish).strip()
-        return RoomSpec(floor=self.floor, use=str(self.use).strip(), boundary=kind, sep_t=sep_t, doors=doors, finish=finish,
+        top = int(self.floor_to or 0)
+        return RoomSpec(floor=self.floor, floor_to=top if top > self.floor else None, use=str(self.use).strip(), boundary=kind, sep_t=sep_t, doors=doors, finish=finish,
                         s0=_num(self.sta0, where, "시작 STA") - start_station, s1=_num(self.sta1, where, "끝 STA") - start_station,
                         t0=_num(self.t0, where, "t 시작"), t1=_num(self.t1, where, "t 끝"), name=self.name.strip())
 
@@ -106,6 +114,9 @@ class RoomDrafts:
         for it in self.items:
             if it.floor > floor_count:
                 it.floor = max(1, floor_count)
+                changed = True
+            if it.floor_to > floor_count:
+                it.floor_to = floor_count
                 changed = True
         for k in [k for k in self.settings.default_uses if int(k) > floor_count]:
             del self.settings.default_uses[k]
@@ -151,6 +162,7 @@ def preview(it: RoomDraft, start_station: float, floor_count: int, clear=None, p
     ds, dt = sp.s1 - sp.s0, sp.t1 - sp.t0
     if ds <= 0 or dt <= 0:
         return "→ 시작 < 끝 이어야 합니다"
-    edge = "칸막이벽" if sp.boundary == PARTITION else ("구획분리 가상 경계선" if sp.sep_t == 0 else f"구획분리 벽 {sp.sep_t:g}m")
+    edge = "칸막이벽" if sp.boundary == PARTITION else f"콘크리트 내벽 {sp.sep_t:g}m" if sp.boundary == CONCRETE else ("구획분리 가상 경계선" if sp.sep_t == 0 else f"구획분리 벽 {sp.sep_t:g}m")
     doors = f", 문 {len(sp.doors)}개" if sp.doors else ""
-    return f"→ {level_name(floor_count, sp.floor)} {sp.use}: {ds:g} x {dt:g} m = {sp.area:.1f} m² (경계: {edge}, 중심선 기준){doors}{note}"
+    upto = f" ~ {level_name(floor_count, sp.floor_to)}" if sp.floor_to else ""
+    return f"→ {level_name(floor_count, sp.floor)}{upto} {sp.use}: {ds:g} x {dt:g} m = {sp.area:.1f} m² (경계: {edge}, 중심선 기준){doors}{note}"

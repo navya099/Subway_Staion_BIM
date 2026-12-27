@@ -435,7 +435,7 @@ def layout_escalator(cfg, spec, name: str) -> EscalatorLayout:
         platform_hole = (f"{name}_PIT", p_lo, p_hi, *t_truss)
     else:
         slab_no = k - 1
-        thick = st.floor_t if slab_no == 0 else st.mid_t
+        thick = st.floor_t if slab_no == 0 else st.mid_t_at(slab_no)
         pit = depth - (z_lo - z_base)                  # 구조 바닥 아래 피트 깊이 (트러스 하면 = 마감면 − 트러스 높이)
         pit_opening = OpeningSpec(kind=OpeningKind.ESCALATOR, s_start=p_lo, length=p_hi - p_lo, t_center=tc,
                                   width=spec.truss_width, slabs=[slab_no], name=f"{name}_PIT")

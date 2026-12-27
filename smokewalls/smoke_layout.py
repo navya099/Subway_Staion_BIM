@@ -44,6 +44,13 @@ def _cut(rect, holes) -> list:
     return [r for r in subtract_rects(rect, hs) if r[1] - r[0] > 1e-4 and r[3] - r[2] > 1e-4] if hs else [rect]
 
 
+def _in_stairwell(cfg, lay) -> bool:
+    """U자 계단이 직접 입력한 계단실(용도 '특별피난계단' 실 — 수직구 콘크리트 내벽 등) 안에 있음"""
+    from stairs.ustair_spec import STAIRWELL_USE
+    s, t = (lay.s_range[0] + lay.s_range[1]) / 2.0, (lay.t_range[0] + lay.t_range[1]) / 2.0
+    return any(r.use == STAIRWELL_USE and r.contains(s, t) for fl in cfg.room_layouts() if fl.floor == lay.lower_floor for r in fl.rooms)
+
+
 def ring_edges(cfg, sb, n: int, op) -> dict:
     """오프닝 둘레의 열린 변 {변: (프레임 평면, 유리 평면)}. 모서리는 s 방향 변(T0·T1)이 차지.
     벽 마감 표면(원형 층은 라이닝)에 붙어 경계벽이 설 자리가 없는 변은 뺌"""
@@ -131,7 +138,7 @@ def layout_smoke_barriers(cfg) -> list:
                  GLASS: [(g0, g1, T0, T1, bot + sb.frame_h, top - sb.frame_h)]}
         out.append(SmokeBarrierLayout(f"SB_{op.name}", op.name, n, top, parts))
     for lay in cfg.ustair_layouts():
-        if not lay.spec.enclose:                             # 계단실 벽이 있으면 벽·방화문이 막음
+        if not lay.spec.enclose and not _in_stairwell(cfg, lay):   # 계단실 벽이 있으면 벽·방화문이 막음
             ring = ring_barrier(cfg, sb, lay, _ring_holes(cfg, lay))
             if ring is not None:
                 out.append(ring)

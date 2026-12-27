@@ -143,7 +143,7 @@ def station_solids(cfg) -> list:
             z0 = -st.floor_t if n == 1 else st.floor_level(n) - (st.floor_t if any(x <= m <= y for x, y in ov) else 0.0)
             z1 = st.floor_level(n + 1)
             if any(x <= m <= y for x, y in ex):
-                z1 = max(z1, z1 - st.mid_t + st.roof_t)
+                z1 = max(z1, z1 - st.mid_t_at(n) + st.roof_t)
             lim = {}
             for sd in (1, -1):
                 lim[sd] = max(outer_at(cfg, n, sd, s) for s in (a, b)) if cfg.widenings else st.width / 2.0 + w

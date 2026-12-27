@@ -305,7 +305,7 @@ def inside_front(cfg, spec: ExtEvSpec, name: str) -> tuple:
     h = spec.low_front()[1]
     if h < spec.door_h + spec.door_frame_w - _EPS or h > ceil - fin + _EPS:
         raise ValueError(f"{what}: 천장 아래 높이({ceil - fin:.2f}m)가 문 높이 + 문틀({spec.door_h + spec.door_frame_w:.2f}m)보다 낮습니다")
-    slab = st.floor_t if n == 1 else st.mid_t                      # 피트 아래: 뚫린 슬래브 하면까지는 피트 슬래브로 채움
+    slab = st.floor_t if n == 1 else st.mid_t_at(n - 1)                      # 피트 아래: 뚫린 슬래브 하면까지는 피트 슬래브로 채움
     pit_bot = fin - spec.pit_depth - spec.pit_slab_t
     soffit = st.floor_level(n) - slab
     if pit_bot > soffit:

@@ -155,7 +155,7 @@ def check_escalator_layouts(cfg, esc_layouts: list, stair_layouts: list):
         for s in stair_layouts:
             if a.lower_floor == s.lower_floor and overlap_area(_rect(a), (*s.s_range, *s.t_range)) > 1e-9:
                 raise ValueError(f"에스컬레이터 {a.name} 와 계단 {s.name} 이(가) {level(a.lower_floor)} 에서 서로 겹칩니다")
-    others = list(zip(resolve_names(cfg.openings), cfg.openings)) + [(s.opening.name, s.opening) for s in stair_layouts]
+    others = list(zip(resolve_names(cfg.openings), cfg.openings)) + [(s.opening.name, s.opening) for s in stair_layouts if s.opening]
     for lay in esc_layouts:
         if lay.on_platform:
             continue

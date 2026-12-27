@@ -115,6 +115,24 @@ def _op_joint(cfg, op, spec):
     return spec.end_joint if op[0] in getattr(cfg, "_transfer_ends", {}) else spec.start_joint
 
 
+def opening_finish_range(cfg, spec, s0: float, s1: float) -> tuple:
+    """시작 측벽 개구부 s0 ~ s1 에서 실 벽 마감이 비는 s 범위 (통로 벽 마감재 뒷면 사이) — room_wall_hole 과 같은 규칙"""
+    ft = passage_finish_type(cfg, spec)
+    if ft is None:
+        return s0, s1
+    if spec.joint_reduced(spec.start_joint):
+        half = joint_finish(spec, ft, spec.start_joint, ft.ceiling and ceiling_fit(spec, ft)[0]).half + ft.wall_t
+        m = (s0 + s1) / 2.0
+        return m - half, m + half
+    gap = ft.face - ft.wall_t if ft.wall_t > 0 else 0.0
+    return s0 + gap, s1 - gap
+
+
+def _landing_bottom(cfg, op, z0: float) -> float:
+    """진입 계단이 있는 시작 개구부: 실 벽 마감 구멍 아래 끝 = 계단참 구조 하면 (계단참이 벽 마감 자리를 지나 벽까지 이어짐)"""
+    return next((min(z0, x.soffit_rel) for x in cfg.entry_stair_layouts() if x.passage == op[0]), z0)
+
+
 def room_wall_hole(cfg, op) -> tuple:
     """본체 측벽 오프닝 op (이름, 층, side, s0, s1, z0, z1, 종류) → 실 벽 마감에서 비울 (s0, s1, z0, z1).
     출구통로(다른 정거장 환승통로 끝 포함)이고 통로 마감이 있으면 통로 벽 마감재 뒷면 사이 × 바닥 ~ 통로 천장판 하면
@@ -124,6 +142,9 @@ def room_wall_hole(cfg, op) -> tuple:
         return s0, s1, z0, z1
     lay, pc = _op_passage(cfg, op)
     ft = passage_finish_type(pc, lay.spec) if lay is not None else None
+    base = z0
+    if lay is not None and pc is cfg and lay.spec.entry_stair is not None:
+        z0 = _landing_bottom(cfg, op, z0)
     if ft is None:
         return s0, s1, z0, z1
     gap = ft.face - ft.wall_t if ft.wall_t > 0 else 0.0
@@ -132,9 +153,9 @@ def room_wall_hole(cfg, op) -> tuple:
     if lay.spec.joint_reduced(joint):
         jf = joint_finish(lay.spec, ft, joint, ceil)
         m, half = (s0 + s1) / 2.0, jf.half + ft.wall_t
-        return m - half, m + half, z0, z0 + (jf.top if jf.board else jf.h)
+        return m - half, m + half, z0, base + (jf.top if jf.board else jf.h)
     if ceil:
-        z1 = z0 + ft.ffl + ft.ceiling_h
+        z1 = base + ft.ffl + ft.ceiling_h
     return s0 + gap, s1 - gap, z0, z1
 
 
@@ -177,6 +198,13 @@ def _back_of(ft) -> float:
     return ft.skirt_span(ft.face)[0] if ft.has_skirt else ft.wall_gap
 
 
+def _raised_back(rf, dz: float) -> float:
+    """개구부 하단이 FL 보다 dz 높은 접합부의 _back_of: 그 실 걸레받이보다 높으면 벽 마감재 뒷면까지"""
+    if dz > 0 and rf is not None and rf.wall_t > 0 and dz + _EPS >= rf.ffl + (rf.skirt_h if rf.has_skirt else 0.0):
+        return rf.wall_gap
+    return _back_of(rf)
+
+
 def _host_station(cfg, lay):
     """본체 접합부: (구조 벽 두께, 실 벽 마감 표면 거리, 실 벽 마감재 두께, 걸레받이(없으면 마감재) 뒷면 거리)"""
     from config.widening import inner_min
@@ -194,7 +222,7 @@ def _host_station(cfg, lay):
     inner = inner_min(cfg, lay.floor, lay.side, v0.s - a, v0.s + a)
     wst = abs(v0.t) - inner
     rf = room_finish_at(cfg, lay.floor, v0.s, lay.side * (inner - 0.01))
-    return wst, (rf.face if rf is not None else 0.0), (rf.wall_t if rf is not None else 0.0), _back_of(rf)
+    return wst, (rf.face if rf is not None else 0.0), (rf.wall_t if rf is not None else 0.0), _raised_back(rf, lay.spec.start_dz)
 
 
 def transfer_tail(lay):
@@ -213,10 +241,7 @@ def transfer_tail(lay):
     inner = inner_min(B, k, side, sb - a, sb + a)
     rf = room_finish_at(B, k, sb, side * (inner - 0.01))
     face = rf.face if rf is not None and rf.wall_t > 0 else 0.0
-    back = _back_of(rf)
-    if getattr(lay.spec, "end_dz", 0.0) > 0 and rf is not None and rf.wall_t > 0:      # 개구부 하단이 그 실 걸레받이보다 높으면 벽 마감재 뒷면까지
-        back = rf.wall_gap if lay.spec.end_dz + _EPS >= rf.ffl + (rf.skirt_h if rf.has_skirt else 0.0) else back
-    return abs(tb) - inner, face, (rf.wall_t if rf is not None else 0.0), back
+    return abs(tb) - inner, face, (rf.wall_t if rf is not None else 0.0), _raised_back(rf, getattr(lay.spec, "end_dz", 0.0))
 
 
 def _rect(v0, v1, d0, d1):

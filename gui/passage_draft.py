@@ -1,24 +1,25 @@
 """출구통로 입력의 화면 비의존 모델 (문자열 초안 → PassageSpec 변환 + 검증)
 
 경로는 꼭짓점 표(행 = 꼭짓점)로 입력한다. 통로마다 좌표 방식을 하나 고른다 (모델은 꼭짓점마다 다른 방식도 지원).
-- 선형 상대: (STA, t, 높이) — STA 는 절대 측점, t 는 선형 중심에서 왼쪽 +, 높이는 접합부 FL 기준
+- 선형 상대: (STA, t, 높이) — STA 는 절대 측점, t 는 선형 중심에서 왼쪽 +, 높이는 시작 바닥(접합부 FL + 시작 높이) 기준
 - 절대 좌표: (X, Y, EL) — 선형과 같은 평면 좌표계, EL 은 바닥 상면 절대 표고
-첫 꼭짓점의 높이는 비워 두면 접합부 FL 이다.
+첫 꼭짓점의 높이는 비워 두면 시작 바닥이다.
 """
 import math
 from dataclasses import dataclass, field
 
 from gui.column_draft import _num, level_name
 from passages.passage_arch import arch_radii, check_arch, spring
-from passages.passage_spec import STATION, WORLD, JointSpec, PassageSpec, PathVertex
+from passages.passage_spec import STATION, WORLD, EntryStairSpec, JointSpec, PassageSpec, PathVertex
 
 _SPEC = PassageSpec()               # 초기값은 모델 기본값이 단일 출처
+_ENTRY = EntryStairSpec()
 
 MODE_STATION = "선형 상대 (STA, t, 높이)"
 MODE_WORLD = "절대 좌표 (X, Y, EL)"
 MODES = [MODE_STATION, MODE_WORLD]
 _MODE = {MODE_STATION: STATION, MODE_WORLD: WORLD}
-COLUMN_LABELS = {MODE_STATION: ("STA", "t (왼쪽 +)", "높이(FL 기준)"), MODE_WORLD: ("X", "Y", "EL")}
+COLUMN_LABELS = {MODE_STATION: ("STA", "t (왼쪽 +)", "높이(시작 기준)"), MODE_WORLD: ("X", "Y", "EL")}
 
 
 # 접합부 입력 (라벨, 초안 속성 뒤쪽 이름, 비워도 되나) — 속성 = 시작 's_' / 끝 'e_' + 이름
@@ -45,6 +46,14 @@ def joint_spec(draft, prefix: str, where: str) -> JointSpec:
         else:
             vals[attr] = _num(text, where, label, positive=True) if auto else _num(text, where, label, nonneg=True)
     return JointSpec(**vals)
+
+
+ENTRY_DIRS = {"종점 쪽 (+s)": 1, "시점 쪽 (−s)": -1}       # 진입 계단 오르는 방향
+# 진입 계단 입력칸 (라벨, 초안 속성, EntryStairSpec 항목, 비워도 되나)
+ENTRY_FIELDS = [("계단 폭", "en_width", "width", True), ("계단참 길이", "en_landing", "landing_len", True),
+                ("단높이 상한", "en_riser", "riser_max", False), ("단너비", "en_tread", "tread", False),
+                ("슬래브 두께", "en_waist", "waist_t", False), ("계단실 앞 길이", "en_front", "front_len", True),
+                ("방화문 폭", "en_door_w", "door_w", False), ("방화문 높이", "en_door_h", "door_h", False)]
 
 
 def floor_label(floor_count: int, floor_n: int) -> str:
@@ -114,12 +123,37 @@ class PassageDraft:
     section: str = "박스"                   # 단면: 박스 | 아치 (아치면 천장 두께·헌치 입력은 쓰지 않음 — 라이닝 두께 = 벽 두께)
     arch_r: str = ""                       # 아치 위 원호 반경 (비우면 반원)
     arch_angle: str = f"{_SPEC.arch_angle:g}"
+    start_dz: str = "0"                    # 시작 바닥(측벽 개구부 하단)의 층 FL 위 높이
+    entry: bool = False                    # 진입 계단 (실 바닥 → 개구부)
+    en_dir: str = "종점 쪽 (+s)"
+    en_enclose: bool = True                # 계단실 벽·방화문
+    en_width: str = ""                     # 비우면 통로 내공 폭
+    en_landing: str = ""                   # 비우면 개구부 폭
+    en_riser: str = f"{_ENTRY.riser_max:g}"
+    en_tread: str = f"{_ENTRY.tread:g}"
+    en_waist: str = f"{_ENTRY.waist_t:g}"
+    en_front: str = ""                     # 비우면 계단 폭
+    en_door_w: str = f"{_ENTRY.door_w:g}"
+    en_door_h: str = f"{_ENTRY.door_h:g}"
     parent: str = ""                       # 분기할 부모 통로 이름 ('' = 본체 측벽)
     close_end: bool = False                # 경로 끝을 끝 벽으로 막음
     finish: str = "(통로)"                  # 마감 종류 ('(통로)' = 마감표 '통로')
     vertices: list = field(default_factory=list)
     stairs: list = field(default_factory=list)     # 계단 구간 (StairSegDraft)
     EMPTY_LAST_Z = False                   # (클래스 속성) 마지막 꼭짓점 높이를 비워도 되나 — 환승통로
+
+    def entry_spec(self, where: str):
+        """진입 계단 입력 → EntryStairSpec (끄면 None)"""
+        if not self.entry:
+            return None
+        w = f"{where} 진입 계단"
+        if self.en_dir not in ENTRY_DIRS:
+            raise ValueError(f"{w}: 오르는 방향이 올바르지 않습니다 ('{self.en_dir}')")
+        vals = {}
+        for label, attr, key, auto in ENTRY_FIELDS:
+            text = str(getattr(self, attr)).strip()
+            vals[key] = None if auto and not text else _num(text, w, label, positive=True)
+        return EntryStairSpec(direction=ENTRY_DIRS[self.en_dir], enclose=bool(self.en_enclose), **vals)
 
     def to_spec(self, where: str, start_station: float) -> PassageSpec:
         if self.mode not in _MODE:
@@ -156,6 +190,7 @@ class PassageDraft:
             finish="" if str(self.finish).strip() in ("", "(통로)") else str(self.finish).strip(),
             fill_t=nonneg("fill_t", "바닥 채움 두께"), lean_t=nonneg("lean_t", "버림 콘크리트 두께"),
             lean_ext=nonneg("lean_ext", "버림 내민 폭"), start_joint=joint_spec(self, "s_", f"{where} 시작 접합부"),
+            start_dz=nonneg("start_dz", "시작 높이"), entry_stair=self.entry_spec(where),
             stairs=[d.to_spec(f"{where} 계단 구간 {k}") for k, d in enumerate(self.stairs, start=1)])
 
 
@@ -213,5 +248,11 @@ def preview(it: PassageDraft, start_station: float) -> str:
     if sp.path and sp.path[0].mode == STATION:
         sta = sp.path[0].x + start_station
         w, h = sp.joint_open(sp.start_joint)
-        text += f"\n   측벽 오프닝 STA {sta - w:.2f} ~ {sta + w:.2f} (폭 {2 * w:g} x 높이 {h:g})"
+        text += f"\n   측벽 오프닝 STA {sta - w:.2f} ~ {sta + w:.2f} (폭 {2 * w:g} x 높이 {h:g})" + \
+                (f", 바닥 위 {sp.start_dz:g}" if sp.start_dz else "")
+        if sp.entry_stair is not None:
+            e = sp.entry_stair
+            n = math.ceil(sp.start_dz / e.riser_max - 1e-9)
+            text += f"\n   진입 계단: 약 {n}단, 길이 약 {n * e.tread:.2f} + 계단참 {e.landing_len or 2 * w:g}m" + \
+                (" · 계단실·방화문" if e.enclose else "") if n > 0 else "\n   ⚠ 진입 계단은 시작 높이를 넣어야 합니다"
     return text

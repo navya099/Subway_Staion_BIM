@@ -169,6 +169,8 @@ def layout_signs(cfg) -> list:
         for k, lay in enumerate(cfg.passage_layouts(), start=1):
             if not lay.wall_opening or lay.transfer:                # 분기 통로는 본체 측벽에 붙지 않음, 환승통로는 출구가 아님 (사인 없음)
                 continue
+            if lay.spec.entry_stair is not None:                    # 진입 계단으로 오르는 통로(특별피난계단)는 일반 출구가 아님
+                continue
             _, n, side, s0, s1, _, _ = lay.wall_opening
             s = (s0 + s1) / 2.0
             t = side * (inner_at(cfg, n, side, s) - ss.hang_offset)

@@ -47,7 +47,7 @@ class StairEngine:
     # ---------- 생성 ----------
     def _build_stair_bim_objects(self):
         by_level: dict[str, StairPackage] = {}
-        for lay in self.cfg.stair_layouts() + self.cfg.ustair_layouts():      # U자 계단은 층마다 한 계단
+        for lay in self.cfg.stair_layouts() + self.cfg.ustair_layouts() + self.cfg.entry_stair_layouts():   # U자 계단은 층마다 한 계단, 통로 진입 계단
             spec = lay.spec
             level = self.sp.level_name(lay.lower_floor)
             package = by_level.setdefault(level, StairPackage(level=level, package_id=f"PKG_{level}_STAIRS"))
@@ -96,7 +96,7 @@ class StairEngine:
                 pos_z=self.cfg.lv(spec.s_start) - self.sp.offset + lay.base_level,     # 첫 챌판 아래 시작면 표고
                 material="Concrete_C24", lower_floor=lay.lower_floor, direction=spec.direction,
                 on_platform=lay.on_platform, n_risers=lay.n_risers, riser=lay.riser, tread=spec.tread,
-                s_range=lay.s_range, t_range=lay.t_range, opening_name=lay.opening.name, parts=parts, finishes=finishes,
+                s_range=lay.s_range, t_range=lay.t_range, opening_name=lay.opening.name if lay.opening else "", parts=parts, finishes=finishes,
                 railings=railings))
         floor_no = {self.sp.level_name(n): n for n in range(1, self.sp.floors + 1)}
         self.stair_packages = sorted(by_level.values(), key=lambda pk: floor_no[pk.level])     # 최하층부터

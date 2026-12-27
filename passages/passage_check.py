@@ -81,6 +81,13 @@ def check_passage_spec(station, spec, name: str, floor=None):
     if (spec.fill_t > 0 or spec.lean_t > 0) and spec.stairs:
         raise ValueError(f"출구통로 {name}: 계단 구간이 있는 통로에는 아직 바닥 채움·버림 콘크리트를 쓸 수 없습니다")
     check_arch(spec, f"출구통로 {name}")
+    if not (math.isfinite(spec.start_dz) and spec.start_dz >= 0):
+        raise ValueError(f"출구통로 {name}: 시작 높이는 0 이상이어야 합니다 ({spec.start_dz})")
+    if spec.start_dz > 0 and (branch or getattr(station, "section", "box") == "shaft"):
+        raise ValueError(f"출구통로 {name}: 분기 통로와 수직구에서 시작하는 통로에는 시작 높이를 쓸 수 없습니다")
+    if spec.entry_stair is not None:
+        from stairs.entry_stair import check_entry_spec
+        check_entry_spec(spec, name, branch)
     clear = station.clear_height(k)
     if branch:                         # 분기 통로는 본체 측벽에 붙지 않음 (층 내공·외벽 간섭은 부모가 검사)
         if spec.clear_height > clear + _EPS:
@@ -89,13 +96,14 @@ def check_passage_spec(station, spec, name: str, floor=None):
             raise ValueError(f"출구통로 {name}: 분기 통로에는 시작 접합부(개구부 크기·보강)를 쓸 수 없습니다")
         return
     kind = "환승통로" if getattr(spec, "transfer", "") else "출구통로"
-    check_joint(spec, spec.start_joint, f"{kind} {name} 시작 접합부({station.level_name(k)})", clear, wall_height(station, k))
+    check_joint(spec, spec.start_joint, f"{kind} {name} 시작 접합부({station.level_name(k)})", clear, wall_height(station, k),
+                spec.start_dz)
     if getattr(station, "section", "box") == "shaft":        # 원형 수직구: 시작 = 라이닝 (passage_layout.shaft_start 가 검사)
         if spec.start_joint != JointSpec():
             raise ValueError(f"{kind} {name}: 수직구에서 시작하는 통로에는 시작 접합부(개구부 크기·보강)를 쓸 수 없습니다")
         return
     wt = station.wall_t_at(k)          # 아래층 외벽이 더 두꺼우면 그 턱 위의 바닥 슬래브를 뺀다 (passage_layout.lower_ledge)
-    top = station.floor_level(k) + spec.clear_height + spec.roof_t
+    top = station.floor_level(k) + spec.start_dz + spec.clear_height + spec.roof_t
     if k < floors and top > station.floor_level(k + 1) + _EPS and station.wall_t_at(k + 1) > wt + _EPS:
         raise ValueError(f"출구통로 {name}: 위층({station.level_name(k + 1)}) 외벽이 더 두꺼워 통로 천장 슬래브와 겹칩니다")
 

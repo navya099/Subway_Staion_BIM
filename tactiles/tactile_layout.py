@@ -130,6 +130,8 @@ def _auto_blocks(cfg, ts, n: int, stairs, escs, evs) -> list:
             if lay.lower_floor + 1 == n:                          # 위층 도착 지점 뒤
                 out.append((lay.name, _srect(lay.s_at(lay.length + c), lay.s_at(lay.length + c + d), *lay.t_range)))
         out += ustair_blocks(ts, n, cfg.ustair_layouts())
+        out += [(x.name, _srect(x.s_at(-ts.stair_clear), x.s_at(-ts.stair_clear - ts.stair_depth), *x.t_range))
+                for x in cfg.entry_stair_layouts() if x.lower_floor == n]      # 통로 진입 계단: 첫 챌판 앞만 (도착은 계단참)
     if ts.escalator:
         for lay in escs:
             c, d = ts.esc_clear, ts.esc_depth
@@ -208,7 +210,7 @@ def layout_tactile(cfg, columns=()) -> list:
         holes = [p[:4] for pw in (fl.partitions if fl else []) for p in pw.pieces]
         holes += [(s - hs, s + hs, t - ht, t + ht) for fn, s, t, hs, ht, r in columns if fn == n and r is None]
         holes += [ev.outer_rect() for ev in evs if ev.lower_floor <= n <= ev.upper_floor]
-        holes += [(*x.s_range, *x.t_range) for x in stairs + escs if x.lower_floor == n]
+        holes += [(*x.s_range, *x.t_range) for x in stairs + escs + cfg.entry_stair_layouts() if x.lower_floor == n]
         holes += _ustair_holes(n, cfg.ustair_layouts())
         holes += [x.rect for x in inside_shafts(cfg) if x.lower_floor <= n]
         holes += [x.rect for x in got.shafts] + got.tactile_holes if n == 1 else []

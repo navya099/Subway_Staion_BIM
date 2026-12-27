@@ -13,8 +13,8 @@ class PathVertex:
     Attributes:
         mode: STATION (선형 상대) 또는 WORLD (절대)
         x, y: STATION 이면 (s, t), WORLD 이면 (X, Y)
-        z: 통로 바닥 상면 높이. STATION 이면 접합부(첫 꼭짓점) FL 기준 상대 높이, WORLD 이면 절대 표고(EL).
-           첫 꼭짓점은 비우면(None) 접합부 FL 이고, 값을 주면 그 FL 과 같아야 한다.
+        z: 통로 바닥 상면 높이. STATION 이면 접합부(첫 꼭짓점) 바닥 기준 상대 높이, WORLD 이면 절대 표고(EL).
+           접합부 바닥 = 그 층 FL + 시작 높이(PassageSpec.start_dz). 첫 꼭짓점은 비우면(None) 접합부 바닥이고, 값을 주면 그 높이와 같아야 한다.
     """
     mode: str = STATION
     x: float = 0.0
@@ -40,6 +40,33 @@ class JointSpec:
     col_w: float = 0.0
     girder_h: float = 0.0
     girder_b: float = 0.0
+
+
+@dataclasses.dataclass
+class EntryStairSpec:
+    """통로 시작이 층 바닥보다 높을 때(PassageSpec.start_dz) 실 안에서 개구부까지 오르는 곧은 계단 (특별피난계단 지상 구간 — 본체 측벽을
+    따라 오르고 개구부 앞 계단참에서 통로로 들어감). 위치·높이는 통로 시작점에서 자동, 고르는 것은 오르는 방향뿐.
+
+    Attributes:
+        direction: 오르는 방향 (+1 = +s, -1 = −s)
+        width: 계단 폭 = 계단참의 벽 직각 깊이 (m, None = 통로 내공 폭)
+        landing_len: 개구부 앞 계단참 길이 (s 방향, m, None = 측벽 개구부 폭) — 개구부의 계단 쪽 끝에서 시작
+        riser_max / tread / flight_rise_max / waist_t / headroom: 계단 규칙 (직선 계단과 같은 의미)
+        enclose: 계단실 벽(자동 실 '특별피난계단')과 방화문을 만들지
+        front_len: 첫 챌판 ~ 계단실 앞 벽 (m, None = 계단 폭) / door_w, door_h: 앞 벽 방화문
+    """
+    direction: int = 1
+    width: Optional[float] = None
+    landing_len: Optional[float] = None
+    riser_max: float = 0.18
+    tread: float = 0.28
+    flight_rise_max: float = 3.0
+    waist_t: float = 0.2
+    headroom: float = 2.1
+    enclose: bool = True
+    front_len: Optional[float] = None
+    door_w: float = 0.9
+    door_h: float = 2.1
 
 
 @dataclasses.dataclass
@@ -91,6 +118,8 @@ class PassageSpec:
     section: str = "box"           # 단면: box = 박스 | arch = 연직 벽 + 아치 천장 (passages.passage_arch — 헌치 없음, 라이닝 두께 = 벽 두께)
     arch_r: Optional[float] = None  # 아치 위 원호 반경 R1 (None = 반원), 양옆 원호 반경은 벽·위 원호에 접하도록 자동
     arch_angle: float = 60.0       # 아치 위 원호 중심각 (도)
+    start_dz: float = 0.0          # 시작 바닥(= 본체 측벽 개구부 하단)의 그 층 FL 위 높이 (0 = FL). 꼭짓점 상대 높이는 이 시작 바닥 기준
+    entry_stair: Optional["EntryStairSpec"] = None   # 시작 높이까지 오르는 실 안 계단 (stairs.entry_stair — None = 없음)
     # 환승통로가 만든 통로만 (config.station_transfer — 입력 아님)
     transfer: str = ""             # 끝이 닿는 상대 정거장 이름 (비우면 일반 출구통로)
     end_z: Optional[float] = None  # 끝 꼭짓점(상대 측벽 바깥면) 바닥 절대 표고 = 상대 층 FL + 끝 높이(end_dz) — 마지막 구간은 수평

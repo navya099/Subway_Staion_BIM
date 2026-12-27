@@ -73,6 +73,9 @@ class EntranceSpec:
                       계단 슬래브가 바닥 아래로 내려가면 바닥 위에 머물 때까지 하부 수평부 쪽으로 앞당김
         riser_max / tread / flight_rise_max / landing_len / stair_slab_t / stair_headroom: 계단 규칙 (계단 객체와 같은 의미)
         esc_*: 에스컬레이터 제원 (에스컬레이터 객체와 같은 의미 — 곡선 전이·스커트·데크·유리·뉴얼 상세 포함, 볼라드는 아직 없음)
+        floor_follow: 계단만 있는 출입구(escalator=False)에서 바닥 슬래브 상면 = 계단 슬래브 하면 (계단참 아래 수평, 실무 특별피난계단
+                      지상 구간). 첫 챌판 = 이음면(이음벽이 있으면 그 안쪽 면) + lower_margin, 천장도 계단 피치선만 따름.
+                      끄면 에스컬레이터 경사선 기준 (예전 모양)
         name: 비우면 EN + 일련번호
     """
     passage: str = ""
@@ -171,6 +174,7 @@ class EntranceSpec:
     roof_cover: float = 0.0
     lean_t: float = 0.0
     lean_ext: float = 0.155
+    floor_follow: bool = False       # 계단만 있는 출입구: 바닥 슬래브가 계단 바로 아래를 따라감 (끄면 에스컬레이터 경사선)
 
     def thick_at(self, u: float) -> float:
         """u 자리의 벽·슬래브 두께 (두께 구간)"""

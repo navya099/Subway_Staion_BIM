@@ -20,7 +20,7 @@ from walls.wall_shape_type import WallRole, WallShapeType
 
 @dataclass
 class WallFrameData(CommonBIMData):
-    """통로 접합부 측벽 속 보강 부재 (JointSpec.col_w·girder_h): 개구부 양옆 기둥 / 위 거더, 깊이 = 벽 두께. piece = RoomPiece"""
+    """통로 접합부 측벽 속 보강 부재 (JointSpec.col_w·girder_h·girder_b): 개구부 양옆 기둥 / 위·아래 거더, 깊이 = 벽 두께. piece = RoomPiece"""
     kind: str = "COLUMN"                 # COLUMN | GIRDER
     floor: int = 1
     opening: str = ""
@@ -273,13 +273,15 @@ class WallEngine:
         for name, floor_n, side, s0, s1, z0, z1, code in openings:
             joint = _joint_of(self.cfg, name) if code == "PASSAGE" else None
             members = []
-            if joint is not None and (joint.col_w > 0 or joint.girder_h > 0):      # 보강 부재 자리까지 벽을 비우고 그 자리에 기둥·거더
+            if joint is not None and (joint.col_w > 0 or joint.girder_h > 0 or joint.girder_b > 0):      # 보강 부재 자리까지 벽을 비우고 그 자리에 기둥·거더
                 a, c, zt = s0 - joint.col_w, s1 + joint.col_w, z1 + joint.girder_h
                 if joint.col_w > 0:
                     members += [("COLUMN", "COL1", (a, s0, z0, z1)), ("COLUMN", "COL2", (s1, c, z0, z1))]
                 if joint.girder_h > 0:
                     members.append(("GIRDER", "GIRDER", (a, c, z1, zt)))
-                s0, s1, z1 = a, c, zt
+                if joint.girder_b > 0:
+                    members.append(("GIRDER", "GIRDER_B", (a, c, z0 - joint.girder_b, z0)))
+                s0, s1, z0, z1 = a, c, z0 - joint.girder_b, zt
             kind = {"VENT_DUCT": OpeningKind.VENT_DUCT, "ELEVATOR": OpeningKind.ELEVATOR, "LINK": OpeningKind.STATION_LINK,
                     "INCLINE": OpeningKind.INCLINE}.get(code, OpeningKind.PASSAGE)
             level = self.level_name(floor_n)

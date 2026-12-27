@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 from helper.box_piece import BoxPiece
 from passages.passage_stair import check_stair_specs, layout_stair_segment, stair_spec_of
+from passages.passage_arch import cap_above, is_arch, opening_slices, outer_line, ring_quads, spring
 from passages.passage_spec import STATION, WORLD
 from passages.passage_type import PassagePartKind
 
@@ -71,6 +72,7 @@ class PassageLayout:
     branch_seg: int = -1         # 분기면 부모 구간 번호 (0 부터)
     branch_a: float = 0.0        # 분기면 부모 구간 축 위 접합 위치 (구간 시작 꼭짓점에서의 거리)
     segments: list = field(default_factory=list)   # PassageSegment — 구간마다 축·구배·연귀 (마감 배치가 같은 틀을 씀)
+    shaft: bool = False          # 시작이 원형 수직구 라이닝 (wall_opening = None, 첫 꼭짓점 = 바깥 원의 현 가운데)
     stairs: list = field(default_factory=list)     # 계단 구간 배치 (출입구 배치 모양 — passages.passage_stair)
 
     def pieces(self) -> list:
@@ -119,6 +121,43 @@ def upper_wider(cfg, floor_n: int, side: int, s: float) -> bool:
     return outer_at(cfg, floor_n + 1, side, s) > outer_at(cfg, floor_n, side, s) + 1e-6
 
 
+def shaft_start(cfg, spec, name: str, what: str) -> tuple:
+    """원형 수직구에서 시작하는 통로: 첫 꼭짓점 = 두 번째 꼭짓점에서 수직구 중심으로 가는 선 위, 라이닝 바깥 원에서 폭 = 통로 외곽 폭인
+    현의 가운데 (통로 시작면 = 그 현 = 원 다각형 변, 라이닝과 맞닿음). 반환: ((x, y), 라이닝 개구부 (이름, φ0, φ1, [(f0, f1, z0, z1 절대)])).
+    개구부 = 통로 내공 모양(바닥 채움 윗면 ~ 천장, v 조각마다 계단식) — 라이닝 안쪽 면에서도 내공 폭이 되도록 반지름 비만큼 벌림"""
+    from shafts.shaft_layout import base_el, circular_floor, lining_chord, radii, world_angle, z_switch
+    st, k = cfg.station, spec.floor
+    if not isinstance(k, int) or not 1 <= k <= st.floors:
+        raise ValueError(f"{what}: 층 번호 {k!r} 이(가) 범위(1 ~ {st.floors})를 벗어납니다")
+    if not circular_floor(cfg, k):
+        raise ValueError(f"{what}: {st.level_name(k)} 은(는) 수직구 박스 구간이라 통로를 붙일 수 없습니다 (원형 구간 층만)")
+    p2 = _plain_xy(cfg, spec.path[1])
+    if p2 is None:
+        raise ValueError(f"{what}: 꼭짓점 2 의 t 를 입력하세요")
+    ri, ro = radii(cfg)
+    a, b, g = spec.half_in, spec.half_out, ro / ri
+    if b >= ri - 1e-6:
+        raise ValueError(f"{what}: 통로 외곽 폭({2 * b:g}m)이 수직구 내경({2 * ri:g}m)보다 큽니다")
+    if a * g > b + 1e-9:
+        raise ValueError(f"{what}: 통로 벽({spec.wall_t:g}m)이 수직구 라이닝에 비해 얇아 라이닝 개구부가 통로 밖으로 나갑니다 "
+                         f"— 벽 두께를 {a * (g - 1.0):.3f}m 이상으로 하세요")
+    cx, cy = cfg.to_world(st.length / 2.0, 0.0)
+    D = math.hypot(p2[0] - cx, p2[1] - cy)
+    if D <= ro + 1e-3:
+        raise ValueError(f"{what}: 두 번째 꼭짓점이 수직구 라이닝 안입니다 (중심에서 {D:.2f}m)")
+    ux, uy = (p2[0] - cx) / D, (p2[1] - cy) / D
+    dist = lining_chord(cfg, b)[0]
+    x, y = cx + ux * dist, cy + uy * dist
+    fl = st.floor_level(k)
+    top = fl + max(z for _, z in outer_line(spec))
+    if top > z_switch(cfg) + 1e-6:
+        raise ValueError(f"{what}: 통로 꼭대기(FL 기준 {top:.3f}m)가 원형 → 박스 전환 높이({z_switch(cfg):.3f}m)보다 높습니다")
+    z0 = base_el(cfg) + fl
+    cuts = [(0.5 + v0 / (2.0 * b), 0.5 + v1 / (2.0 * b), z0, z0 + h) for v0, v1, h in opening_slices(spec, a, g)]
+    ang = [world_angle(cfg, x - v * uy, y + v * ux) for v in (-b, b)]
+    return (x, y), (name, ang[0], ang[1], cuts)
+
+
 def _auto_side(cfg, spec, name: str, what: str) -> int:
     """첫 꼭짓점 t 를 비웠을 때 붙을 측벽: 두 번째 꼭짓점이 선형 중심의 어느 쪽인가"""
     if len(spec.path) < 2:
@@ -137,6 +176,8 @@ def resolve_vertices(cfg, spec, name: str, what: str = "출구통로", last_z=No
     last_z: 주면 마지막 꼭짓점 높이가 None 일 때 쓸 절대 표고 (환기구: 지표 EL + 지상 돌출 높이)"""
     st = cfg.station
     k = spec.floor
+    from shafts.shaft_layout import is_shaft
+    shaft = is_shaft(cfg)
     t_face = st.width / 2.0 + st.wall_t_at(k)
     wide = widened(cfg)
 
@@ -144,7 +185,10 @@ def resolve_vertices(cfg, spec, name: str, what: str = "출구통로", last_z=No
         return outer_at(cfg, k, side, s) if wide else t_face
     raw = []
     for i, v in enumerate(spec.path, start=1):
-        if v.mode == STATION:
+        if shaft and i == 1:                                    # 원형 수직구: 첫 꼭짓점은 라이닝 위 자동 (입력값은 쓰지 않음)
+            x, y = shaft_start(cfg, spec, name, f"{what} {name}")[0]
+            s, t = cfg.to_station(x, y, extend=True)
+        elif v.mode == STATION:
             s, t = v.x, v.y
             if t is None:
                 if i > 1:
@@ -160,10 +204,10 @@ def resolve_vertices(cfg, spec, name: str, what: str = "출구통로", last_z=No
         raw.append((x, y, s, t))
     x0, y0, s0, t0 = raw[0]
     face0 = face_at(1 if t0 > 0 else -1, s0)
-    if abs(abs(t0) - face0) > 1e-3:
+    if not shaft and abs(abs(t0) - face0) > 1e-3:
         raise ValueError(f"{what} {name}: 첫 꼭짓점(t = {t0:.3f})이 {st.level_name(k)} 외벽 바깥면(t = ±{face0:g})에 있지 않습니다")
     side = 1 if t0 > 0 else -1
-    e0 = cfg.lv(s0) - st.offset + st.floor_level(k)
+    e0 = cfg.lv(st.length / 2.0 if shaft else s0) - st.offset + st.floor_level(k)
     out = []
     end_z = getattr(spec, "end_z", None)
     n = len(spec.path)
@@ -254,7 +298,9 @@ def resolve_branch(cfg, spec, name: str, parent) -> tuple:
 def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
     """통로 1개의 배치 (spec 의 기본 범위 검사는 passage_check.check_passage_spec 이 먼저 한다).
     parent: 분기면 부모 PassageLayout (먼저 배치되어 있어야 함)"""
+    from shafts.shaft_layout import is_shaft
     st = cfg.station
+    shaft = is_shaft(cfg) and parent is None                    # 시작 = 원형 수직구 라이닝
     what = "환승통로" if getattr(spec, "transfer", "") else "출구통로"
     k = parent.floor if parent is not None else spec.floor
     if parent is not None:
@@ -271,7 +317,7 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
         segs.append(((q.x - p.x) / L, (q.y - p.y) / L, L))
 
     # 첫 구간: 본체에서 직각으로 나감 (분기는 접합점을 수선의 발로 잡아 늘 직각)
-    if parent is None:
+    if parent is None and not shaft:
         th = cfg.theta_at(vs[0].s)
         nx, ny = -side * math.sin(th), side * math.cos(th)
         ux, uy, _ = segs[0]
@@ -298,11 +344,12 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
     a, b, H = spec.half_in, spec.half_out, spec.clear_height    # 높이 0 = 꼭짓점 높이 = 바닥 채움 윗면
     ft, rt, f = spec.floor_t, spec.roof_t, spec.fill_t
     K = PassagePartKind
+    arch, Hw = is_arch(spec), spring(spec)                      # 아치 단면: 벽은 아치 시작선까지, 천장 = 라이닝 고리 조각
     th_w, th_h, bh_w, bh_h = spec.top_haunch_w, spec.top_haunch_h, spec.bottom_haunch_w, spec.bottom_haunch_h
     sections = [(PassagePartKind.FLOOR, "FLOOR", _rect(-b, b, -ft - f, -f)),
-                (PassagePartKind.ROOF, "ROOF", _rect(-b, b, H, H + rt)),
-                (PassagePartKind.WALL, "WALL_L", _rect(a, b, -f, H)),        # L = 진행방향 왼쪽(+v)
-                (PassagePartKind.WALL, "WALL_R", _rect(-b, -a, -f, H))]
+                *([(K.ROOF, "ROOF", q) for q in ring_quads(spec)] if arch else [(K.ROOF, "ROOF", _rect(-b, b, H, H + rt))]),
+                (PassagePartKind.WALL, "WALL_L", _rect(a, b, -f, Hw)),       # L = 진행방향 왼쪽(+v)
+                (PassagePartKind.WALL, "WALL_R", _rect(-b, -a, -f, Hw))]
     if th_w > 0 and th_h > 0:
         sections += [(PassagePartKind.ROOF, "ROOF", _haunch_top(-a, 1, th_w, th_h, H)),
                      (PassagePartKind.ROOF, "ROOF", _haunch_top(a, -1, th_w, th_h, H))]
@@ -315,8 +362,8 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
         sections += [(PassagePartKind.FLOOR, "FLOOR", _haunch_bottom(-a, 1, bh_w, bh_h)),
                      (PassagePartKind.FLOOR, "FLOOR", _haunch_bottom(a, -1, bh_w, bh_h))]
 
-    ledge = lower_ledge(st, k, cfg, side, vs[0].s) if parent is None else 0.0     # 아래층 벽 턱 위는 바닥 슬래브를 빼고 벽 상단이 바닥
-    if parent is None and upper_wider(cfg, k, side, vs[0].s) and \
+    ledge = lower_ledge(st, k, cfg, side, vs[0].s) if parent is None and not shaft else 0.0     # 아래층 벽 턱 위는 바닥 슬래브를 빼고 벽 상단이 바닥
+    if parent is None and not shaft and upper_wider(cfg, k, side, vs[0].s) and \
             st.floor_level(k) + spec.clear_height + spec.roof_t > st.floor_level(k + 1) + 1e-6:
         raise ValueError(f"{what} {name}: 위층({st.level_name(k + 1)}) 외벽(구조물 확폭)이 더 바깥이라 통로 천장 슬래브와 겹칩니다")
     if ledge > 0 and segs[0][2] <= ledge + b * abs(math.tan(turns[1] / 2.0)) + 1e-6:
@@ -325,6 +372,8 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
     end_ledge = getattr(spec, "end_ledge", 0.0)
     d0 = spec.start_joint.frame_d if parent is None else 0.0        # 통로 끝 보강 틀 길이 (시작·끝)
     d1 = spec.end_joint.frame_d if getattr(spec, "transfer", "") else 0.0
+    if arch and (d0 > 0 or d1 > 0):
+        raise ValueError(f"{what} {name}: 아치 단면 통로에는 통로 끝 보강 틀을 쓸 수 없습니다 (측벽 속 기둥·거더만)")
     j0 = parent is None and spec.joint_reduced(spec.start_joint)
     if j0 and abs(vs[1].z - vs[0].z) > 1e-6:
         raise ValueError(f"{what} {name}: 시작 접합부 개구부를 따로 정하거나 보강 틀을 두면 첫 구간은 수평이어야 합니다")
@@ -359,7 +408,7 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
             r0, r1 = (d0 if i == 0 else 0.0), (d1 if i == last else 0.0)      # 보강 틀 자리 (버림은 틀 아래로 이어짐)
             parts = [sect]
             if kind == K.WALL and f > 0 and (g0 > r0 or g1 > r1):    # 턱이 틀보다 길면 채움 옆 벽을 따로
-                parts = [_rect(sect[0][0], sect[1][0], 0.0, H), _rect(sect[0][0], sect[1][0], -f, 0.0)]
+                parts = [_rect(sect[0][0], sect[1][0], 0.0, Hw), _rect(sect[0][0], sect[1][0], -f, 0.0)]
             for sc in parts:
                 below = max(dz for _, dz in sc) <= 1e-9
                 lo = max(g0 if below else 0.0, 0.0 if kind == K.LEAN else r0)
@@ -367,7 +416,8 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
                 if kind == K.LEAN and i == 0:
                     lo = max(lo, lean0)
                 add(run, code, kind, BoxPiece(ox=p.x, oy=p.y, ux=ux, uy=uy, a0=lo, a1=hi, sect=sc, z0=p.z + slope * lo, slope=slope,
-                                              ks=tp if lo == 0.0 else 0.0, ke=-tn if hi == L else 0.0, local={"seg": i, "run": run}))
+                                              ks=tp if lo == 0.0 else 0.0, ke=-tn if hi == L else 0.0,
+                                              local={"seg": i, "run": run, **({"ring": True} if arch and kind == K.ROOF else {})}))
         for on, d, g, joint, nm in ((i == 0, d0, ledge, spec.start_joint, "START"), (i == last, d1, end_ledge, spec.end_joint, "END")):
             if not on or d <= 0:
                 continue
@@ -395,9 +445,12 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
             for pc in e.pieces:
                 if pc.local.get("seg") == last and (len(pc.sect) == 3 or e.kind == K.FILL):
                     pc.a1, pc.ke = L - wt, 0.0
-        end = BoxPiece(ox=p.x, oy=p.y, ux=ux, uy=uy, a0=L - wt, a1=L, sect=_rect(-a, a, -f, H), z0=p.z + slope * (L - wt),
+        end = BoxPiece(ox=p.x, oy=p.y, ux=ux, uy=uy, a0=L - wt, a1=L, sect=_rect(-a, a, -f, Hw), z0=p.z + slope * (L - wt),
                        slope=slope, local={"seg": last, "run": run, "end": True})
         elements[f"S{run}_END"] = PassageElementLayout(f"S{run}_END", run, PassagePartKind.WALL, [end])
+        if arch:                                         # 아치 부분 (시작선 위)
+            elements[f"S{run}_END"].pieces += [BoxPiece(end.ox, end.oy, ux, uy, L - wt, L, q, end.z0, slope, local=dict(end.local))
+                                               for q in cap_above(spec, Hw, a)]
 
     check_stair_specs(spec, name, len(segs))
     stairs = [layout_stair_segment(cfg, spec, name, stair_spec_of(spec, sg.index), sg, vs, turns) for sg in seg_frames if sg.stair]
@@ -405,6 +458,9 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
         return PassageLayout(name=name, spec=spec, floor=k, side=side, vertices=vs, z_floor=e0,
                              elements=list(elements.values()), wall_opening=None, corners=corners,
                              parent=parent.name, branch_seg=bseg, branch_a=ba, segments=seg_frames, stairs=stairs)
+    if shaft:
+        return PassageLayout(name=name, spec=spec, floor=k, side=side, vertices=vs, z_floor=e0, elements=list(elements.values()),
+                             wall_opening=None, corners=corners, segments=seg_frames, stairs=stairs, shaft=True)
     s0 = vs[0].s
     fl = st.floor_level(k)
     jw, jh = spec.joint_open(spec.start_joint)

@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 
 from finishes.finish_spec import FILL_MORTAR
 from helper.box_piece import BoxPiece
+from passages.passage_arch import cap_above, ceil_at, is_arch, opening_slices
 
 FLOOR, FILL, WALL, SKIRT, CEILING, FRAME = "FLOOR", "FILL", "WALL", "SKIRT", "CEILING", "FRAME"
 CODES = (FILL, FLOOR, WALL, SKIRT, CEILING, FRAME)
@@ -49,6 +50,8 @@ def passage_finish_type(cfg, spec):
 
 def _haunch_limit(spec, x: float) -> float:
     """구조 벽 면에서 x 안쪽 지점의 천장 하면 높이 (상부 헌치 빗면 고려, 바닥 상면 기준)"""
+    if is_arch(spec):
+        return ceil_at(spec, spec.half_in - x)
     hw, hh = spec.top_haunch_w, spec.top_haunch_h
     if hw > 0 and hh > 0 and x < hw:
         return spec.clear_height - hh * (1.0 - x / hw)
@@ -67,6 +70,8 @@ def ceiling_fit(spec, ft) -> tuple:
     """(천장이 들어가는가, 필요한 내공 높이). 천장판 + 천장틀 윗면 ≤ 벽 마감 표면 자리의 헌치 아래"""
     need = ft.ffl + ft.ceiling_h + ft.board_t + ft.frame_depth
     room = _haunch_limit(spec, ft.face)
+    if is_arch(spec) and ft.wall_t > 0:                    # 벽 마감 윗면(= 천장판 하면) 뒷모서리도 아치 안
+        room = min(room, _haunch_limit(spec, ft.face - ft.wall_t) + need - (ft.ffl + ft.ceiling_h))
     return need <= room + _EPS, need + (spec.inner_height - room)
 
 
@@ -150,6 +155,21 @@ def room_wall_skirt_hole(cfg, op) -> list:
     return [(op[3] + front, op[4] - front, op[5], op[5] + ft.ffl + ft.skirt_h)]
 
 
+def shaft_panel_slices(cfg, lay, skirt: bool):
+    """원형 수직구에서 시작하는 통로: 라이닝 벽 마감에서 비울 자리 [(v0, v1, FL 위 높이)] — 통로 벽 마감재 뒷면 사이 × 천장판 하면까지
+    (천장이 없으면 내공 천장까지 v 조각마다). skirt = 걸레받이 차례: 통로 걸레받이 앞면 사이도 (걸레받이 높이까지). 마감이 없으면 None"""
+    ft = passage_finish_type(cfg, lay.spec)
+    if ft is None:
+        return None
+    sp = lay.spec
+    w = sp.half_in - (ft.wall_gap if ft.wall_t > 0 else 0.0)
+    out = [(-w, w, ft.ffl + ft.ceiling_h)] if ft.ceiling and ceiling_fit(sp, ft)[0] else opening_slices(sp, w)
+    if skirt and ft.has_skirt:
+        f = sp.half_in - ft.skirt_span(ft.face)[1]
+        out += [(-f, -w, ft.ffl + ft.skirt_h), (w, f, ft.ffl + ft.skirt_h)] if f > w + _EPS else []
+    return out
+
+
 def _back_of(ft) -> float:
     """구조 벽 면 → 벽 마감 맨 아래(걸레받이, 없으면 마감재) 뒷면 (마감 없으면 0)"""
     if ft is None or ft.wall_t <= 0:
@@ -163,6 +183,14 @@ def _host_station(cfg, lay):
     from finishes.finish_clear import room_finish_at
     v0 = lay.vertices[0]
     a = lay.spec.half_in
+    if lay.shaft:                                          # 원형 수직구: 시작 현 ~ 라이닝 안쪽 면 (그 변은 평평한 벽과 같음)
+        from shafts.shaft_layout import lining_chord, radii
+        wst = lining_chord(cfg, lay.spec.half_out)[1]
+        c = cfg.station.length / 2.0
+        k = (radii(cfg)[0] - 0.5) / math.hypot(v0.s - c, v0.t)
+        rf = room_finish_at(cfg, lay.floor, c + (v0.s - c) * k, v0.t * k)
+        face = rf.face if rf is not None and rf.wall_t > 0 else 0.0
+        return wst, face, (rf.wall_t if rf is not None else 0.0), _back_of(rf)
     inner = inner_min(cfg, lay.floor, lay.side, v0.s - a, v0.s + a)
     wst = abs(v0.t) - inner
     rf = room_finish_at(cfg, lay.floor, v0.s, lay.side * (inner - 0.01))
@@ -185,7 +213,10 @@ def transfer_tail(lay):
     inner = inner_min(B, k, side, sb - a, sb + a)
     rf = room_finish_at(B, k, sb, side * (inner - 0.01))
     face = rf.face if rf is not None and rf.wall_t > 0 else 0.0
-    return abs(tb) - inner, face, (rf.wall_t if rf is not None else 0.0), _back_of(rf)
+    back = _back_of(rf)
+    if getattr(lay.spec, "end_dz", 0.0) > 0 and rf is not None and rf.wall_t > 0:      # 개구부 하단이 그 실 걸레받이보다 높으면 벽 마감재 뒷면까지
+        back = rf.wall_gap if lay.spec.end_dz + _EPS >= rf.ffl + (rf.skirt_h if rf.has_skirt else 0.0) else back
+    return abs(tb) - inner, face, (rf.wall_t if rf is not None else 0.0), back
 
 
 def _rect(v0, v1, d0, d1):
@@ -240,7 +271,12 @@ def _joint_parts(parts, seg, sp, ft, joint, ceil: bool, host, at_end: bool) -> f
             hole = jf.half + (0.0 if jf.flush else t)
             put(WALL, p - t, p, -hole, hole, side_top, side_lim)
             mid = min(c_half, sp.half_in - sp.top_haunch_w)
-            put(WALL, p - t, p, -mid, mid, max(side_lim, side_top), room_top)
+            if is_arch(sp) and not ceil:                            # 아치: 시작선 위 볼록 조각
+                for cap in cap_above(sp, max(side_lim, side_top), c_half + t):
+                    x0, x1 = p - t, p
+                    parts[WALL].append(_piece(seg, seg.length - x1 if at_end else x0, seg.length - x0 if at_end else x1, cap, 0.0, 0.0))
+            else:
+                put(WALL, p - t, p, -mid, mid, max(side_lim, side_top), room_top)
             if not jf.flush:
                 for sgn in (1, -1):
                     v0, v1 = sorted((sgn * hole, sgn * c_half))
@@ -348,7 +384,7 @@ def layout_passage_finishes(cfg) -> tuple:
                 if ft.wall_t > 0 and w_top - w_bot > _EPS:
                     wa0 = -(wst + hface) if ext else a0
                     wb = s_top if ext else w_bot
-                    wt = cb if (ext and ceil) else (H if ext else w_top)
+                    wt = cb if (ext and ceil) else (H if ext and not lay.shaft else w_top)
                     for sgn in (1, -1):
                         v0, v1 = sorted((sgn * c_half, sgn * (c_half + ft.wall_t)))
                         parts[WALL].append(_piece(seg, wa0, wa1, _rect(v0, v1, wb, wt), kk, ke, flat))

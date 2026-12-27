@@ -9,6 +9,7 @@ import math
 from dataclasses import dataclass, field
 
 from gui.column_draft import _num, level_name
+from passages.passage_arch import arch_radii, check_arch, spring
 from passages.passage_spec import STATION, WORLD, JointSpec, PassageSpec, PathVertex
 
 _SPEC = PassageSpec()               # 초기값은 모델 기본값이 단일 출처
@@ -25,10 +26,19 @@ JOINT_FIELDS = [("개구부 폭", "open_w", True), ("개구부 높이", "open_h"
                 ("벽 보강 기둥 폭", "col_w", False), ("벽 보강 거더 높이", "girder_h", False)]
 
 
+END_ONLY = [("벽 보강 아래 거더", "girder_b", False)]          # 환승통로 끝 접합부만 (개구부 하단이 상대 FL 보다 높을 때)
+
+SECTIONS = {"박스": "box", "아치": "arch"}
+
+
+def joint_fields(prefix: str) -> list:
+    return JOINT_FIELDS + (END_ONLY if prefix == "e_" else [])
+
+
 def joint_spec(draft, prefix: str, where: str) -> JointSpec:
     """접합부 초안(prefix 's_' | 'e_') → JointSpec. 개구부 폭·높이는 비우면 통로 내공 크기, 나머지는 비우면 0(없음)"""
     vals = {}
-    for label, attr, auto in JOINT_FIELDS:
+    for label, attr, auto in joint_fields(prefix):
         text = str(getattr(draft, prefix + attr)).strip()
         if not text:
             vals[attr] = None if auto else 0.0
@@ -101,6 +111,9 @@ class PassageDraft:
     s_frame_d: str = "0"
     s_col_w: str = "0"
     s_girder_h: str = "0"
+    section: str = "박스"                   # 단면: 박스 | 아치 (아치면 천장 두께·헌치 입력은 쓰지 않음 — 라이닝 두께 = 벽 두께)
+    arch_r: str = ""                       # 아치 위 원호 반경 (비우면 반원)
+    arch_angle: str = f"{_SPEC.arch_angle:g}"
     parent: str = ""                       # 분기할 부모 통로 이름 ('' = 본체 측벽)
     close_end: bool = False                # 경로 끝을 끝 벽으로 막음
     finish: str = "(통로)"                  # 마감 종류 ('(통로)' = 마감표 '통로')
@@ -126,12 +139,19 @@ class PassageDraft:
             path.append(PathVertex(mode, x - start_station if mode == STATION else x, y, z))
         pos = lambda attr, label: _num(getattr(self, attr), where, label, positive=True)
         nonneg = lambda attr, label: _num(getattr(self, attr), where, label, nonneg=True)
+        if self.section not in SECTIONS:
+            raise ValueError(f"{where}: 단면 종류가 올바르지 않습니다 ('{self.section}')")
+        arch = SECTIONS[self.section] == "arch"
+        hc = (lambda attr, label: 0.0) if arch else nonneg         # 아치: 헌치 없음, 천장(라이닝) 두께 = 벽 두께
         return PassageSpec(
+            section=SECTIONS[self.section],
+            arch_r=pos("arch_r", "아치 위 원호 반경") if arch and str(self.arch_r).strip() else None,
+            arch_angle=pos("arch_angle", "아치 위 원호 각") if arch else _SPEC.arch_angle,
             floor=self.floor, path=path,
             inner_width=pos("inner_width", "내공 폭"), inner_height=pos("inner_height", "내공 높이"),
-            wall_t=pos("wall_t", "벽 두께"), floor_t=pos("floor_t", "바닥 슬래브 두께"), roof_t=pos("roof_t", "천장 슬래브 두께"),
-            top_haunch_w=nonneg("top_haunch_w", "상부 헌치 폭"), top_haunch_h=nonneg("top_haunch_h", "상부 헌치 높이"),
-            bottom_haunch_w=nonneg("bottom_haunch_w", "하부 헌치 폭"), bottom_haunch_h=nonneg("bottom_haunch_h", "하부 헌치 높이"),
+            wall_t=pos("wall_t", "벽 두께"), floor_t=pos("floor_t", "바닥 슬래브 두께"), roof_t=pos("wall_t", "벽 두께") if arch else pos("roof_t", "천장 슬래브 두께"),
+            top_haunch_w=hc("top_haunch_w", "상부 헌치 폭"), top_haunch_h=hc("top_haunch_h", "상부 헌치 높이"),
+            bottom_haunch_w=hc("bottom_haunch_w", "하부 헌치 폭"), bottom_haunch_h=hc("bottom_haunch_h", "하부 헌치 높이"),
             name=self.name.strip(), parent=self.parent.strip(), close_end=bool(self.close_end),
             finish="" if str(self.finish).strip() in ("", "(통로)") else str(self.finish).strip(),
             fill_t=nonneg("fill_t", "바닥 채움 두께"), lean_t=nonneg("lean_t", "버림 콘크리트 두께"),
@@ -179,6 +199,13 @@ def preview(it: PassageDraft, start_station: float) -> str:
     auto = bool(pts) and pts[0][1] is None
     length = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:]) if a[1] is not None)
     text = f"→ 꼭짓점 {len(pts)}개, 평면 길이 약 {length:.2f}m" + (" (첫 구간 제외)\n   첫 꼭짓점 t = 외벽 바깥면 (자동)" if auto else "")
+    if sp.section == "arch":
+        try:
+            check_arch(sp, "")
+        except ValueError as e:
+            return text + f"\n   ⚠{str(e)[1:]}"
+        _, _, r2, rise = arch_radii(sp)
+        text += f"\n   아치: 벽 {spring(sp) + sp.fill_t:.3f} + 아치 높이 {rise:.3f}, 옆 원호 반경 {r2:.3f}"
     if sp.close_end:
         text += " · 끝 폐합"
     if sp.parent:

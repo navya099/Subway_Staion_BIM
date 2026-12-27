@@ -4,6 +4,7 @@ from config.master_config import StationProjectConfig
 from helper.view_item import ViewItem
 from passages.passage_data import PassageData, PassageElementData
 from passages.passage_package import PassagePackage
+from passages.passage_arch import is_arch
 from passages.passage_type import PassagePartKind
 
 _FAMILY = {PassagePartKind.FLOOR: "콘크리트-통로바닥슬래브", PassagePartKind.ROOF: "콘크리트-통로천장슬래브",
@@ -45,7 +46,8 @@ class PassageEngine:
                 else:
                     type_name = f"{int(round(thick * 1000))}mm"
                 elements.append(PassageElementData(
-                    name=f"{lay.name}_{e.code}", family_name=_FAMILY[e.kind], type_name=type_name,
+                    name=f"{lay.name}_{e.code}",
+                    family_name="콘크리트-통로아치라이닝" if e.kind == PassagePartKind.ROOF and is_arch(spec) else _FAMILY[e.kind], type_name=type_name,
                     level=level, pos_z=min(p.z_range[0] for p in e.pieces), material=_MATERIAL.get(e.kind, "Concrete_C24"),
                     kind=e.kind, run=e.run, pieces=e.pieces))
             v0 = lay.vertices[0]

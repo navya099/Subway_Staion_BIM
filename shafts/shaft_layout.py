@@ -151,7 +151,7 @@ def slab_circle(cfg, z_lo: float, thick: float, outer: bool):
 
 
 UNSUPPORTED = (("widenings", "구조물 확폭"), ("passages", "출구통로"), ("vents", "환기구"), ("annexes", "부속 박스"),
-               ("ext_evs", "외부 엘리베이터"), ("link_openings", "측벽 연결 개구부"), ("transfers", "환승통로"))
+               ("ext_evs", "외부 엘리베이터"), ("link_openings", "측벽 연결 개구부"))
 
 
 def check_shaft(cfg):
@@ -182,6 +182,7 @@ def check_shaft(cfg):
                              "(외곽 상자가 원을 감싸도록 — 원형 층 외벽 두께 ≥ 라이닝 두께)")
     for i in range(1, st.floors):
         slab_circle(cfg, st.floor_level(i + 1) - st.mid_t, st.mid_t, False)
+    check_cuts(cfg)
     if st.roof_t > 0:
         slab_circle(cfg, st.height - st.roof_t, st.roof_t, True)
 
@@ -194,6 +195,22 @@ def normalize_shaft(cfg):
         x = getattr(cfg, attr, None)
         if x is not None and getattr(x, "enabled", False):
             setattr(cfg, attr, dataclasses.replace(x, enabled=False))
+
+
+def check_cuts(cfg):
+    """라이닝 개구부(연결통로·환승통로)끼리 원 각 범위가 겹치지 않을 것 (개구부 하나 = 원 다각형 변 하나)"""
+    secs = list(zip([c[0] for c in getattr(cfg, "shaft_cuts", ())], cut_sectors(cfg)))
+    for i, (na, (p, d, _)) in enumerate(secs):
+        for nb, (q, e, _) in secs[i + 1:]:
+            if _norm(q - p) < d - 1e-9 or _norm(p - q) < e - 1e-9:
+                raise ValueError(f"수직구: 통로 {na} 와 {nb} 가 라이닝의 같은 방향에 붙습니다 — 높이가 달라도 아직 지원하지 않습니다 (방향을 벌리세요)")
+
+
+def lining_chord(cfg, half: float) -> tuple:
+    """바깥 원에서 반폭 half 인 현: (중심 ~ 현 거리, 현 ~ 라이닝 안쪽 면(같은 각의 안쪽 현) 거리)"""
+    ri, ro = radii(cfg)
+    c = math.sqrt(ro * ro - half * half) / ro
+    return ro * c, (ro - ri) * c
 
 
 def _offset_vertices(cfg, d: float) -> list:
@@ -233,7 +250,27 @@ def _clip_half(poly, p, d):
     return out
 
 
-def ring_bands(cfg, d0: float, d1: float) -> list:
+def _panel_slices(cfg, name: str, skirt: bool):
+    """환승통로 name 의 마감이 있으면 라이닝 벽 마감에서 비울 [(v0, v1, z1 바닥 기준)] (통로 마감 개구부: 벽 마감재 뒷면 사이 ~ 천장판 하면,
+    skirt = 걸레받이 차례는 통로 걸레받이 앞면 사이도), 없으면 None (= 라이닝 구멍 그대로)"""
+    from passages.passage_finish import shaft_panel_slices
+    lay = next((x for x in cfg.passage_layouts() if x.name == name and x.shaft), None)
+    return None if lay is None else shaft_panel_slices(cfg, lay, skirt)
+
+
+def _panel_cut(cfg, sl, a0: float, a1: float, skirt: bool):
+    """라이닝 변 (a0 → a1) 의 벽 마감 구멍 조각 (sector_cut 형식)"""
+    for (name, *_), (p, d, _) in zip(getattr(cfg, "shaft_cuts", ()), cut_sectors(cfg)):
+        if abs(math.remainder(a0 - p, TWO_PI)) < 1e-9 and abs(math.remainder(a1 - p - d, TWO_PI)) < 1e-9:
+            ps = _panel_slices(cfg, name, skirt)
+            if ps is not None:
+                w = 2.0 * radii(cfg)[1] * math.sin(d / 2.0)
+                z0 = min(x[2] for x in sl)                    # 좌우 대칭이라 현 방향은 상관없음
+                return [(0.5 + v0 / w, 0.5 + v1 / w, z0, z0 + h) for v0, v1, h in ps]
+    return sl
+
+
+def ring_bands(cfg, d0: float, d1: float, skirt: bool = False) -> list:
     """원형 층 라이닝 안쪽 면에서 d0 ~ d1 안쪽 띠 (벽 마감, 사용자 지정: 다각형 변마다 곧은 패널, 꼭짓점 연귀).
     [(볼록 다각형 [(s, t)] 반시계, 구멍 [(z0, z1) FL 기준])] — 연결통로 변은 현 비율 조각마다 통로 높이 구멍"""
     A = angles(cfg)
@@ -248,6 +285,7 @@ def ring_bands(cfg, d0: float, d1: float) -> list:
         if not sl:
             out.append((quad, []))
             continue
+        sl = _panel_cut(cfg, sl, A[k], A[j], skirt)
         q0, q1 = local_pt(cfg, ro, A[k]), local_pt(cfg, ro, A[j])
         ln = math.hypot(q1[0] - q0[0], q1[1] - q0[1])
         cd = ((q1[0] - q0[0]) / ln, (q1[1] - q0[1]) / ln)

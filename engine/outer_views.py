@@ -17,6 +17,7 @@ from config.widening import outer_polyline
 from helper.box_piece import _convex_hull, polygon_area
 from helper.strip_member import strip_faces
 from helper.view_item import ViewItem
+from passages.passage_arch import view_groups
 
 OUTER_BOTH, OUTER_LEFT, OUTER_RIGHT, OUTER_NONE = "both", "left", "right", "none"
 OUTERS = (OUTER_BOTH, OUTER_LEFT, OUTER_RIGHT, OUTER_NONE)
@@ -355,7 +356,7 @@ def profile_outer_items(engine, sides: str = OUTER_BOTH) -> list:
     groups = []                                                    # (이름표, 쪽, [(부재 이름, 조각 면 목록)])
     psd = {ps.name: ps for ps in engine.passages.all_passages()}
     for name, lay in by_name.items():
-        groups.append((f"{name} EXIT", side_of(lay.vertices[0].t), [(e.name, p.faces()) for e in psd[name].elements for p in e.pieces]))
+        groups.append((f"{name} EXIT", side_of(lay.vertices[0].t), [(e.name, f) for e in psd[name].elements for f in view_groups(e)]))
     for ent in engine.entrances.entrances:
         mem = [(e.name, f) for e in ent.elements if not e.code.startswith("LEAN") for f in _strips(ent.frame, e) + [p.faces() for p in e.pieces]]
         mem += [(c.name, f) for c in ent.canopy if c.kind != "CP_SIGN" for f in _strips(ent.frame, c)]

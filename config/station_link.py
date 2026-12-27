@@ -211,7 +211,7 @@ def apply_links(root):
     from openings.opening_spec import resolve_names
     stations = [root] + [ls.cfg for ls in root.linked]
     for c in stations:
-        c.induced_wall, c.induced_slab, c.shared_cut, c.cuts = [], [], [], []
+        c.induced_wall, c.induced_slab, c.shared_cut, c.cuts, c.shaft_cuts = [], [], [], [], []
     root.shared_fills, root._shared, root._cut = [], set(), set()
     labels = {id(root): root.name or "신규 정거장"}
     labels.update({id(ls.cfg): ls.name for ls in root.linked})

@@ -170,10 +170,13 @@ class StationProjectConfig:
         stairs, escs, evs = layout_stairs(self), layout_escalators(self), layout_elevators(self)
         from stairs.ustair_layout import check_ustair_layouts, layout_ustairs
         ustairs = layout_ustairs(self)                                         # U자 계단 (층마다 한 배치 — 계단처럼 검사)
+        from stairs.entry_stair import check_entry_layouts, entry_rooms, layout_entry_stairs
+        entries = layout_entry_stairs(self)                                    # 통로 진입 계단 (시작이 층 바닥보다 높은 통로)
         # 계단·ESC 옆 벽체 + 하부 창고 = 자동 실 (계단 시작 앞·도착 지점의 실과 천장은 바뀌지 않아 배치는 그대로)
         from stairs.ustair_enclosure import ustair_rooms
         self.rooms = self.rooms + enclosure_rooms(self, stairs, escs, evs) + \
-            [r for r in ustair_rooms(self, ustairs) if r.floor <= st.floors] + list(guests(self).rooms)   # U자 계단 계단실·부속실
+            [r for r in ustair_rooms(self, ustairs) if r.floor <= st.floors] + \
+            list(guests(self).rooms) + entry_rooms(self, entries)              # U자 계단 계단실·부속실, 통로 진입 계단 계단실
         setattr(self, ATTR, {})
         got = guests(self)                                                      # 아래 수직구에서 올라온 설비 (이 정거장 좌표)
         from elevators.ext_ev import inside_openings, inside_shafts
@@ -182,6 +185,9 @@ class StationProjectConfig:
         check_openings(self.station, all_ops, self)
         check_stair_layouts(self, stairs)
         check_ustair_layouts(self, ustairs, stairs, all_ops)
+        entries = layout_entry_stairs(self)
+        check_entry_layouts(self, entries, stairs + ustairs, all_ops)
+        ustairs = ustairs + entries                                            # 아래 겹침 검사는 같은 계단으로 봄
         check_escalator_layouts(self, escs, stairs + ustairs)
         check_elevator_layouts(self, evs + got.shafts + in_evs, stairs + ustairs, escs)
         check_guests(self, [("계단", x) for x in stairs] + [("U자 계단", x) for x in ustairs] + [("에스컬레이터", x) for x in escs])
@@ -239,6 +245,11 @@ class StationProjectConfig:
         """U자 계단(특별피난계단) 층별 배치 (UStairLayout — 직선 계단 배치와 같은 속성, 계단 엔진이 함께 씀)"""
         from stairs.ustair_layout import layout_ustairs
         return layout_ustairs(self)
+
+    def entry_stair_layouts(self) -> list:
+        """통로 진입 계단 배치 (EntryStairLayout — 직선 계단 배치와 같은 속성, 슬래브 오프닝 없음)"""
+        from stairs.entry_stair import layout_entry_stairs
+        return layout_entry_stairs(self)
 
     def shaft_layouts(self) -> list:
         """이 정거장 층을 지나는 승강로: 자기 엘리베이터 + 아래 수직구에서 올라온 것 + 정거장 안에 선 외부 엘리베이터 (GuestShaft)"""

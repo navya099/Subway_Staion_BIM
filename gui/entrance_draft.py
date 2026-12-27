@@ -94,6 +94,7 @@ class EntranceDraft:
     arch_wall: bool = True                # 건축 마감 벽체 (화면 기본 켬, 모델 끔)
     arch_h: str = f"{_SPEC.arch_h:g}"
     arch_t: str = ""                      # 비우면 파라펫 두께 + 0.15
+    floor_follow: bool = False            # 계단만 있는 출입구: 바닥 슬래브가 계단 바로 아래를 따라감
     finish: str = "(통로 기준)"                       # 내부 마감 종류 ('(통로 기준)' = 붙은 출구통로의 마감 종류)
     thick_zones: list = field(default_factory=list)   # 두께 구간 [[u 시작, 두께], ...] (문자열, 비우면 벽·슬래브 두께 일정)
 
@@ -144,7 +145,7 @@ class EntranceDraft:
                             stair=bool(self.stair), escalator_count=n_esc, outdoor=_OUTDOOR[self.outdoor],
                             canopy=bool(self.canopy), cp_wall=bool(self.cp_wall), exit_number=str(self.exit_number).strip(),
                             line_name=str(self.line_name).strip(), sign_bg=self._color(where),
-                            arch_wall=bool(self.arch_wall),
+                            arch_wall=bool(self.arch_wall), floor_follow=bool(self.floor_follow) and not self.escalator,
                             stair_offset=offset, name=self.name.strip(), thickness_zones=self.zones(where),
                             finish="" if str(self.finish).strip() in ("", "(통로 기준)") else str(self.finish).strip(), **vals)
 
@@ -193,4 +194,6 @@ def preview(it: EntranceDraft) -> str:
             f"   통로 {sp.passage} 끝에서 " + ("정거장 공통 지표 EL" if sp.ground_el is None else f"지표 EL {sp.ground_el:g}")
             + " 까지 자동 계산"
             + ("" if sp.stair_offset is None else f", 계단 시작 조정 {sp.stair_offset:g}m")
+            + (", 바닥이 계단을 따라감 (첫 챌판 = 통로 끝 + 하부 여유)" if sp.floor_follow else "")
+            + ("\n   '바닥이 계단을 따라감' 은 에스컬레이터를 끄면 적용됩니다" if it.floor_follow and sp.escalator else "")
             + (f"\n   두께 구간 {len(sp.thickness_zones)}개 (u = 통로 끝 이음면에서 거리)" if sp.thickness_zones else ""))

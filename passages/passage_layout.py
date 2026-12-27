@@ -64,7 +64,7 @@ class PassageLayout:
     floor: int
     side: int                    # 첫 꼭짓점이 붙은 측벽: +1 = t 큰 쪽
     vertices: list               # ResolvedVertex
-    z_floor: float               # 접합부(첫 꼭짓점) 바닥 상면 = 그 층 FL 표고
+    z_floor: float               # 접합부(첫 꼭짓점) 바닥 상면 = 그 층 FL + 시작 높이(start_dz) 표고
     elements: list               # PassageElementLayout
     wall_opening: tuple          # (이름, 층, side, s0, s1, z_rel0, z_rel1)  z_rel = 바닥 슬래브 상면 기준. 분기 통로는 None
     corners: list                # 꺾이는 꼭짓점 번호 (0 부터)
@@ -207,7 +207,7 @@ def resolve_vertices(cfg, spec, name: str, what: str = "출구통로", last_z=No
     if not shaft and abs(abs(t0) - face0) > 1e-3:
         raise ValueError(f"{what} {name}: 첫 꼭짓점(t = {t0:.3f})이 {st.level_name(k)} 외벽 바깥면(t = ±{face0:g})에 있지 않습니다")
     side = 1 if t0 > 0 else -1
-    e0 = cfg.lv(st.length / 2.0 if shaft else s0) - st.offset + st.floor_level(k)
+    e0 = cfg.lv(st.length / 2.0 if shaft else s0) - st.offset + st.floor_level(k) + getattr(spec, "start_dz", 0.0)
     out = []
     end_z = getattr(spec, "end_z", None)
     n = len(spec.path)
@@ -224,7 +224,7 @@ def resolve_vertices(cfg, spec, name: str, what: str = "출구통로", last_z=No
         else:
             z = e0 + v.z if v.mode == STATION else v.z
             if i == 1 and abs(z - e0) > _Z_TOL:
-                raise ValueError(f"{what} {name}: 첫 꼭짓점 바닥 높이({z:.3f})가 접합부 FL({e0:.3f})과 다릅니다 "
+                raise ValueError(f"{what} {name}: 첫 꼭짓점 바닥 높이({z:.3f})가 접합부 FL({e0:.3f}{', 시작 높이 포함' if getattr(spec, 'start_dz', 0.0) else ''})과 다릅니다 "
                                  "(비워 두면 FL)")
         out.append(ResolvedVertex(x, y, e0 if i == 1 else z, s, t))
     if end_z is not None and n > 2 and abs(out[-2].z - out[-1].z) > _Z_TOL:
@@ -362,9 +362,9 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
         sections += [(PassagePartKind.FLOOR, "FLOOR", _haunch_bottom(-a, 1, bh_w, bh_h)),
                      (PassagePartKind.FLOOR, "FLOOR", _haunch_bottom(a, -1, bh_w, bh_h))]
 
-    ledge = lower_ledge(st, k, cfg, side, vs[0].s) if parent is None and not shaft else 0.0     # 아래층 벽 턱 위는 바닥 슬래브를 빼고 벽 상단이 바닥
+    ledge = lower_ledge(st, k, cfg, side, vs[0].s) if parent is None and not shaft and spec.start_dz < spec.under - 1e-9 else 0.0     # 아래층 벽 턱 위는 바닥 슬래브를 빼고 벽 상단이 바닥
     if parent is None and not shaft and upper_wider(cfg, k, side, vs[0].s) and \
-            st.floor_level(k) + spec.clear_height + spec.roof_t > st.floor_level(k + 1) + 1e-6:
+            st.floor_level(k) + spec.start_dz + spec.clear_height + spec.roof_t > st.floor_level(k + 1) + 1e-6:
         raise ValueError(f"{what} {name}: 위층({st.level_name(k + 1)}) 외벽(구조물 확폭)이 더 바깥이라 통로 천장 슬래브와 겹칩니다")
     if ledge > 0 and segs[0][2] <= ledge + b * abs(math.tan(turns[1] / 2.0)) + 1e-6:
         raise ValueError(f"{what} {name}: 첫 구간({segs[0][2]:.3f}m)이 아래층 외벽 턱({ledge:g}m)에 비해 너무 짧습니다")
@@ -462,7 +462,7 @@ def layout_passage(cfg, spec, name: str, parent=None) -> PassageLayout:
         return PassageLayout(name=name, spec=spec, floor=k, side=side, vertices=vs, z_floor=e0, elements=list(elements.values()),
                              wall_opening=None, corners=corners, segments=seg_frames, stairs=stairs, shaft=True)
     s0 = vs[0].s
-    fl = st.floor_level(k)
+    fl = st.floor_level(k) + spec.start_dz
     jw, jh = spec.joint_open(spec.start_joint)
     opening = (name, k, side, s0 - jw, s0 + jw, fl, fl + jh)
     return PassageLayout(name=name, spec=spec, floor=k, side=side, vertices=vs, z_floor=e0,

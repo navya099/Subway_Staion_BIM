@@ -161,6 +161,13 @@ class EntranceTab:
         oc.bind("<<ComboboxSelected>>", lambda e, cc=oc, k=i: self.set_outdoor(k, cc.get()))
         oc.pack(side="left", padx=(2, 0))
         self._combos[(i, "outdoor")] = oc
+        fvar = tk.BooleanVar(value=getattr(it, "floor_follow", False))
+        self._vars[(i, "floor_follow")] = fvar
+
+        def on_follow(*_, obj=it, v=fvar):
+            obj.floor_follow = v.get()
+            self.refresh_info()
+        fvar.trace_add("write", on_follow)
         tk.Button(row, text="두께 구간…", font=FONT, command=lambda k=i: self.open_zones(k)).pack(side="left", padx=(12, 0))
         zl = tk.Label(row, text=zones_summary(it), font=FONT, fg="#455A64")
         zl.pack(side="left", padx=(4, 0))
@@ -198,6 +205,8 @@ class EntranceTab:
             self.refresh_info()
         avar.trace_add("write", on_arch)
         tk.Checkbutton(row2, text="건축 벽체", variable=avar, font=FONT).pack(side="left", padx=(8, 0))
+
+        tk.Checkbutton(box, text="바닥이 계단을 따라감 (계단만 있는 출입구 — 특별피난계단)", variable=fvar, font=FONT).pack(anchor="w")
 
         grid = tk.Frame(box)
         grid.pack(fill="x", pady=(4, 0))

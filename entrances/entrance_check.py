@@ -19,6 +19,11 @@ def check_entrance_spec(spec, name: str):
     if spec.escalator and not (isinstance(spec.escalator_count, int) and not isinstance(spec.escalator_count, bool)
                                and 1 <= spec.escalator_count <= 6):
         raise ValueError(f"출입구 {name}: 에스컬레이터 대수는 1 ~ 6 의 정수여야 합니다 ({spec.escalator_count!r})")
+    if spec.floor_follow:
+        if spec.escalator:
+            raise ValueError(f"출입구 {name}: 바닥을 계단 아래로 따라가게 하는 옵션은 에스컬레이터가 없을 때만 쓸 수 있습니다")
+        if spec.stair_offset is not None:
+            raise ValueError(f"출입구 {name}: 바닥이 계단을 따라가면 계단 시작 조정 대신 하부 여유로 첫 챌판 위치를 정하세요")
     if spec.escalator_side not in (1, -1):
         raise ValueError(f"출입구 {name}: 에스컬레이터 쪽은 +1(왼쪽) 또는 -1(오른쪽) 이어야 합니다 ({spec.escalator_side!r})")
     positive = [("계단 폭", spec.stair_width), ("벽·슬래브 두께", spec.wall_t), ("단높이 상한", spec.riser_max),

@@ -81,7 +81,7 @@ class Obstacles:
             ft = room_finish_at(cfg, fn, s, t)
             f = ft.face if ft is not None and ft.wall_t > 1e-9 else 0.0
             self.add(f"기둥 ({cfg.station.level_name(fn)})", circle(s, t, r + f) if r is not None else rect(s - hs - f, s + hs + f, t - ht - f, t + ht + f), z0, z1)
-        for lay in cfg.stair_layouts():
+        for lay in cfg.stair_layouts() + cfg.entry_stair_layouts():
             for part in lay.parts:
                 for st in part.strips:
                     strip(f"계단 {lay.name}", st, getattr(part, "t_range", None) or lay.t_range)

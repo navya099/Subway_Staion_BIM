@@ -2,7 +2,7 @@ import tkinter as tk
 from tkinter import ttk
 from gui import pick_buttons as PB
 
-from gui.passage_draft import (COLUMN_LABELS, ESC_SIDES, MODES, SECTIONS, PassageDraft, PassageDrafts, StairSegDraft, VertexDraft,
+from gui.passage_draft import (COLUMN_LABELS, ENTRY_DIRS, ENTRY_FIELDS, ESC_SIDES, MODES, SECTIONS, PassageDraft, PassageDrafts, StairSegDraft, VertexDraft,
                                default_draft, floor_label, joint_fields, preview)
 
 FONT = ("Malgun Gothic", 9)
@@ -36,7 +36,9 @@ class PassageTab:
     TITLE_COLOR = "#6A1B9A"
     JOINTS = (("시작 접합부 (이 정거장 측벽)", "s_"),)       # 접합부 입력 묶음 (제목, 초안 속성 앞 글자)
     HELP = ("• 경로 = 통로 중심선 꼭짓점 (선형 상대 STA·t·높이 또는 절대 X·Y·EL)\n"
-            "• 첫 꼭짓점은 측벽 바깥면 위(t 를 비우면 자동), 첫 구간은 본체에 직각. 첫 높이는 비우면 FL\n"
+            "• 첫 꼭짓점은 측벽 바깥면 위(t 를 비우면 자동), 첫 구간은 본체에 직각. 첫 높이는 비우면 시작 바닥\n"
+            "• 시작 높이: 측벽 개구부 하단을 층 바닥보다 높임 — 꼭짓점 높이는 그 시작 바닥 기준. 진입 계단을 켜면 실 바닥에서\n"
+            "  개구부까지 오르는 계단·계단참·계단실(방화문)이 측벽을 따라 자동으로 놓임 (특별피난계단 지상 구간)\n"
             "• 꼭짓점 높이가 같으면 수평, 다르면 경사 (일직선 꼭짓점 = 경사 시작점)\n"
             "• 꺾이는 꼭짓점 앞뒤 구간은 수평, 꺾임은 임의 각도(연귀)\n"
             "• 분기: '분기' 에서 부모 통로를 고르면 첫 꼭짓점은 부모 측벽에 자동(두 번째 꼭짓점에서 직각), "
@@ -263,6 +265,8 @@ class PassageTab:
                 tk.Label(jf, text=label, font=FONT).grid(row=r, column=2 * c, sticky="w")
                 self._entry(jf, it, pre + attr, (i, pre + attr), width=6).grid(row=r, column=2 * c + 1, padx=(2, 10), pady=1)
 
+        self._build_entry(box, i, it)
+
         row = tk.Frame(box)
         row.pack(fill="x", pady=(6, 0))
         tk.Label(row, text="경로 좌표", font=FONT_B).pack(side="left")
@@ -310,6 +314,46 @@ class PassageTab:
         info = tk.StringVar(value="")
         self._info_vars.append((info, it))
         tk.Label(box, textvariable=info, font=FONT, fg="#1565C0", anchor="w", justify="left").pack(fill="x", pady=(2, 0))
+
+    def set_entry(self, idx, on: bool):
+        self.drafts.items[idx].entry = bool(on)
+        self.render()                                                # 진입 계단 입력칸이 나타나거나 사라짐
+
+    def _build_entry(self, box, i, it):
+        """시작 높이 + 진입 계단 (실 바닥 → 측벽 개구부)"""
+        ef = tk.LabelFrame(box, text="시작 높이 · 진입 계단", font=("Malgun Gothic", 8), fg="#555555", padx=4, pady=2)
+        ef.pack(fill="x", pady=(4, 0))
+        r1 = tk.Frame(ef)
+        r1.pack(fill="x")
+        tk.Label(r1, text="시작 높이 (층 바닥 위)", font=FONT).pack(side="left")
+        self._entry(r1, it, "start_dz", (i, "start_dz"), width=6).pack(side="left", padx=(2, 10))
+        var = tk.BooleanVar(value=bool(it.entry))
+        self._vars[(i, "entry")] = var
+        tk.Checkbutton(r1, text="진입 계단", variable=var, font=FONT,
+                       command=lambda k=i, v=var: self.set_entry(k, v.get())).pack(side="left")
+        if not it.entry:
+            return
+        tk.Label(r1, text="오르는 방향", font=FONT).pack(side="left", padx=(8, 0))
+        dirs = list(ENTRY_DIRS)
+
+        def on_dir(c, obj=it):
+            obj.en_dir = c.get()
+            self.refresh_info()
+        self._combo(r1, i, "en_dir", dirs, it.en_dir if it.en_dir in dirs else dirs[0], on_dir, width=12).pack(side="left", padx=(2, 8))
+        ev = tk.BooleanVar(value=bool(it.en_enclose))
+        self._vars[(i, "en_enclose")] = ev
+
+        def on_enclose(*_, obj=it, v=ev):
+            obj.en_enclose = v.get()
+            self.refresh_info()
+        ev.trace_add("write", on_enclose)
+        tk.Checkbutton(r1, text="계단실 벽·방화문", variable=ev, font=FONT).pack(side="left")
+        g = tk.Frame(ef)
+        g.pack(fill="x")
+        for n, (label, attr, _, auto) in enumerate(ENTRY_FIELDS):
+            r, c = divmod(n, 4)
+            tk.Label(g, text=label + (" (비우면 자동)" if auto else ""), font=FONT).grid(row=r, column=2 * c, sticky="w")
+            self._entry(g, it, attr, (i, attr), width=5).grid(row=r, column=2 * c + 1, padx=(2, 8), pady=1)
 
     def _top_extra(self, top, i, it):
         """첫 줄 가운데: 분기(부모 통로) + 끝 폐합 — 환승통로 탭은 상대 정거장·층"""

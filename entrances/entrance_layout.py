@@ -209,6 +209,14 @@ def pitch_points(surfaces, tread: float, riser: float) -> list:
     return out
 
 
+def stair_floor(parts, zp: float, far: float) -> PL:
+    """계단 바로 아래를 따라가는 바닥 상면: 계단 앞 = zp, 계단 = 슬래브 하면 (계단참 아래 수평), 계단 뒤 = 마지막 하면 높이 그대로 far 까지"""
+    segs = sorted((s.s0, s.s1, s.zb0, s.zb1) for p in parts for s in p.strips)
+    segs = [s for s in segs if s[1] - s[0] > 1e-9]
+    pl = PL([_const(0.0, segs[0][0], zp)] + segs + [_const(segs[-1][1], far, segs[-1][3])])
+    return envelope([(pl, 0.0, far)])                     # 이어진 같은 기울기 구간 합침
+
+
 def split_strips(strips, u: float):
     """띠 목록을 u 에서 둘로 (앞 < u ≤ 뒤), 걸친 띠는 잘라 나눔"""
     lo, hi = [], []
@@ -483,8 +491,11 @@ def layout_entrance(cfg, spec, name: str, passage_layouts: list) -> EntranceLayo
             f"계단 평균 기울기 {math.degrees(math.atan((Gt - z_st) / span)):.1f}° < 바닥(에스컬레이터) {spec.esc_angle_deg:g}° — "
             "계단참 길이·단너비를 줄이거나 런 높이 상한을 키워 계단을 가파르게 하세요")
 
+    follow = spec.floor_follow and spec.stair and not spec.escalator     # 바닥이 계단 바로 아래를 따라감
     if not spec.stair:
         u_s0 = truss_lo
+    elif follow:
+        u_s0 = (T if a - a_p > 1e-6 else 0.0) + spec.lower_margin
     elif spec.stair_offset is not None:               # 직접 지정
         u_s0 = u_cross + spec.stair_offset
         if spec.stair_offset > 1e-9 or u_s0 < u_min - 1e-9:
@@ -508,12 +519,12 @@ def layout_entrance(cfg, spec, name: str, passage_layouts: list) -> EntranceLayo
                 bad = mid
         u_s0 = ok
     arrive = u_s0 + run_s + ssp.tread if spec.stair else 0.0     # 계단 위 지표 높이 디딤판 끝
-    u_top = max(truss_hi if spec.escalator else u_up, arrive) + spec.top_margin
+    u_top = (arrive if follow else max(truss_hi if spec.escalator else u_up, arrive)) + spec.top_margin
 
     # ---------- 두께 구간: [(u0, u1, 두께)] — 측벽·바닥·천장 바깥면이 구간마다 바뀜 (내공 고정)
     T_end = spec.thick_at(u_top)
     end = u_top + T_end
-    far = u_up + 50.0
+    far = max(u_up, end) + 50.0
     cuts = [0.0] + spec.thick_cuts(0.0, far) + [far]
     zone_iv = [(u0, u1, spec.thick_at(u0)) for u0, u1 in zip(cuts, cuts[1:]) if u1 - u0 > 1e-9]
     zoned = len([z for z in zone_iv if z[0] < end - 1e-9]) > 1
@@ -532,12 +543,17 @@ def layout_entrance(cfg, spec, name: str, passage_layouts: list) -> EntranceLayo
                      _const(u_up, far, Gt - D)])
     e_top = PL([_const(0.0, truss_lo, zp)] + nose_pl(truss_lo, truss_hi, -D) +           # 트러스 하면 (곡선 전이 따라)
                [_const(truss_hi, end, Gt - D)]) if spec.escalator else None   # 승강구 아래 = 트러스 하면 높이 (빈 공간)
-    s_top = s_top_for(end)
+    stair_parts, stair_finish = [], []
+    if follow:                                        # 계단을 먼저 만들고 바닥 상면 = 계단 슬래브 하면 (수평 바닥 위에서 잘린 하면)
+        stair_parts, stair_finish = make_stair(u_s0, PL([_const(0.0, far, zp)]), u_top - arrive)
+        struct_top = stair_floor(stair_parts, zp, far)
+    s_top = _clip(struct_top, 0.0, end) if follow else s_top_for(end)
     bottom = offset_zoned(struct_top, -1)
 
     # ---------- 천장 하면 = 위쪽 포락선: 통로 천장 높이 · 스텝 코 선 + 에스컬레이터 머리 높이 · 계단 피치선 + 계단 머리 높이
     # (계단 피치선 = 디딤판 코를 잇는 선, 계단참은 수평 → 실무 도면처럼 계단참에서 천장이 꺾임)
-    stair_parts, stair_finish = make_stair(u_s0, s_top, u_top - arrive) if spec.stair else ([], [])   # 이미 출입구 좌표
+    if spec.stair and not follow:                     # 이미 출입구 좌표
+        stair_parts, stair_finish = make_stair(u_s0, s_top, u_top - arrive)
     surfaces = sorted((u_s0 + ua, u_s0 + ub, zt) for p in stair_parts for ua, ub, zt in p.surfaces)
     # 내부 마감 종류 (마감 켤 때): 출입구 finish, 비우면 붙은 통로의 마감 종류. 천장이 있으면 천장판·틀만큼 천장 슬래브를 올림
     eft = None
@@ -548,11 +564,13 @@ def layout_entrance(cfg, spec, name: str, passage_layouts: list) -> EntranceLayo
     eh, sh = spec.esc_headroom + rz, spec.stair_headroom + rz
     flat_pl = PL([_const(0.0, far, zp + hp)])
     esc_pl = PL(nose_pl(0.0, far, eh))
-    heads = [(flat_pl, 0.0, far), (esc_pl, 0.0, far)]
+    heads = [(flat_pl, 0.0, far)] + ([] if follow else [(esc_pl, 0.0, far)])
     if surfaces:
         pitch = pitch_points(surfaces, ssp.tread, r)
         stair_pl = PL([(p[0], q[0], p[1] + sh, q[1] + sh) for p, q in zip(pitch, pitch[1:])])
-        heads.append((stair_pl, pitch[0][0], pitch[-1][0]))
+        if follow:                                    # 첫 챌판이 이음면 가까이면 피치선이 이음면 앞에서 시작
+            stair_pl = _clip(stair_pl, 0.0, far)
+        heads.append((stair_pl, max(pitch[0][0], 0.0) if follow else pitch[0][0], pitch[-1][0]))
     roof_bot = envelope(heads)
     roof_top = offset_zoned(roof_bot, +1)
     target = G - spec.roof_cover                        # 천장 상면이 이 높이에 닿는 곳에서 끝 (흙 덮개)
@@ -568,7 +586,7 @@ def layout_entrance(cfg, spec, name: str, passage_layouts: list) -> EntranceLayo
         raise ValueError(f"출입구 {name}: 천장 슬래브가 지표에 닿지 않습니다 (지표 EL·흙 덮개 확인)")
     gaps = [(z - nose(x)) for u0, u1, z0, z1 in roof_bot.segs if u0 < u_re
             for x, z in ((u0, z0), (min(u1, u_re), roof_bot.at(min(u1, u_re), -1)))]
-    c = min(gaps)
+    c = sh if follow else min(gaps)
 
     # ---------- 평면 구간 [(u0, u1, 두께, 내공 반폭, 벽 두께)]: 두께 구간 + 개구부(u_re 뒤)는 내공 축소·개구부 벽 두께
     a_o = a - spec.open_narrow

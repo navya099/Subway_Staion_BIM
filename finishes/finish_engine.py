@@ -114,7 +114,7 @@ class FinishEngine:
         columns = self._columns(column_engine)
         layouts = layout_room_finishes(cfg, cfg.finish_settings, cfg.room_layouts(), specs, columns,
                                        cfg.all_openings(), cfg.stair_layouts(), cfg.escalator_layouts(),
-                                       cfg.elevator_layouts(), layout_tactile(cfg, columns))
+                                       cfg.shaft_layouts(), layout_tactile(cfg, columns))
         for rf in layouts:
             level = self.sp.level_name(rf.floor)
             ft = rf.finish

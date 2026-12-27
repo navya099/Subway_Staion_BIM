@@ -17,12 +17,9 @@ _EPS = 1e-6
 def ustair_rooms(cfg, ulays: list) -> list:
     from config.widening import inner_min
     from finishes.finish_clear import wall_surface
-    st, rs = cfg.station, cfg.room_settings
-    fs = cfg.finish_settings
-    tw = rs.partition_t
-    h = tw / 2.0
+    st = cfg.station
 
-    def face_of(use):
+    def face_of(use, fs):
         if not fs.enabled:
             return 0.0
         ft = fs.for_room(use)
@@ -37,8 +34,10 @@ def ustair_rooms(cfg, ulays: list) -> list:
             continue
         d, s0 = sp.direction, sp.s_start
         by_floor = {x.lower_floor: x for x in lays}
-        face = face_of(STAIRWELL_USE)
         for n in range(sp.lower_floor, sp.upper_floor + 1):
+            own = cfg.above.cfg if n > st.floors else cfg                    # 수직구 위 정거장 바닥층은 그 정거장의 벽 두께·마감표
+            tw = own.room_settings.partition_t
+            h, face = tw / 2.0, face_of(STAIRWELL_USE, own.finish_settings)
             here = [by_floor[k] for k in (n - 1, n) if k in by_floor]
             far = max(abs(x.s_range[1] - x.s_range[0]) for x in here)       # 첫 챌판 ~ 계단참 끝 (층마다 단수가 다름)
             front_c = s0 - d * (sp.front + face + h)                         # 계단실 앞 벽 중심선

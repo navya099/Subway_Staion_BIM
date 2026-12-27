@@ -21,6 +21,7 @@ class ColumnEngine:
         self.cp = config_params.column
 
         self.column_packages: list[ColumnPackage] = []
+        self.warnings: list[str] = []
         self._build_column_bim_objects()
 
     # ---------- 공통 ----------
@@ -103,6 +104,9 @@ class ColumnEngine:
             from config.station_cut import floor_holes
             from helper import trap_region as TR
             holes = floor_holes(self.cfg, floor_n)          # 관통 절단: 잘린 층은 앞 정거장 외곽·새 벽 자리의 기둥을 뺌
+            from config.station_above import guests
+            below = [TR.rect(o.s_start, o.s_end, o.t_lo, o.t_hi) for o in guests(self.cfg).openings] if floor_n == 1 else []
+            dropped = []                                    # 아래 수직구가 낸 바닥 개구부 자리의 기둥은 빼고 경고
 
             for row_idx, row in enumerate(cp.floors[floor_n].rows, start=1):
                 if row.interval <= 0:
@@ -126,6 +130,9 @@ class ColumnEngine:
                     spec = row.pattern[i % len(row.pattern)]
                     s = s_first + i * row.interval
                     t_lo, t_hi = row.t_offset - spec.half_t, row.t_offset + spec.half_t
+                    if below and TR.area(TR.intersect([TR.rect(s - spec.half_s, s + spec.half_s, t_lo, t_hi)], below)) > 1e-9:
+                        dropped.append(f"COL_{level}_R{row_idx}_{i + 1:02d}")
+                        continue
                     if holes and TR.area(TR.intersect([TR.rect(s - spec.half_s, s + spec.half_s, t_lo, t_hi)], holes)) > 1e-9:
                         continue
                     if floor_n == 1 and self.platform_overlap(t_lo, t_hi) == "straddle":
@@ -147,6 +154,8 @@ class ColumnEngine:
                         shape_type=spec.shape_type,
                         shape=self._make_shape(spec, z_top - z_bot),
                     ))
+            if dropped:
+                self.warnings.append(f"아래 수직구가 낸 바닥 개구부 자리의 기둥 {len(dropped)}개를 뺐습니다: {', '.join(dropped)}")
             self._check_overlaps(package)
             self.column_packages.append(package)
 

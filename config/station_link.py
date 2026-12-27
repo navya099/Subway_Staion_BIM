@@ -110,7 +110,10 @@ def _slab_targets(A, B, sp, name):
     from tunnels.tunnel_layout import is_tunnel
     ast, bst = A.station, B.station
     out = []
-    if is_tunnel(A) or is_tunnel(B) or "shaft" in (ast.section, bst.section):   # 터널·수직구: 슬래브 맞닿음 전달 없음 (수직구 위 개구부는 다음 단계)
+    if A.above is not None and A.above.cfg is B:              # 수직구 위 정거장 (축이 나란하면 station_above.guests 가 전달)
+        from config.station_above import slab_polys
+        return slab_polys(A, B, sp, name)
+    if is_tunnel(A) or is_tunnel(B) or "shaft" in (ast.section, bst.section):   # 터널·수직구: 그 밖의 슬래브 맞닿음 전달 없음
         return out
     corners = [(sp.s_start, sp.t_lo), (sp.s_end, sp.t_lo), (sp.s_end, sp.t_hi), (sp.s_start, sp.t_hi)]
     cs, ct = (sp.s_start + sp.s_end) / 2.0, (sp.t_lo + sp.t_hi) / 2.0
@@ -216,6 +219,8 @@ def apply_links(root):
     labels = {id(root): root.name or "신규 정거장"}
     labels.update({id(ls.cfg): ls.name for ls in root.linked})
     label = lambda c: labels[id(c)]
+    from config.station_above import link_above
+    link_above(stations, label)                             # 수직구 위에 얹힌 정거장
     for U in stations:                                      # 공유 슬래브 (위 바닥이 아래 천장 안으로)
         for D in stations:
             if U is not D:

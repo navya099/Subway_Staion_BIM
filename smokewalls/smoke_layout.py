@@ -99,7 +99,7 @@ def _ring_holes(cfg, lay) -> list:
     n = lay.lower_floor
     fl = next((x for x in cfg.room_layouts() if x.floor == n), None)
     out = [tuple(p[:4]) for pw in (fl.partitions if fl else []) for p in pw.pieces]
-    out += [e.outer_rect() for e in cfg.elevator_layouts() if e.lower_floor <= n <= e.upper_floor]
+    out += [e.outer_rect() for e in cfg.shaft_layouts() if e.lower_floor <= n <= e.upper_floor]
     out += [(o.s_start, o.s_end, o.t_lo, o.t_hi) for o in cfg.all_openings() if n in o.slabs and o.name != lay.opening.name]
     return out
 

@@ -13,12 +13,12 @@ def check_escalator_spec(station, spec, name: str, widened: bool = False):
     """입력 제원 자체의 검사 (층 번호, 방향, 치수, 직교방향 범위)"""
     if not isinstance(spec, EscalatorSpec):
         raise ValueError(f"에스컬레이터 {name}: 제원 형식이 올바르지 않습니다 ({spec!r})")
-    floors = station.floors
-    if floors < 2:
+    top = station.top_stop - 1                           # 맨 위 시작 층 (수직구는 위 정거장까지 오를 수 있음)
+    if top < 1:
         raise ValueError(f"에스컬레이터 {name}: 층수가 2 이상일 때만 둘 수 있습니다")
     k = spec.lower_floor
-    if not isinstance(k, int) or isinstance(k, bool) or not 1 <= k <= floors - 1:
-        raise ValueError(f"에스컬레이터 {name}: 시작 층 번호 {k!r} 이(가) 범위(1 ~ {floors - 1})를 벗어납니다")
+    if not isinstance(k, int) or isinstance(k, bool) or not 1 <= k <= top:
+        raise ValueError(f"에스컬레이터 {name}: 시작 층 번호 {k!r} 이(가) 범위(1 ~ {top})를 벗어납니다")
     if spec.direction not in (1, -1):
         raise ValueError(f"에스컬레이터 {name}: 오르는 방향은 +1 (종점 방향) 또는 -1 (시점 방향) 이어야 합니다 ({spec.direction!r})")
     check_escalator_shape(spec, name)
@@ -121,7 +121,12 @@ def check_bollards(cfg, name, lay):
     r, L = lay.spec.bollard_d / 2.0, cfg.station.length
     for b in lay.bollards:
         s, t = b.s, b.t
-        if s - r < -_EPS or s + r > L + _EPS or t + r > inner_min(cfg, b.floor, 1, s - r, s + r) + _EPS or                 r - t > inner_min(cfg, b.floor, -1, s - r, s + r) + _EPS:
+        if b.floor > cfg.station.floors and cfg.above is not None:             # 위 정거장 바닥층
+            out = not cfg.above.contains((s - r, s + r, t - r, t + r))
+        else:
+            out = s - r < -_EPS or s + r > L + _EPS or t + r > inner_min(cfg, b.floor, 1, s - r, s + r) + _EPS or \
+                r - t > inner_min(cfg, b.floor, -1, s - r, s + r) + _EPS
+        if out:
             where = "아래층" if b.end == "L" else "위층"
             raise ValueError(f"에스컬레이터 {name}: {where} 승강구 볼라드가 내공 밖입니다 (s {s:.3f}, t {t:.3f}) — "
                              "볼라드 거리를 줄이거나 볼라드 수를 0 으로 하세요")

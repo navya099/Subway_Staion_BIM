@@ -89,6 +89,12 @@ class StationProjectConfig:
     shaft_cuts: list = dataclasses.field(default_factory=list)    # 수직구 라이닝 연결통로·환승통로 개구부 [(이름, φ0, φ1, [(f0, f1, z0, z1 절대)])] (shafts/)
     cuts: list = dataclasses.field(default_factory=list)          # 관통 절단: 앞(먼저 시공) 정거장이 이 정거장을 자르는 자리 [StationCut] (config.station_cut)
 
+    # 수직구 ↔ 위에 얹힌 정거장 (config.station_above — apply_links 가 정하는 실행 값, 입력 필드 아님)
+    above = None                   # 이 수직구 위의 정거장 (Above)
+    below = ()                     # 이 정거장 바닥 아래 수직구 설정들
+    _ready = False                 # 이번 검증에서 배치까지 끝났나
+    _label = ""                    # 정거장 이름표
+
     def __post_init__(self):
         # 층별 기둥 설정이 비어 있으면 전 층 기본 1열 배치로 채움
         if not self.column.floors:
@@ -122,6 +128,8 @@ class StationProjectConfig:
         if is_shaft(self):                                                    # 원형 수직구: 승강장 기능 끔 + 제원 검사
             normalize_shaft(self)
             check_shaft(self)
+            from config.station_above import check_above
+            check_above(self)                                                   # 위 정거장까지 오르는 설비: 맞닿은 정거장·축
         self.platform.validate()
         self.align.validate()
         st, a = self.station, self.align
@@ -148,6 +156,8 @@ class StationProjectConfig:
         self.rooms = snap_rooms_to_clear(self.rooms, self.station, self.room_settings, self)
         from config.layout_cache import ATTR
         setattr(self, ATTR, {})                                                 # 배치 캐시 켬 (입력이 바뀌면 비움)
+        from config.station_above import check_guests, guests, prepare_below
+        prepare_below(self)                                                     # 아래 수직구 먼저 (그 설비가 이 정거장 바닥을 뚫음)
         # 계단·ESC t 기준점(변·벽 마감면) → 중심 t (이슈 #32: 벽 쪽에 놓는 계단은 벽 마감면 기준으로)
         from finishes.finish_clear import normalize_t_refs
         self.stairs = normalize_t_refs(self, self.stairs, lambda sp: sp.width)
@@ -159,17 +169,20 @@ class StationProjectConfig:
         ustairs = layout_ustairs(self)                                         # U자 계단 (층마다 한 배치 — 계단처럼 검사)
         # 계단·ESC 옆 벽체 + 하부 창고 = 자동 실 (계단 시작 앞·도착 지점의 실과 천장은 바뀌지 않아 배치는 그대로)
         from stairs.ustair_enclosure import ustair_rooms
-        self.rooms = self.rooms + enclosure_rooms(self, stairs, escs, evs) + ustair_rooms(self, ustairs)   # U자 계단 계단실·부속실
+        self.rooms = self.rooms + enclosure_rooms(self, stairs, escs, evs) + \
+            [r for r in ustair_rooms(self, ustairs) if r.floor <= st.floors] + list(guests(self).rooms)   # U자 계단 계단실·부속실
         setattr(self, ATTR, {})
-        all_ops = self.openings + self._auto_openings(stairs, escs, evs, ustairs)
+        got = guests(self)                                                      # 아래 수직구에서 올라온 설비 (이 정거장 좌표)
+        all_ops = self.openings + self._auto_openings(stairs, escs, evs, ustairs) + got.openings
         check_openings(self.station, all_ops, self)
         check_stair_layouts(self, stairs)
         check_ustair_layouts(self, ustairs, stairs, all_ops)
         check_escalator_layouts(self, escs, stairs + ustairs)
-        check_elevator_layouts(self, evs, stairs + ustairs, escs)
+        check_elevator_layouts(self, evs + got.shafts, stairs + ustairs, escs)
+        check_guests(self, [("계단", x) for x in stairs] + [("U자 계단", x) for x in ustairs] + [("에스컬레이터", x) for x in escs])
         from girders.girder_layout import layout_girders
         layout_girders(self)                                                    # 보강 거더 (직접 입력 + 오프닝 둘레 자동) 검사
-        check_room_layouts(self, layout_rooms(self), all_ops, stairs + ustairs, escs, evs)
+        check_room_layouts(self, layout_rooms(self), all_ops, stairs + ustairs, escs, evs + got.shafts)
         check_finishes(self)
         check_train(self)
         check_psd(self)
@@ -190,6 +203,7 @@ class StationProjectConfig:
             except ValueError as e:
                 raise ValueError(f"부속 박스 {a.name}: {e}") from None
         check_annex_overlaps(self)
+        self._ready = True
         from config.linked_station import check_linked
         check_linked(self)                                                     # 다중 정거장: 붙은 정거장 검사·정거장끼리 겹침
 
@@ -219,6 +233,11 @@ class StationProjectConfig:
         from stairs.ustair_layout import layout_ustairs
         return layout_ustairs(self)
 
+    def shaft_layouts(self) -> list:
+        """이 정거장 층을 지나는 승강로: 자기 엘리베이터 + 아래 수직구에서 올라온 것 (GuestShaft)"""
+        from config.station_above import guests
+        return list(self.elevator_layouts()) + list(guests(self).shafts)
+
     @staticmethod
     def _auto_openings(stairs: list, escs: list, evs: list = (), ustairs: list = ()) -> list:
         from escalators.escalator_share import unique
@@ -230,9 +249,11 @@ class StationProjectConfig:
         return out
 
     def all_openings(self) -> list:
-        """직접 입력한 오프닝 + 계단·에스컬레이터·엘리베이터가 자동으로 뚫는 오프닝 (슬래브 엔진이 이 목록으로 슬래브를 뚫는다)"""
+        """직접 입력한 오프닝 + 계단·에스컬레이터·엘리베이터가 자동으로 뚫는 오프닝 + 아래 수직구 설비·개구부가 바닥 슬래브에
+        내는 오프닝 (슬래브 엔진이 이 목록으로 슬래브를 뚫는다)"""
+        from config.station_above import guests
         return list(self.openings) + self._auto_openings(self.stair_layouts(), self.escalator_layouts(),
-                                                         self.elevator_layouts(), self.ustair_layouts())
+                                                         self.elevator_layouts(), self.ustair_layouts()) + list(guests(self).openings)
 
     def passage_layouts(self) -> list:
         """출구통로별 배치 계산 결과 (PassageLayout). 통로·벽체 엔진이 같은 결과를 쓴다"""

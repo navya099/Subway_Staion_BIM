@@ -284,7 +284,7 @@ def layout_bollards(cfg, spec, name, s_at, newel_us, z_base, z_top) -> list:
                                 ("U", newel_us[1] + spec.bollard_dist, k + 1, z_top)):
         s = s_at(u)
         for i, t in enumerate(spec.bollard_ts(), start=1):
-            ffl = floor_ffl_at(cfg, floor, s, t) if 0.0 <= s <= L else 0.0
+            ffl = floor_ffl_at(cfg, floor, s, t) if 0.0 <= s <= L or floor > cfg.station.floors else 0.0
             out.append(BollardLayout(end, i, floor, s, t, base + ffl))
     return out
 
@@ -329,7 +329,7 @@ def layout_escalator(cfg, spec, name: str) -> EscalatorLayout:
     st = cfg.station
     k, d = spec.lower_floor, spec.direction
     z_base, on_platform = base_level(cfg, spec, name, "에스컬레이터")
-    z_top = st.floor_level(k + 1)                      # 위층 구조 바닥 (오프닝·슬래브 검사 기준)
+    z_top = st.arrive_level(k + 1)                     # 위층 구조 바닥 (오프닝·슬래브 검사 기준)
     tan, depth = spec.tan, spec.truss_depth
     tc, t_truss = spec.t_center, (spec.t_lo, spec.t_hi)
 
@@ -377,7 +377,7 @@ def layout_escalator(cfg, spec, name: str) -> EscalatorLayout:
 
     # 위층 슬래브(번호 k) 오프닝: 트러스가 슬래브를 지나는 구간 + 스텝 코 선 위 머리 높이 부족 구간 → 트러스 상단 끝까지
     # 머리 높이는 아래층(k) 천장 마감이 슬래브 하면보다 낮으면 천장판 하면 기준 (오프닝이 그만큼 길어짐)
-    z_sb, z_st = z_top - st.mid_t, z_top
+    z_sb, z_st = st.soffit_level(k), z_top
     ceil = ceiling_bottom_under(cfg, k, (*sorted((s_at(u_lo), s_at(u_hi))), *t_truss))
     from girders.girder_spec import girder_drop
     z_gird = z_sb - girder_drop(cfg, "escalators")         # 오프닝 둘레 자동 거더 하면 (입구 쪽 거더 아래도 머리 높이)

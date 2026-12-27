@@ -2,10 +2,11 @@ import tkinter as tk
 from tkinter import ttk
 from gui import pick_buttons as PB
 
-from gui.stair_draft import DIRECTIONS, StairDraft, StairDrafts, floor_choice_label, preview
+from gui.stair_draft import DIRECTIONS, StairDraft, StairDrafts, preview
 from gui.enclosure_draft import NUM_FIELDS as ENC_NUM, EnclosureDraft, preview as enc_preview
 from gui.smoke_draft import NUM_FIELDS as SMOKE_NUM, SmokeDraft, preview as smoke_preview
-from gui.ustair_draft import ENC_FIELDS as U_ENC, NUM_FIELDS as U_NUM, TURNS, UStairDraft, UStairDrafts, floor_label, preview as u_preview
+from gui.ustair_draft import ENC_FIELDS as U_ENC, NUM_FIELDS as U_NUM, TURNS, UStairDraft, UStairDrafts, preview as u_preview
+from gui.upper_stop import climb_choices, stop_count, stop_list
 from gui.railing_draft import NUM_FIELDS as RAIL_NUM, TEXT_FIELDS as RAIL_TEXT, RailingDraft, preview as rail_preview
 
 FONT = ("Malgun Gothic", 9)
@@ -43,7 +44,7 @@ class StairTab:
         self.ustairs = UStairDrafts()                   # U자 꺾임 계단 (특별피난계단)
         self.entries['ustair_drafts'] = self.ustairs
         self._u_info = []                               # (StringVar, UStairDraft)
-        self.floor_count = 0
+        self.floor_count = self.stop_count = 0
         self._vars = {}            # 테스트/갱신용: (번호, 필드) → StringVar
         self._info_vars = []       # (StringVar, StairDraft) 미리보기
         self._combos = {}          # (번호, 'floor'|'direction') → Combobox
@@ -106,11 +107,12 @@ class StairTab:
         n = self._read_floor_count()
         if n is None:
             n = self.floor_count or 1
-        if n == self.floor_count:
+        stops = stop_count(self.entries, n)                  # 수직구면 '위 정거장' 까지
+        if (n, stops) == (self.floor_count, self.stop_count):
             return
-        self.drafts.ensure_floors(n)
-        self.ustairs.ensure_floors(n)
-        self.floor_count = n
+        self.drafts.ensure_floors(stops)
+        self.ustairs.ensure_floors(stops)
+        self.floor_count, self.stop_count = n, stops
         self.render()
 
     def _start_station(self) -> float:
@@ -126,7 +128,7 @@ class StairTab:
             return None
 
     def floor_choices(self) -> list[str]:
-        return [floor_choice_label(self.floor_count, n) for n in range(1, max(2, self.floor_count))]
+        return climb_choices(self.floor_count, self.stop_count)
 
     # ------------------------------------------------------------------ 편집 동작
     def add_stair(self):
@@ -246,7 +248,7 @@ class StairTab:
         top.pack(fill="x")
         tk.Label(top, text="이름", font=FONT).pack(side="left")
         self._entry(top, it, "name", ("u", i, "name"), width=6).pack(side="left", padx=(2, 6))
-        names = [floor_label(self.floor_count, n) for n in range(1, max(2, self.floor_count) + 1)]
+        names = stop_list(self.floor_count, self.stop_count)
         for attr, label in (("lower_floor", "층"), ("upper_floor", "~")):
             tk.Label(top, text=label, font=FONT).pack(side="left")
             c = ttk.Combobox(top, values=names, state="readonly", width=6, font=FONT)

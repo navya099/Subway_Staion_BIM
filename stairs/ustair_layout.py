@@ -95,13 +95,16 @@ def layout_ustair_floor(cfg, spec, group: str, k: int) -> UStairLayout:
         fin.check()
         if spec.enclose and fs.enabled:                    # 계단실 자동 실 바닥 마감 (실을 붙이기 전·후 같은 값)
             ffl_lo = ffl_hi = fs.for_room(STAIRWELL_USE).ffl
+            if k == st.floors and cfg.above is not None:   # 위 정거장 계단실은 그 정거장 마감표
+                up = cfg.above.cfg.finish_settings
+                ffl_hi = up.for_room(STAIRWELL_USE).ffl if up.enabled else 0.0
         else:
             from finishes.finish_layout import floor_ffl_at
             ffl_lo = floor_ffl_at(cfg, k, s0 - d * 0.01, ta)          # A 런 첫 챌판 앞
             ffl_hi = floor_ffl_at(cfg, k + 1, s0 - d * 0.01, tb)      # B 런 위층 도착 뒤
     z_fin = z_base + ffl_lo                                            # 디딤판 높이 기준 = 아래층 바닥 마감면
     e_base = elev(s0, z_fin)
-    height = elev(s0, st.floor_level(k + 1) + ffl_hi) - e_base     # 위층 도착 = 첫 챌판과 같은 s → 종단구배 무관
+    height = elev(s0, st.arrive_level(k + 1) + ffl_hi) - e_base     # 위층 도착 = 첫 챌판과 같은 s → 종단구배 무관
     n = riser_count(height, spec.riser_max)
     if n < 4:
         raise ValueError(f"U자 계단 {name}: 층 높이 {height:.3f}m 에 비해 단높이 상한이 커서 단수가 4 미만입니다")
@@ -153,7 +156,7 @@ def layout_ustair_floor(cfg, spec, group: str, k: int) -> UStairLayout:
     top = k + 1 == spec.upper_floor
     upper = e_base + n * r
     guard = extend_lines(spec, lines, e_base, e_land, upper, r, na, nb, lowest, top)
-    z_up = st.floor_level(k + 1) + ffl_hi
+    z_up = st.arrive_level(k + 1) + ffl_hi
 
     def stand(z_floor, always):
         """난간 기둥이 서는 면 (s, m = 기둥 가운데): 첫 챌판 앞 = 층 바닥 마감면, 두 런 뒤 = 계단참, 그 사이 = 없음(always 면 바닥)"""
@@ -221,11 +224,11 @@ def _flat_finish(fin, spec, blocks, z_struct, z_top, cf) -> list:
 def check_ustair_spec(station, spec, name: str):
     if not isinstance(spec, UStairSpec):
         raise ValueError(f"U자 계단 {name}: 제원 형식이 올바르지 않습니다 ({spec!r})")
-    floors = station.floors
     lo, hi = spec.lower_floor, spec.upper_floor
     for v in (lo, hi):
         if not isinstance(v, int) or isinstance(v, bool):
             raise ValueError(f"U자 계단 {name}: 층 번호가 정수가 아닙니다 ({v!r})")
+    floors = station.top_stop
     if not 1 <= lo < hi <= floors:
         raise ValueError(f"U자 계단 {name}: 시작 층 {lo} ~ 끝 층 {hi} 이(가) 범위(1 ~ {floors}, 시작 < 끝)를 벗어납니다")
     if spec.direction not in (1, -1):
@@ -283,6 +286,8 @@ def layout_ustairs(cfg) -> list:
 
 def inside_clear(cfg, n, rect) -> bool:
     st = cfg.station
+    if n > st.floors and getattr(cfg, "above", None) is not None:
+        return cfg.above.contains(rect, _EPS)
     a, b = st.s_clear(n)
     if rect[0] < a - _EPS or rect[1] > b + _EPS:
         return False
@@ -313,7 +318,7 @@ def _check_headroom(cfg, spec, group, lays):
                                                  f"머리 높이({spec.headroom:g}m)보다 낮습니다 (위층 계단 하면 — 층 높이·계단 슬래브 두께를 확인)")
                 else:
                     k = lay.lower_floor + 1
-                    soffit = st.floor_level(k + 1) - st.slab_above_t(k)
+                    soffit = st.soffit_level(k)
                     for s in (sa, sb):
                         clear = cfg.lv(s) - st.offset + soffit - zt
                         if clear < spec.headroom - 1e-6:

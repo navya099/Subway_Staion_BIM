@@ -94,9 +94,12 @@ class Obstacles:
                     strip(f"에스컬레이터 {lay.name}", st, getattr(part, "t_range", None) or lay.t_range)
             for x in lay.bollards:
                 self.add(f"에스컬레이터 {lay.name} 볼라드", circle(x.s, x.t, lay.spec.bollard_d / 2), x.z0, x.z0 + lay.spec.bollard_h)
-        for ev in cfg.elevator_layouts():
+        from config.station_above import guests
+        for name, r, z0, z1 in guests(cfg).blocks:                 # 아래 수직구 설비의 볼라드·난간
+            self.add(name, rect(*r), z0, z1)
+        for ev in cfg.shaft_layouts():
             self.add(f"엘리베이터 {ev.name}", rect(*ev.outer_rect()), cfg.station.floor_level(ev.lower_floor) - 1.0,
-                     cfg.station.floor_level(ev.upper_floor) + cfg.station.floor_heights[ev.upper_floor - 1])
+                     cfg.station.soffit_level(ev.upper_floor))
         for nm, els in (("유리난간", getattr(engine.railings, "railings", [])), ("스크린도어", engine.psds.elements), ("사인", engine.signs.elements)):
             for e in els:
                 for part in getattr(e, "parts", None) or [e]:

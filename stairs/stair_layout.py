@@ -234,7 +234,7 @@ def layout_stair(cfg, spec, name: str) -> StairLayout:
     # 위층 도착: 마지막 챌판(u = run) 위 디딤판 1개(u = run ~ run + g)가 위층 바닥(마감면) 높이이고, 그 끝에서 슬래브와 맞닿는다.
     # 맞닿는 점(run + g)의 바닥 높이와 같아지도록 표고차를 그 점에서 잰다. 마감을 쓰면 위층 마감 높이는 도착 지점의 실에서 찾음
     for _ in range(4):
-        z_top = st.floor_level(k + 1) + ffl_hi
+        z_top = st.arrive_level(k + 1) + ffl_hi
         n, r, counts, run = plan_risers(z_top - z_fin, spec, lambda run: elev(run + g, z_top) - e_base)
         if fin is None:
             break
@@ -258,7 +258,7 @@ def layout_stair(cfg, spec, name: str) -> StairLayout:
 
     # 자동 오프닝: 위층 슬래브(번호 k) 하면까지의 유효 높이가 headroom 보다 낮아지는 첫 걷는 면부터 슬래브와 맞닿는 점까지.
     # 아래층(k) 천장 마감이 슬래브 하면보다 낮으면 천장판 하면을 기준으로 (오프닝이 그만큼 길어짐)
-    z_slab_bot = st.floor_level(k + 1) - st.mid_t
+    z_slab_bot = st.soffit_level(k)
     foot = (*sorted((s_at(0.0), s_at(length))), t0, t1)
     ceil = ceiling_bottom_under(cfg, k, foot)
     from girders.girder_spec import girder_drop

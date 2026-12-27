@@ -49,8 +49,10 @@ def band(rect, edge, present, e0, e1):
 
 
 def _sources(cfg, rs):
-    """[(오프닝 OpeningSpec, 도착 s)] — 계단(항상)·에스컬레이터(설정)"""
-    out = [(lay.opening, lay.s_at(lay.length)) for lay in cfg.stair_layouts()]
+    """[(오프닝 OpeningSpec, 도착 s 또는 도착 쪽 가장자리)] — 계단(항상)·에스컬레이터(설정), 아래 수직구에서 올라온 것 포함"""
+    from config.station_above import guests
+    out = [(op, edge) for op, edge, esc in guests(cfg).rails if rs.escalators or not esc]
+    out += [(lay.opening, lay.s_at(lay.length)) for lay in cfg.stair_layouts()]
     if rs.escalators:
         out += [(lay.opening, lay.s_at(lay.u_range[1])) for lay in cfg.escalator_layouts()]
     seen = set()                                             # 나란한 에스컬레이터가 함께 쓰는 오프닝은 한 번만
@@ -76,7 +78,7 @@ def layout_railings(cfg) -> list:
         rect = (op.s_start, op.s_end, op.t_lo, op.t_hi)
         S0, S1, T0, T1 = rect
         cw = rs.curb_w
-        skip = {"S0" if abs(arrive - S0) < abs(arrive - S1) else "S1"}
+        skip = {arrive if isinstance(arrive, str) else "S0" if abs(arrive - S0) < abs(arrive - S1) else "S1"}
         if T0 - cw < -wall_surface(cfg, n, -1, S0, S1) + _EPS:      # 위층 벽 마감 표면 기준
             skip.add("T0")
         if T1 + cw > wall_surface(cfg, n, +1, S0, S1) - _EPS:

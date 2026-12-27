@@ -237,6 +237,10 @@ class LinkedEngine:
             h = z - (base + p.floor_level(k))
             if 0.0 < h < p.floor_heights[k - 1]:
                 return k, h
+        if p.upper is not None:                                    # 수직구 설비가 올라간 위 정거장 바닥층
+            h = z - (base + p.arrive_level(p.floors + 1))
+            if 0.0 < h < p.upper.clear_h:
+                return p.floors + 1, h
         return None
 
     def plan_world_items(self, n: int, cut_h: float) -> list:
@@ -255,7 +259,10 @@ class LinkedEngine:
                 continue
             k, h = hit
             e, sub = st.engine, st.cfg
-            items = e._plan_items_world(e._collect("plan_items", sub.station.floor_level(k) + h, k))
+            items = e._plan_items_world(e._collect("plan_items", sub.station.arrive_level(k) + h, k))
+            if k > sub.station.floors:                             # 위 정거장 바닥층: 수직구 설비만
+                out += items
+                continue
             if st.kind == "full":                                  # 그 정거장의 본체 밖 구조물·부속 박스 (세계 좌표)
                 items += OV.plan_outer_items(e, k, h, skip_target=root)
                 if getattr(e, "annexes", None) is not None:

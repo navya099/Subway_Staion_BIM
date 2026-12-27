@@ -89,6 +89,10 @@ def slab_ranges(st) -> dict:
     for i in range(1, st.floors):
         top = st.floor_level(i + 1)
         out[i] = (top - st.mid_t, top)
+    if st.upper is not None:                                       # 수직구 위 정거장: 그 바닥 슬래브 = 층수, 그 위 슬래브 = 층수 + 1
+        F = st.floors + 1
+        out[st.floors] = (st.soffit_level(st.floors), st.arrive_level(F))
+        out[F] = (st.soffit_level(F), st.soffit_level(F) + st.upper.over_t)
     return out
 
 
@@ -113,7 +117,7 @@ def layout_elevator(cfg, spec: ElevatorSpec, name: str) -> ElevatorLayout:
     base = cfg.lv(sc) - st.offset                                  # FL(z=0) 의 절대 표고
     on_plat = _on_platform(cfg, spec, name)
     k0, k1 = spec.lower_floor, spec.upper_floor
-    rel = {n: (pl.top_level if (n == 1 and on_plat) else st.floor_level(n)) for n in range(k0, k1 + 1)}       # 구조 바닥
+    rel = {n: (pl.top_level if (n == 1 and on_plat) else st.arrive_level(n)) for n in range(k0, k1 + 1)}       # 구조 바닥
     ffl = {n: stop_ffl(cfg, spec, n) for n in rel}                 # 문 앞 실의 바닥 마감 높이 (마감 끔 = 0)
 
     # ---- 높이 (FL 기준) 와 본체·승강장 슬래브 관통
@@ -132,7 +136,7 @@ def layout_elevator(cfg, spec: ElevatorSpec, name: str) -> ElevatorLayout:
         if rel[n] + ffl[n] + spec.door_h > ranges[n][0] + _EPS:
             raise ValueError(f"엘리베이터 {name}: 문 높이({spec.door_h:g}m)가 {st.level_name(n)} 정지 바닥 위 내공 높이"
                              f"({ranges[n][0] - rel[n] - ffl[n]:.3f}m)보다 큽니다")
-    roof_bottom = ranges[st.floors][0]
+    roof_bottom = ranges[max(k1, st.floors)][0]
     if hi > roof_bottom + _EPS:
         raise ValueError(f"엘리베이터 {name}: 승강로 천장 슬래브 상면(FL+{hi:.3f})이 본체 천장 슬래브 하면(FL+{roof_bottom:.3f})보다 "
                          "높습니다 (오버헤드·천장 슬래브 두께를 줄이세요)")

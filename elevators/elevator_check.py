@@ -10,11 +10,10 @@ def check_elevator_spec(station, spec, name: str):
     """입력 제원 자체의 검사 (층·치수·문·카 크기)"""
     if not isinstance(spec, ElevatorSpec):
         raise ValueError(f"엘리베이터 {name}: 제원 형식이 올바르지 않습니다 ({spec!r})")
-    floors = station.floors
     k0, k1 = spec.lower_floor, spec.upper_floor
     for label, k in (("최하 정지층", k0), ("최상 정지층", k1)):
-        if not isinstance(k, int) or isinstance(k, bool) or not 1 <= k <= floors:
-            raise ValueError(f"엘리베이터 {name}: {label} {k!r} 이(가) 범위(1 ~ {floors})를 벗어납니다")
+        if not isinstance(k, int) or isinstance(k, bool) or not 1 <= k <= station.top_stop:
+            raise ValueError(f"엘리베이터 {name}: {label} {k!r} 이(가) 범위(1 ~ {station.top_stop})를 벗어납니다")
     if k1 <= k0:
         raise ValueError(f"엘리베이터 {name}: 최상 정지층({station.level_name(k1)})이 최하 정지층({station.level_name(k0)})보다 "
                          "위여야 합니다")

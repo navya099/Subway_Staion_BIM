@@ -37,6 +37,10 @@ def check_linked(cfg):
         if ls.kind not in KINDS:
             raise ValueError(f"정거장 {ls.name}: 종류는 {' | '.join(KIND_LABELS.values())} 중 하나여야 합니다 ({ls.kind!r})")
         names.append(ls.name)
+    # 수직구 먼저 (위 정거장 검증이 아래 수직구 배치를 씀), 그 과정에서 이미 검증한 정거장은 건너뜀
+    for ls in sorted(cfg.linked, key=lambda x: x.cfg.above is None):
+        if ls.cfg._ready:
+            continue
         try:
             ls.cfg.validate()
         except ValueError as e:

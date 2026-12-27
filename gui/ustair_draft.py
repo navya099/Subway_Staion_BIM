@@ -2,7 +2,7 @@
 import math
 from dataclasses import dataclass
 
-from gui.column_draft import _num, level_name
+from gui.column_draft import _num
 from gui.stair_draft import DIRECTIONS, UP_PLUS, _DIR
 from stairs.ustair_spec import UStairSpec
 
@@ -81,10 +81,6 @@ class UStairDrafts:
     def to_specs(self, start_station: float) -> list:
         return [it.to_spec(f"U자 계단 {i + 1}" + (f"({it.name.strip()})" if it.name.strip() else ""), start_station)
                 for i, it in enumerate(self.items)]
-
-
-def floor_label(floor_count: int, n: int) -> str:
-    return level_name(floor_count, n)
 
 
 def preview(it: UStairDraft, heights: list, start_station: float) -> str:

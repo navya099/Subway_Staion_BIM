@@ -81,10 +81,7 @@ def opening_linings(cfg, floor_n: int, room, ft, ceiling_rel: float, openings: l
     f = ft.wall_t
     if not ft.ceiling or f <= _EPS:
         return [], []
-    if floor_n >= st.floors:
-        slab_top = st.height
-    else:
-        slab_top = st.floor_level(floor_n + 1)
+    slab_top = st.arrive_level(floor_n + 1)              # 최상층 = 천장 슬래브 상면 (수직구는 위 정거장 바닥 슬래브 상면)
     from rooms.room_layout import ceiling_rel as slab_bottom_of
     slab_bot = slab_bottom_of(st, floor_n)
     off = st.offset

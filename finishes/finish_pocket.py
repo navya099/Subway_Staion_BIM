@@ -232,13 +232,19 @@ def finish_trap_room(cfg, room, rf, ft, ctx):
             holes = [(rect, z0 - base_abs, z1 - base_abs) for _, _, fnum, rect, z0, z1 in ev.door_openings if fnum == n]
             rings.append(((S0, S1, T0, T1), zb, holes))
         col_rects = ctx["col_rects"]
+        ev_rects = [ev.outer_rect() for ev in ctx["evs"]]
+        ev_done = []                                              # 맞닿은 승강로: 옆 승강로(+ 이격)·먼저 만든 둘레 마감 자리를 뺌
         for rect, zb, door_holes in rings:
+            shafts_by = [_grow(x, gap) for x in ev_rects if x != rect]
             z0 = zb + ft.ffl + w.z0
             z1 = wall_top if w.z1 is None else min(wall_top, zb + ft.ffl + w.z1)
             face_regs.append(T.rect(*_grow(rect, face)))
             for r, axis, sign, c in _ring_rects(_grow(rect, gap), face - gap):
-                others = wall_regs + T.from_rects([x for x in col_rects if x != rect])
-                for rr in T.intersect(clear, T.subtract([T.rect(*r)], others) if others else [T.rect(*r)]):
+                others = wall_regs + T.from_rects([x for x in col_rects if x != rect] + shafts_by) + ev_done
+                free = T.subtract([T.rect(*r)], others) if others else [T.rect(*r)]
+                if rect in ev_rects:
+                    ev_done.append(T.rect(*r))                    # 원래 띠 (잘린 조각을 쌓으면 조각 수가 불어남)
+                for rr in T.intersect(clear, free):
                     holes = []
                     for (a0, a1, b0, b1), h0, h1 in door_holes:
                         across = (b0, b1) if axis == "s" else (a0, a1)
